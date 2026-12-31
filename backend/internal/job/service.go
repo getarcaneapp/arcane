@@ -674,15 +674,15 @@ func (s *JobService) reconcileRun(ctx context.Context, run types.SchedulerRun) (
 			activityIDs = append(activityIDs, target.ActivityID)
 		}
 	}
-	var records []activityInternal.Activity
+	statusByID := make(map[string]types.ActivityStatus, len(activityIDs))
 	if len(activityIDs) > 0 {
-		if err := s.db.WithContext(ctx).Select("id", "status").Where("id IN ?", activityIDs).Find(&records).Error; err != nil {
+		records, err := s.db.ListActivityStatuses(ctx, activityIDs)
+		if err != nil {
 			return types.SchedulerOutcome{Status: types.RunStatusFailed}, err
 		}
-	}
-	statusByID := make(map[string]types.ActivityStatus, len(records))
-	for _, record := range records {
-		statusByID[record.ID] = record.Status
+		for _, record := range records {
+			statusByID[record.ID] = types.ActivityStatus(record.Status)
+		}
 	}
 	// A successful activity proves only that target, never the entire batch.
 	targets := make([]types.TargetOutcome, 0, len(run.Outcome.Targets))

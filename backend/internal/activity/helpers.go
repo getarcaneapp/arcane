@@ -4,20 +4,19 @@ import (
 	"cmp"
 	"context"
 
-	"gorm.io/gorm"
-
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
 // Job summaries live in their target environment's environment_id column.
-func scopeJobActivityVisibility(ctx context.Context, query *gorm.DB, environmentID, permission string) *gorm.DB {
+func hiddenActivityType(ctx context.Context, environmentID, permission string) *string {
 	permissions, present := middleware.PermissionsFromContext(ctx)
 	if !present || permissions.Allows(permission, environmentID) {
-		return query
+		return nil
 	}
-	return query.Where("type <> ?", types.ActivityTypeJobRun)
+	return new(string(types.ActivityTypeJobRun))
 }
 
 func canReadJobActivity(ctx context.Context, item types.Activity, permission string) bool {
@@ -43,10 +42,10 @@ func (h *ActivityHandler) canReadActivityStreamEvent(ctx context.Context, event 
 	if event.ActivityType != "" && event.ActivityType != types.ActivityTypeJobRun {
 		return true
 	}
-	var model Activity
 	// Message events carry no activity metadata. Check the owning row before output.
-	if err := h.activityService.db.WithContext(ctx).Select("type", "environment_id", "metadata").Where("id = ? AND environment_id = ?", event.ActivityID, "0").First(&model).Error; err != nil {
+	model, err := h.activityService.db.GetEnvironmentActivity(ctx, database.GetEnvironmentActivityParams{ID: event.ActivityID, EnvironmentID: "0"})
+	if err != nil {
 		return false
 	}
-	return canReadJobActivity(ctx, types.Activity{Type: model.Type, EnvironmentID: model.EnvironmentID, Metadata: model.Metadata}, authz.PermActivitiesList)
+	return canReadJobActivity(ctx, types.Activity{Type: types.ActivityType(model.Type), EnvironmentID: model.EnvironmentID, Metadata: model.Metadata}, authz.PermActivitiesList)
 }
