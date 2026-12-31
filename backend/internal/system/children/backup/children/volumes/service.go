@@ -124,7 +124,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 			if decodeErr := t.Payload(&input); decodeErr != nil {
 				return nil, decodeErr
 			}
-			result, backupErr := s.backUpSelection(ctx, input, volumeInternal.VolumeBackupTriggerManual, t.ActivityID())
+			result, backupErr := s.backUpSelection(ctx, input, types.VolumeBackupTriggerManual, t.ActivityID())
 			if backupErr != nil {
 				return nil, backupErr
 			}
@@ -196,7 +196,7 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 	}
 	policies := make([]types.SystemVolumeBackupPolicy, 0, len(stored))
 	for i := range stored {
-		var lastRun volumeInternal.VolumeBackup
+		var lastRun database.VolumeBackup
 		runErr := s.db.WithContext(ctx).
 			Where(latestRunQuery, types.SystemVolumePolicyPrefix+stored[i].ID+":"+wildcard).
 			Order("created_at DESC").First(&lastRun).Error
@@ -213,15 +213,15 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 				ID:                lastRun.ID,
 				Size:              lastRun.Size,
 				CreatedAt:         lastRun.CreatedAt,
-				Status:            string(lastRun.Status),
-				Trigger:           string(lastRun.Trigger),
+				Status:            lastRun.Status,
+				Trigger:           lastRun.Trigger,
 				Destination:       types.SystemBackupDestination(lastRun.Destination),
-				LocalSnapshotID:   lastRun.LocalSnapshotID,
-				RemoteSnapshotID:  lastRun.RemoteSnapshotID,
-				S3DestinationID:   lastRun.S3DestinationID,
-				S3DestinationName: destinations[lastRun.S3DestinationID].Name,
-				PolicyID:          lastRun.PolicyID,
-				Error:             lastRun.Error,
+				LocalSnapshotID:   kit.FromPtr(lastRun.LocalSnapshotID),
+				RemoteSnapshotID:  kit.FromPtr(lastRun.RemoteSnapshotID),
+				S3DestinationID:   kit.FromPtr(lastRun.S3DestinationID),
+				S3DestinationName: destinations[kit.FromPtr(lastRun.S3DestinationID)].Name,
+				PolicyID:          kit.FromPtr(lastRun.PolicyID),
+				Error:             kit.FromPtr(lastRun.Error),
 			}
 		}()))
 	}
@@ -402,7 +402,7 @@ func (s *Service) prepareSystemVolumeBackups(
 }
 
 func (s *Service) executeSystemVolumeBackups(
-	ctx context.Context, input selectionInput, trigger volumeInternal.VolumeBackupTrigger, activityID string,
+	ctx context.Context, input selectionInput, trigger, activityID string,
 ) (result *types.SystemVolumeBackupRunResult, err error) {
 	succeeded, failed, skipped, failures := 0, 0, 0, make([]types.SystemVolumeBackupFailure, 0)
 	reportProgress := func(ctx context.Context) {
@@ -471,7 +471,7 @@ func (s *Service) executeSystemVolumeBackups(
 			return nil, cancellationErr
 		}
 		reportProgress(ctx)
-		overridden, backupErr := s.volumes.HasEnabledBackupPolicy(ctx, candidate.Name)
+		overridden, backupErr := s.policies.HasEnabled(ctx, backupInternal.PolicyVolume, candidate.Name)
 		if backupErr == nil && !overridden {
 			_, backupErr = s.volumes.CreateSystemManagedBackup(ctx, candidate.Name, types.SystemUser, trigger, seriesID, policy)
 		}
@@ -558,7 +558,7 @@ func (s *Service) runScheduledSystemVolumeBackup(ctx context.Context, policyID, 
 		}); progressErr != nil {
 			return nil, progressErr
 		}
-		return s.executeSystemVolumeBackups(ctx, input, volumeInternal.VolumeBackupTriggerScheduled, activityID)
+		return s.executeSystemVolumeBackups(ctx, input, types.VolumeBackupTriggerScheduled, activityID)
 	}()
 	if err != nil {
 		slog.ErrorContext(ctx, "Scheduled system-managed volume backups failed", "policyId", policyID, "error", err)
@@ -581,7 +581,7 @@ func (s *Service) resumeSelection(ctx context.Context, previous types.SchedulerR
 	if err := json.Unmarshal(previous.Outcome.Targets[index].RecoveryData, &input); err != nil {
 		return types.SchedulerOutcome{}, err
 	}
-	result, err := s.backUpSelection(ctx, input, volumeInternal.VolumeBackupTriggerScheduled, activityID)
+	result, err := s.backUpSelection(ctx, input, types.VolumeBackupTriggerScheduled, activityID)
 	if err != nil {
 		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: err.Error()}, err
 	}
@@ -589,11 +589,11 @@ func (s *Service) resumeSelection(ctx context.Context, previous types.SchedulerR
 }
 
 // backUpSelection takes over the system admission, resumes the selection's interrupted volumes, and backs up the rest.
-func (s *Service) backUpSelection(ctx context.Context, input selectionInput, trigger volumeInternal.VolumeBackupTrigger, activityID string) (*types.SystemVolumeBackupRunResult, error) {
+func (s *Service) backUpSelection(ctx context.Context, input selectionInput, trigger, activityID string) (*types.SystemVolumeBackupRunResult, error) {
 	lease, admitted, err := s.engine.AcquireRun(ctx, backupInternal.SystemAdmissionScope, backupInternal.SystemAdmissionID, input.Claim)
 	if err == nil && !admitted {
 		// A resumed scheduled run waits. A manual run fails fast: a newer manual start may park the admission behind it.
-		if trigger != volumeInternal.VolumeBackupTriggerScheduled {
+		if trigger != types.VolumeBackupTriggerScheduled {
 			return nil, s.alreadyRunning
 		}
 		lease, err = s.engine.AwaitRun(ctx, backupInternal.SystemAdmissionScope, backupInternal.SystemAdmissionID)

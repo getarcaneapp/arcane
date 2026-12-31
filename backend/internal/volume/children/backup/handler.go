@@ -116,7 +116,7 @@ func (h *Handler) requireBackupAccess(ctx context.Context, envID, perm, backupID
 	if !ok || ps.Allows(perm, envID) {
 		return nil
 	}
-	entry, err := h.service.deps.Store.Run(ctx, backupID)
+	entry, err := h.service.backup(ctx, backupID)
 	if err != nil || entry == nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}

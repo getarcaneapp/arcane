@@ -671,7 +671,7 @@ func (s *SystemService) backupStore() systembackup.Store {
 		CountVolumeRepositoryRuns: func(ctx context.Context) (int64, error) {
 			var volumeRuns, projectRuns int64
 			err := errors.Join(
-				s.db.WithContext(ctx).Model(&volumeInternal.VolumeBackup{}).Where("format = ?", volumeInternal.VolumeBackupFormatRustic).Count(&volumeRuns).Error,
+				s.db.WithContext(ctx).Table("volume_backups").Where("format = ?", types.VolumeBackupFormatRustic).Count(&volumeRuns).Error,
 				s.db.WithContext(ctx).Table("project_backups").Count(&projectRuns).Error,
 			)
 			return volumeRuns + projectRuns, err
@@ -679,7 +679,7 @@ func (s *SystemService) backupStore() systembackup.Store {
 		CountRunningVolumeBackups: func(ctx context.Context) (int64, error) {
 			var volumeRuns, projectRuns int64
 			err := errors.Join(
-				s.db.WithContext(ctx).Model(&volumeInternal.VolumeBackup{}).Where("status = ?", volumeInternal.VolumeBackupStatusRunning).Count(&volumeRuns).Error,
+				s.db.WithContext(ctx).Table("volume_backups").Where("status = ?", types.VolumeBackupStatusRunning).Count(&volumeRuns).Error,
 				s.db.WithContext(ctx).Table("project_backups").Where("status = ?", types.VolumeBackupStatusRunning).Count(&projectRuns).Error,
 			)
 			return volumeRuns + projectRuns, err

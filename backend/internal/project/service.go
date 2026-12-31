@@ -478,7 +478,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 							if !sourceExists {
 								continue
 							}
-							if renameErr := volumeInternal.RenameBackupMetadata(tx, volume.NewName, volume.OldName); renameErr != nil {
+							if renameErr := volumeInternal.RenameBackupMetadata(ctx, p.DB, database.New(tx.Statement.ConnPool), volume.NewName, volume.OldName); renameErr != nil {
 								return renameErr
 							}
 						}
@@ -4488,7 +4488,7 @@ func (s *ProjectService) applyProjectUpdate(
 			}
 		}
 		for _, volume := range kit.FromPtr(renameJournal).Volumes {
-			if renameErr := volumeInternal.RenameBackupMetadata(tx, volume.OldName, volume.NewName); renameErr != nil {
+			if renameErr := volumeInternal.RenameBackupMetadata(ctx, s.db, database.New(tx.Statement.ConnPool), volume.OldName, volume.NewName); renameErr != nil {
 				return renameErr
 			}
 		}
