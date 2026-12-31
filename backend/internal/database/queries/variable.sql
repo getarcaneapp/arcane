@@ -44,9 +44,3 @@ VALUES (@global_variable_id, @environment_id);
 
 -- name: DeleteGlobalVariableEnvironments :exec
 DELETE FROM global_variable_environments WHERE global_variable_id = @global_variable_id;
-
--- name: GetEnvironmentName :one
-SELECT name FROM environments WHERE id = @id;
-
--- name: ListEnvironmentNames :many
-SELECT id, name FROM environments;

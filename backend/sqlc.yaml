@@ -214,6 +214,13 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: container_registries.token
             go_struct_tag: 'json:"-"'
+          - column: enrollment_tokens.max_uses
+            go_type:
+              type: int
+              pointer: true
+          - column: enrollment_tokens.use_count
+            go_type:
+              type: int
           - column: enrollment_tokens.token_encrypted
             go_struct_tag: 'json:"-"'
           - column: enrollment_tokens.token_hash

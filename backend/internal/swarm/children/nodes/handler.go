@@ -13,6 +13,7 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -179,7 +180,7 @@ func (h *Handler) GetNodeAgentDeployment(ctx context.Context, input *GetSwarmNod
 		return nil, err
 	}
 
-	env, err := h.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
+	env, _, err := h.environmentService.EnsureSwarmNodeAgentEnvironment(ctx, environmentInternal.SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: input.EnvironmentID,
 		NodeID:              node.ID,
 		Hostname:            node.Hostname,
@@ -259,7 +260,7 @@ func (h *Handler) DeleteNodeAgentBinding(ctx context.Context, input *DeleteSwarm
 	}
 
 	nodeID := input.NodeID
-	if !slices.ContainsFunc(envs, func(env environmentInternal.Environment) bool {
+	if !slices.ContainsFunc(envs, func(env database.Environment) bool {
 		return !env.Hidden && kit.FromPtr(env.SwarmNodeID) == nodeID
 	}) {
 		node, inspectErr := h.service.inspectNode(ctx, input.EnvironmentID, nodeID)

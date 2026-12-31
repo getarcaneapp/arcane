@@ -79,7 +79,7 @@ func listAPIKeysForUser(t *testing.T, db *database.DB, userID string) []database
 
 func createTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Exec("INSERT INTO environments (id, api_url) VALUES (?, '')", id).Error)
+	require.NoError(t, db.Exec("INSERT INTO environments (id, api_url) VALUES (?, ?)", id, "agent://"+id).Error)
 }
 
 func invalidateAPIKey(rawKey string) string {

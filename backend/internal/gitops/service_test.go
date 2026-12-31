@@ -28,7 +28,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/gitops/children/backup"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
@@ -164,7 +163,7 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 	ctx := t.Context()
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{})
 
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:   "env-live",
 		Name: "Live",
 	}).Error)
@@ -218,7 +217,7 @@ func TestGitOpsSyncService_RegisterAutoSyncJobsOnStartup_SkipsOrphans(t *testing
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler)
 
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:   "env-live",
 		Name: "Live",
 	}).Error)
@@ -261,7 +260,7 @@ func TestGitOpsSyncService_DeleteSync_SucceedsWhenEnvironmentMismatched(t *testi
 	syncRecord := &projectInternal.GitOpsSync{
 		ID:           "sync-env-mismatch",
 		Name:         "corrupt-sync",
-		Environment:  &environmentInternal.Environment{ID: "5"},
+		Environment:  &database.Environment{ID: "5"},
 		Repository:   &database.GitRepository{ID: "repo-1"},
 		ProjectName:  "demo-project",
 		SyncInterval: 60,
@@ -284,7 +283,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 	syncRecord := &projectInternal.GitOpsSync{
 		ID:           syncID,
 		Name:         "demo-sync",
-		Environment:  &environmentInternal.Environment{ID: "0"},
+		Environment:  &database.Environment{ID: "0"},
 		Repository:   &database.GitRepository{ID: "repo-1"},
 		ProjectName:  "demo-project",
 		SyncInterval: 60,
@@ -581,7 +580,7 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		Scheduler:       &gitOpsSyncTestScheduler{},
 	})
 
-	require.NoError(t, db.Create(&environmentInternal.Environment{ID: "0"}).Error)
+	require.NoError(t, db.Create(&database.Environment{ID: "0"}).Error)
 	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{
 		ID:       "repo-backup",
 		Name:     "backup-remote",
@@ -903,7 +902,7 @@ func setupGitOpsDeleteSwarmStackTest(t *testing.T) (*GitOpsSyncService, *databas
 	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
 		ID:           "sync-swarm-stack",
 		Name:         "demo-sync",
-		Environment:  &environmentInternal.Environment{ID: "0"},
+		Environment:  &database.Environment{ID: "0"},
 		Repository:   &database.GitRepository{ID: "repo-1"},
 		ComposePath:  "stack.yaml",
 		ProjectName:  "demo-stack",

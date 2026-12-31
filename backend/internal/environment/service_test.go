@@ -136,12 +136,12 @@ func createNamedTestEnvironment(t *testing.T, db *database.DB, id, name, apiURL 
 	t.Helper()
 
 	now := time.Now()
-	env := &Environment{
+	env := &database.Environment{
 		ID:          id,
 		CreatedAt:   now,
 		UpdatedAt:   &now,
 		Name:        name,
-		ApiUrl:      apiURL,
+		ApiURL:      apiURL,
 		Status:      string(EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: accessToken,
@@ -197,12 +197,12 @@ func createTestEnvironmentWithState(t *testing.T, db *database.DB, id, apiURL, s
 	t.Helper()
 
 	now := time.Now()
-	env := &Environment{
+	env := &database.Environment{
 		ID:          id,
 		CreatedAt:   now,
 		UpdatedAt:   &now,
 		Name:        "env-" + id,
-		ApiUrl:      apiURL,
+		ApiURL:      apiURL,
 		Status:      status,
 		Enabled:     true,
 		AccessToken: accessToken,
@@ -307,11 +307,12 @@ func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {
 	require.False(t, svc.IsKnownAccessToken(strings.Repeat("x", maxAccessTokenLength+1)))
 
 	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
-	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "env-known", "key-rotated", "rotated-token", "env-known", AgentKeyParams{}))
+	_, err := svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "env-known"}, "key-rotated", "rotated-token", AgentKeyParams{})
+	require.NoError(t, err)
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.True(t, svc.IsKnownAccessToken("rotated-token"))
 
-	_, err := svc.UpdateEnvironment(ctx, "env-known", map[string]any{"access_token": "updated-token"}, nil, nil)
+	_, err = svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "env-known"}, "key-rotated", "updated-token", AgentKeyParams{})
 	require.NoError(t, err)
 	require.False(t, svc.IsKnownAccessToken("rotated-token"))
 	require.True(t, svc.IsKnownAccessToken("updated-token"))
@@ -575,19 +576,19 @@ func TestEnvironmentService_ReconcileAgentStatusesOnStartup(t *testing.T) {
 	err := svc.ReconcileAgentStatusesOnStartup(ctx)
 	require.NoError(t, err)
 
-	var agentOnline Environment
+	var agentOnline database.Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-online").First(&agentOnline).Error)
 	require.Equal(t, string(EnvironmentStatusOffline), agentOnline.Status)
 
-	var agentError Environment
+	var agentError database.Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-error").First(&agentError).Error)
 	require.Equal(t, string(EnvironmentStatusOffline), agentError.Status)
 
-	var agentPending Environment
+	var agentPending database.Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-pending").First(&agentPending).Error)
 	require.Equal(t, string(EnvironmentStatusPending), agentPending.Status)
 
-	var local Environment
+	var local database.Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "0").First(&local).Error)
 	require.Equal(t, string(EnvironmentStatusOnline), local.Status)
 }
@@ -613,7 +614,7 @@ func TestEnvironmentService_UpdateEnvironmentStatus_LeavesPendingAgentEnvAlone(t
 	// a manager-side reachability tick must NOT promote them.
 	require.NoError(t, svc.updateEnvironmentStatus(ctx, "agent-pending", string(EnvironmentStatusOnline)))
 
-	var env Environment
+	var env database.Environment
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-pending").First(&env).Error)
 	require.Equal(t, string(EnvironmentStatusPending), env.Status)
 	require.Nil(t, env.LastSeen)
@@ -642,7 +643,8 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth", envID)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth", map[string]any{"access_token": newToken}, nil, nil)
+	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
+	_, err = svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "agent-auth"}, "key-rotated", newToken, AgentKeyParams{})
 	require.NoError(t, err)
 
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
@@ -661,67 +663,29 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth", envID)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth", map[string]any{"enabled": false}, nil, nil)
+	_, err = svc.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{ID: "agent-auth", Enabled: new(false)}, nil, nil)
 	require.NoError(t, err)
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, newToken)
 	require.Error(t, err)
 
-	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
-	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "agent-auth", "key-rotated", "agent-token-rotated", "agent-auth", AgentKeyParams{}))
+	_, err = svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "agent-auth"}, "key-rotated", "agent-token-rotated", AgentKeyParams{})
+	require.NoError(t, err)
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth", map[string]any{"enabled": true}, nil, nil)
+	_, err = svc.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{ID: "agent-auth", Enabled: new(true)}, nil, nil)
 	require.NoError(t, err)
 	envID, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth", envID)
 
-	require.NoError(t, db.WithContext(ctx).Model(&Environment{}).Where("id = ?", "agent-auth").Update("enabled", false).Error)
+	require.NoError(t, db.WithContext(ctx).Model(&database.Environment{}).Where("id = ?", "agent-auth").Update("enabled", false).Error)
 	svc.invalidateEnvironmentCache("agent-auth")
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)
 
 	require.NoError(t, svc.DeleteEnvironment(ctx, "agent-auth", nil, nil))
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid agent token")
-}
-
-func TestEnvironmentService_UpdateEnvironment_ClearingAccessTokenInvalidatesCache(t *testing.T) {
-	tunnels := agent.NewTunnelRegistry()
-	ctx := t.Context()
-	db := setupEnvironmentServiceTestDB(t)
-	svc := NewEnvironmentService(EnvironmentServiceParams{
-		Tunnels:         tunnels,
-		VariableSyncer:  &environmentTestVariableSyncer{},
-		DB:              db,
-		RemoteTransport: NewRemoteTransport(db, nil, tunnels),
-		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
-		Config:          &config.Config{},
-		Ctx:             t.Context(),
-		Scheduler:       &environmentTestScheduler{},
-	})
-
-	oldToken := "agent-token-clear"
-	createTestEnvironmentWithState(t, db, "agent-auth-clear", "agent://auth-clear", string(EnvironmentStatusPending), &oldToken)
-
-	envID, err := svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
-	require.NoError(t, err)
-	require.Equal(t, "agent-auth-clear", envID)
-
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth-clear", map[string]any{"access_token": nil}, nil, nil)
-	require.NoError(t, err)
-
-	_, tokenStillCached := svc.agentTokens.byToken.Peek(oldToken)
-	svc.agentTokens.mu.RLock()
-	_, reverseIndexStillCached := svc.agentTokens.byEnvID["agent-auth-clear"]
-	svc.agentTokens.mu.RUnlock()
-
-	require.False(t, tokenStillCached)
-	require.False(t, reverseIndexStillCached)
-
-	_, err = svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid agent token")
 }
@@ -745,7 +709,7 @@ func TestEnvironmentService_ResolveEventEnvironmentByAccessToken(t *testing.T) {
 	disabledToken := "disabled-token"
 	createNamedTestEnvironment(t, db, "env-enabled", "Enabled", "http://enabled.example", &enabledToken)
 	createNamedTestEnvironment(t, db, "env-disabled", "Disabled", "http://disabled.example", &disabledToken)
-	require.NoError(t, db.Model(&Environment{}).Where("id = ?", "env-disabled").Update("enabled", false).Error)
+	require.NoError(t, db.Model(&database.Environment{}).Where("id = ?", "env-disabled").Update("enabled", false).Error)
 
 	envID, err := svc.ResolveEventEnvironmentByAccessToken(ctx, enabledToken)
 	require.NoError(t, err)
@@ -790,10 +754,10 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_CreatesVisibleEnviro
 		Username:            localUser.Username,
 	}
 
-	createdEnv, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
+	createdEnv, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, "worker-1", createdEnv.Name)
-	require.Equal(t, "agent://swarm-node-node-1234567", createdEnv.ApiUrl)
+	require.Equal(t, "agent://swarm-node-node-1234567", createdEnv.ApiURL)
 	require.False(t, createdEnv.Hidden)
 	require.True(t, createdEnv.Enabled)
 	require.Equal(t, string(EnvironmentStatusPending), createdEnv.Status)
@@ -802,11 +766,11 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_CreatesVisibleEnviro
 	require.Nil(t, createdEnv.AccessToken)
 	require.Nil(t, createdEnv.ApiKeyID)
 
-	reusedEnv, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
+	reusedEnv, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, createdEnv.ID, reusedEnv.ID)
 
-	var childEnvironments []Environment
+	var childEnvironments []database.Environment
 	require.NoError(t, db.WithContext(ctx).
 		Where("parent_environment_id = ?", "manager-env").
 		Where("swarm_node_id = ?", "node-1234567890abcdef").
@@ -833,10 +797,10 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRe
 		Ctx:             t.Context(),
 		Scheduler:       &environmentTestScheduler{},
 	})
-	legacy := &Environment{
+	legacy := &database.Environment{
 		ID:                  "legacy-agent",
 		Name:                "Legacy node agent",
-		ApiUrl:              "agent://legacy-node",
+		ApiURL:              "agent://legacy-node",
 		Status:              string(EnvironmentStatusOffline),
 		Enabled:             true,
 		Hidden:              true,
@@ -846,7 +810,7 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRe
 	}
 	require.NoError(t, db.WithContext(ctx).Create(legacy).Error)
 
-	reused, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
+	reused, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: "manager-env",
 		NodeID:              "legacy-node",
 		Hostname:            "legacy-host",
@@ -858,7 +822,7 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRe
 	require.True(t, reused.Hidden, "legacy environment was unexpectedly converted to visible")
 	require.Equal(t, "legacy-agent-token", kit.FromPtr(reused.AccessToken))
 
-	var environments []Environment
+	var environments []database.Environment
 	require.NoError(t, db.WithContext(ctx).
 		Where("parent_environment_id = ? AND swarm_node_id = ?", "manager-env", "legacy-node").
 		Find(&environments).Error)
@@ -889,7 +853,7 @@ func TestEnvironmentService_RegenerateEnvironmentApiKey_TokenResolvesEndToEnd(t 
 	})
 	localUser := createTestEnvironmentServiceUser(t, ctx, userService, "swarm-resolve-admin")
 
-	env, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
+	env, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: "manager-env-resolve",
 		NodeID:              "node-resolve-1234567890",
 		Hostname:            "resolve-host",
@@ -935,6 +899,7 @@ func TestEnvironmentService_BindSwarmNodeEnvironment_PreservesVisibleEnvironment
 	db := setupEnvironmentServiceTestDB(t)
 	token := "existing-agent-token"
 	createTestEnvironment(t, db, "visible-env", "http://visible.example", &token)
+	createTestEnvironment(t, db, "manager-env", "agent://manager-env", nil)
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		VariableSyncer:  &environmentTestVariableSyncer{},
@@ -966,6 +931,8 @@ func TestEnvironmentService_BindSwarmNodeEnvironment_RequiresExplicitRebind(t *t
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
 	createTestEnvironment(t, db, "visible-env", "http://visible.example", nil)
+	createTestEnvironment(t, db, "manager-a", "agent://manager-a", nil)
+	createTestEnvironment(t, db, "manager-b", "agent://manager-b", nil)
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		VariableSyncer:  &environmentTestVariableSyncer{},
@@ -1009,7 +976,7 @@ func TestEnvironmentService_ListMethods_ExcludeHiddenEnvironments(t *testing.T) 
 	createNamedTestEnvironment(t, db, "env-hidden", "Hidden Node Agent", "agent://swarm-node-hidden", new("hidden-token"))
 
 	require.NoError(t, db.WithContext(ctx).
-		Model(&Environment{}).
+		Model(&database.Environment{}).
 		Where("id = ?", "env-hidden").
 		Updates(map[string]any{
 			"hidden":                true,
@@ -1108,9 +1075,9 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 				calls.Add(1)
 				_, _ = w.Write([]byte(`{"success":true}`))
 			})
-			require.NoError(t, db.Create(&Environment{
+			require.NoError(t, db.Create(&database.Environment{
 				ID:          "remote",
-				ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
+				ApiURL:      startTestAgent(t, tunnels, "remote", agentHandler),
 				AccessToken: new("agent-token"),
 			}).Error)
 			service := NewEnvironmentService(EnvironmentServiceParams{
@@ -1185,9 +1152,9 @@ func TestSyncRepositoriesPreservesEmptyCredentials(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"success":true}`))
 	})
-	require.NoError(t, db.Create(&Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:          "remote",
-		ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
+		ApiURL:      startTestAgent(t, tunnels, "remote", agentHandler),
 		AccessToken: new("token"),
 	}).Error)
 	service := NewEnvironmentService(EnvironmentServiceParams{
@@ -1232,9 +1199,9 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 		}))
 	}
 	changeRegistry("ghcr.io")
-	require.NoError(t, db.Create(&Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:          "remote",
-		ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
+		ApiURL:      startTestAgent(t, tunnels, "remote", agentHandler),
 		AccessToken: new("agent-token"),
 	}).Error)
 	service := NewEnvironmentService(EnvironmentServiceParams{

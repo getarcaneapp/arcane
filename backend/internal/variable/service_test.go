@@ -87,10 +87,10 @@ func setupVariableServiceTest(t *testing.T, environments environmentInternal.Rem
 
 func createVariableTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:      id,
 		Name:    "env-" + id,
-		ApiUrl:  "http://env-" + id,
+		ApiURL:  "http://env-" + id,
 		Status:  "online",
 		Enabled: true,
 	}).Error)
@@ -324,10 +324,10 @@ func TestSyncEnvironment_LegacyAgentOmitsBuiltinsAndDefaultFlags(t *testing.T) {
 	})
 	ctx := t.Context()
 	token := "agent-token"
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:          "env-agent",
 		Name:        "Agent",
-		ApiUrl:      "agent://env-agent",
+		ApiURL:      "agent://env-agent",
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
@@ -388,10 +388,10 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 			return json.Unmarshal([]byte(`{"success":true,"data":{"message":"updated"}}`), response)
 		},
 	})
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:          "env-agent",
 		Name:        "Agent",
-		ApiUrl:      "agent://env-agent",
+		ApiURL:      "agent://env-agent",
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,

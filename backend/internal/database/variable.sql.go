@@ -76,17 +76,6 @@ func (q *Queries) DeleteGlobalVariableEnvironments(ctx context.Context, globalVa
 	return err
 }
 
-const getEnvironmentName = `-- name: GetEnvironmentName :one
-SELECT name FROM environments WHERE id = $1
-`
-
-func (q *Queries) GetEnvironmentName(ctx context.Context, id string) (*string, error) {
-	row := q.db.QueryRowContext(ctx, getEnvironmentName, id)
-	var name *string
-	err := row.Scan(&name)
-	return name, err
-}
-
 const getGlobalVariableForUpdate = `-- name: GetGlobalVariableForUpdate :one
 SELECT id, created_at, updated_at, key, value, is_secret, all_environments, inject_into_containers FROM global_variables WHERE id = $1 FOR UPDATE
 `
@@ -135,38 +124,6 @@ func (q *Queries) HasGlobalVariableConflict(ctx context.Context, arg HasGlobalVa
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const listEnvironmentNames = `-- name: ListEnvironmentNames :many
-SELECT id, name FROM environments
-`
-
-type ListEnvironmentNamesRow struct {
-	ID   string
-	Name *string
-}
-
-func (q *Queries) ListEnvironmentNames(ctx context.Context) ([]ListEnvironmentNamesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listEnvironmentNames)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListEnvironmentNamesRow
-	for rows.Next() {
-		var i ListEnvironmentNamesRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listGlobalVariableEnvironmentIDs = `-- name: ListGlobalVariableEnvironmentIDs :many
