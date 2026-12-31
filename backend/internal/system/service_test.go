@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -18,6 +16,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
@@ -74,37 +73,28 @@ func TestResolveSystemUpgraderRuntimeOptions_UnixDockerHost(t *testing.T) {
 }
 
 func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:system-volume-history?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRun{}, &volumeInternal.VolumeBackup{}, &destinationInternal.RemoteDestination{}, &settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	now := time.Now().UTC()
-	require.NoError(t, gormDB.Create(&SystemBackupRun{
+	require.NoError(t, db.Create(&SystemBackupRun{
 		CreatedAt: now.Add(-2 * time.Minute), Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual,
 		Destination: types.SystemBackupDestinationLocal,
 	}).Error)
-	require.NoError(t, gormDB.Create(&volumeInternal.VolumeBackup{
+	require.NoError(t, db.Create(&volumeInternal.VolumeBackup{
 		VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: volumeInternal.VolumeBackupStatusSucceeded,
 		Trigger: volumeInternal.VolumeBackupTriggerScheduled, Destination: types.VolumeBackupDestinationLocal,
 		Format: volumeInternal.VolumeBackupFormatRustic, PolicyID: types.SystemVolumePolicyPrefix + "nightly:" + kit.SHA256Hex("app-data")[:16],
 	}).Error)
-	require.NoError(t, gormDB.Create(&volumeInternal.VolumeBackup{
+	require.NoError(t, db.Create(&volumeInternal.VolumeBackup{
 		VolumeName: "cache", CreatedAt: now, Status: volumeInternal.VolumeBackupStatusSucceeded,
 		Trigger: volumeInternal.VolumeBackupTriggerManual, Destination: types.VolumeBackupDestinationLocal,
 		Format: volumeInternal.VolumeBackupFormatRustic,
 	}).Error)
-	require.NoError(t, gormDB.Exec(`CREATE TABLE project_backups (id TEXT PRIMARY KEY, project_id TEXT, project_name TEXT, status TEXT,
-		trigger TEXT, destination TEXT, local_snapshot_id TEXT, remote_snapshot_id TEXT, s3_destination_id TEXT, policy_id TEXT,
-		error TEXT, size INTEGER, created_at TIMESTAMP, remote_instance_id TEXT NOT NULL DEFAULT '')`).Error)
-	require.NoError(t, gormDB.Exec(`INSERT INTO project_backups VALUES ('pb1', 'p1', 'web', 'succeeded', 'scheduled', 'local', 'snap', '', '', 'pp1', '', 10, ?, ''),
+	require.NoError(t, db.Exec(`INSERT INTO project_backups (id, project_id, project_name, status, trigger, destination, local_snapshot_id,
+		remote_snapshot_id, s3_destination_id, policy_id, error, size, created_at, remote_instance_id)
+		VALUES ('pb1', 'p1', 'web', 'succeeded', 'scheduled', 'local', 'snap', '', '', 'pp1', '', 10, ?, ''),
 		('pb2', 'p2', 'old', 'succeeded', 'manual', 'local', 'snap2', '', '', '', '', 20, ?, '')`,
 		now.Add(-3*time.Minute), now.Add(-4*time.Minute)).Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE projects (id TEXT PRIMARY KEY)").Error)
-	require.NoError(t, gormDB.Exec("INSERT INTO projects VALUES ('p1')").Error)
-	db := &database.DB{DB: gormDB}
+	require.NoError(t, db.Exec("INSERT INTO projects (id, name, path, status) VALUES ('p1', 'web', '/web', 'running')").Error)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,

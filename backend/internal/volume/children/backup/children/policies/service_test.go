@@ -5,11 +5,9 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	"getarcane.dev/types/v3"
 )
@@ -40,14 +38,7 @@ func (s *volumeBackupPolicyScheduler) HasJob(name string) bool {
 }
 
 func TestVolumeBackupPolicy_UpdateRegistersIndependentJobsAndSettings(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-schedule?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, gormDB.AutoMigrate(&backupInternal.Policy{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 	jobScheduler := &volumeBackupPolicyScheduler{jobs: make(map[string]types.SchedulerJob)}
 	service := NewService(Dependencies{
 		Policies: backupInternal.NewPolicies(db),

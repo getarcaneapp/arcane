@@ -14,15 +14,11 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jwt"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
-	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	ldapInternal "getarcane.dev/arcane/v3/internal/ldap"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -33,28 +29,7 @@ import (
 
 func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	// Each pooled connection to a ":memory:" DSN gets its own empty database;
-	// keep a single connection so every query sees the migrated schema.
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&environmentInternal.Environment{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&apikeyInternal.ApiKey{},
-		&roleInternal.ApiKeyPermission{},
-		&roleInternal.OidcRoleMapping{},
-	))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func newAuthTestUserService(t *testing.T, db *database.DB) *userInternal.UserService {

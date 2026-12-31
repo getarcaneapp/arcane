@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -16,6 +14,7 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/types/v3"
 )
 
@@ -235,15 +234,9 @@ func TestStorageMountFromMounts(t *testing.T) {
 }
 
 func TestVolumeRepositoryPasswordPrefersRecoveryKey(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-password?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRecoveryConfig{}))
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "volume-backup-password-test-key-32bytes", Environment: "test"})
-	recoveryKeys := NewRecoveryKeyStore(&database.DB{DB: gormDB})
+	recoveryKeys := NewRecoveryKeyStore(db)
 	repository := NewVolumeRepository(VolumeRepositoryDependencies{EncryptionKey: "legacy-instance-secret", RecoveryKeys: recoveryKeys})
 
 	password, err := repository.Password(t.Context(), nil)

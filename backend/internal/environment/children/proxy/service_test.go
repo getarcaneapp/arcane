@@ -1,18 +1,14 @@
 package proxy
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/pkg/agent"
 )
 
@@ -20,6 +16,7 @@ type testEnvironmentRow struct {
 	AccessToken *string
 	ID          string `gorm:"primaryKey"`
 	Name        string
+	ApiUrl      string
 	Enabled     bool
 }
 
@@ -28,18 +25,11 @@ func (testEnvironmentRow) TableName() string { return "environments" }
 func setupProxyTestService(t *testing.T, rows []testEnvironmentRow) *Service {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	gormDB, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, gormDB.AutoMigrate(&testEnvironmentRow{}))
-	require.NoError(t, gormDB.Create(&rows).Error)
+	db := databaseTesting.New(t)
+	require.NoError(t, db.Create(&rows).Error)
 
 	return New(Config{
-		DB:       &database.DB{DB: gormDB},
+		DB:       db,
 		Tunnels:  agent.NewTunnelRegistry(),
 		SyncGate: &concurrency.SyncGate{},
 	})

@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
 	"kit.getarcane.app/builds/api"
@@ -75,17 +74,11 @@ func TestBuildService_ResolveBuildRequest_ProbesAndClonesRemoteGitContextWithout
 }
 
 func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{
 		Environment:   string(config.AppEnvironmentTest),
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
-	db := &database.DB{DB: gormDB}
 
 	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
 		DB:                    db,
@@ -267,14 +260,9 @@ func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testi
 
 func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositoryService {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
+	db := databaseTesting.New(t)
 	return gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
-		DB:                    &database.DB{DB: gormDB},
+		DB:                    db,
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})

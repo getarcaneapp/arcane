@@ -11,12 +11,11 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 )
@@ -24,14 +23,7 @@ import (
 func setupTemplateServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&TemplateRegistry{}, &ComposeTemplate{}))
-
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func setTestWorkingDir(t *testing.T, dir string) {
@@ -165,13 +157,8 @@ func TestFetchRaw_BlocksUnsafeRemoteURL(t *testing.T) {
 
 func minimalSettingsServiceForTest(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	svc, err := newSettingsServiceForTest(t, t.Context(), &database.DB{DB: db})
+	db := databaseTesting.New(t)
+	svc, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
 	return svc
 }

@@ -2,23 +2,20 @@ package apikey
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
@@ -38,31 +35,7 @@ type (
 
 func setupAPIKeyServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&testEnvironmentRow{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&ApiKey{},
-		&roleInternal.ApiKeyPermission{},
-		&roleInternal.OidcRoleMapping{},
-	))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func setupAPIKeyService(t *testing.T) (*ApiKeyService, *database.DB, *userInternal.UserService) {
@@ -195,7 +168,6 @@ func TestUpdateApiKeyRejectsStaticKey(t *testing.T) {
 func TestUpdateApiKeyRollsBackMetadataWhenPermissionUpdateFails(t *testing.T) {
 	ctx := t.Context()
 	db := setupAPIKeyServiceTestDB(t)
-	require.NoError(t, db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_akp_uniq ON api_key_permissions(api_key_id, permission, COALESCE(environment_id, ''))").Error)
 
 	roleSvc := roleInternal.NewRoleService(db)
 	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
@@ -296,7 +268,7 @@ func TestApiKeyGrantsAreCappedByOwnerRoles(t *testing.T) {
 	// have no owner ceiling to validate against — grant edits are refused.
 	require.NoError(t, db.WithContext(ctx).Create(&ApiKey{
 		Name:      "orphaned",
-		KeyHash:   "hash",
+		KeyHash:   "orphaned-hash",
 		KeyPrefix: "arc_orph",
 	}).Error)
 	var orphan ApiKey
@@ -507,18 +479,17 @@ func TestValidateAPIKeyCacheFillDroppedWhenRevocationRacesValidation(t *testing.
 
 func TestApiKeyProtectedWhileEnvironmentReferenced(t *testing.T) {
 	ctx := t.Context()
-	service, db, _ := setupAPIKeyService(t)
-
-	created, err := service.CreateEnvironmentApiKey(ctx, "env-referenced")
-	require.NoError(t, err)
+	service, db, userService := setupAPIKeyService(t)
 
 	env := &testEnvironmentRow{
-		ID:       "env-referenced",
-		Name:     "referenced",
-		ApiUrl:   "http://localhost:2375",
-		ApiKeyID: &created.ID,
+		ID:     "env-referenced",
+		Name:   "referenced",
+		ApiUrl: "http://localhost:2375",
 	}
 	require.NoError(t, db.WithContext(ctx).Create(env).Error)
+	created, err := service.CreateEnvironmentApiKey(ctx, env.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.WithContext(ctx).Model(env).Update("api_key_id", created.ID).Error)
 
 	require.ErrorIs(t, service.DeleteApiKey(ctx, created.ID), ErrApiKeyProtected)
 	_, err = service.UpdateApiKey(ctx, authz.SudoPermissionSet(), created.ID, ApiKeyUpdate{
@@ -529,7 +500,7 @@ func TestApiKeyProtectedWhileEnvironmentReferenced(t *testing.T) {
 
 	// Legacy pre-046 bootstrap rows carry an owner; the reference alone must
 	// still protect them.
-	legacyUserID := "legacy-owner"
+	legacyUserID := createTestAPIKeyUser(t, ctx, userService, "legacy-owner").ID
 	legacy := &ApiKey{
 		ID:            "legacy-key",
 		Name:          "Environment Bootstrap Key - legacy",
@@ -572,6 +543,7 @@ func TestGetEnvironmentByAPIKeyExpiredDoesNotUpdateLastUsedAt(t *testing.T) {
 	ctx := t.Context()
 	service, db, _ := setupAPIKeyService(t)
 
+	require.NoError(t, db.Create(&testEnvironmentRow{ID: "env-expired"}).Error)
 	created, err := service.CreateEnvironmentApiKey(ctx, "env-expired")
 	require.NoError(t, err)
 
@@ -589,7 +561,6 @@ func TestGetEnvironmentByAPIKeyExpiredDoesNotUpdateLastUsedAt(t *testing.T) {
 func TestCreateEnvironmentApiKeySeedsAllPermissionsScopedToEnv(t *testing.T) {
 	ctx := t.Context()
 	db := setupAPIKeyServiceTestDB(t)
-	require.NoError(t, db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_akp_uniq ON api_key_permissions(api_key_id, permission, COALESCE(environment_id, ''))").Error)
 
 	roleSvc := roleInternal.NewRoleService(db)
 	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
@@ -605,6 +576,7 @@ func TestCreateEnvironmentApiKeySeedsAllPermissionsScopedToEnv(t *testing.T) {
 	}))
 
 	envID := "env-bootstrap-test"
+	require.NoError(t, db.Create(&testEnvironmentRow{ID: envID}).Error)
 	created, err := service.CreateEnvironmentApiKey(ctx, envID)
 	require.NoError(t, err)
 
@@ -624,7 +596,6 @@ func TestCreateEnvironmentApiKeySeedsAllPermissionsScopedToEnv(t *testing.T) {
 func TestBackfillApiKeyPermissionsRepairsExistingBootstrapKey(t *testing.T) {
 	ctx := t.Context()
 	db := setupAPIKeyServiceTestDB(t)
-	require.NoError(t, db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_akp_uniq ON api_key_permissions(api_key_id, permission, COALESCE(environment_id, ''))").Error)
 
 	roleSvc := roleInternal.NewRoleService(db)
 	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
@@ -638,6 +609,7 @@ func TestBackfillApiKeyPermissionsRepairsExistingBootstrapKey(t *testing.T) {
 	// Simulate a pre-existing env-bootstrap key with NO permission grants
 	// (e.g., created on a deployment where the per-key seed step failed).
 	envID := "env-broken-bootstrap"
+	require.NoError(t, db.Create(&testEnvironmentRow{ID: envID}).Error)
 	require.NoError(t, db.WithContext(ctx).Create(&ApiKey{
 		Name:          "Environment Bootstrap Key - broken",
 		KeyHash:       "hash",
@@ -680,7 +652,8 @@ func (testEnvironmentRow) TableName() string { return "environments" }
 
 func TestApiKeyGrantsExpandToRequiredPermissionsInTheirScope(t *testing.T) {
 	ctx := t.Context()
-	service, _, userService := setupAPIKeyService(t)
+	service, db, userService := setupAPIKeyService(t)
+	require.NoError(t, db.Create([]testEnvironmentRow{{ID: "env-a"}, {ID: "env-b"}}).Error)
 	owner := createTestAPIKeyUser(t, ctx, userService, "dependency-owner")
 	grantAPIKeyTestAdmin(t, ctx, service, owner.ID)
 	grantStrings := func(grants []types.ApiKeyPermissionGrant) []string {
