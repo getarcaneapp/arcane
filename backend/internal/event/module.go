@@ -29,12 +29,8 @@ func (m *Module) Service() *EventService {
 }
 
 func (m *Module) RegisterRoutes(api huma.API, resolveEnvironment func(context.Context, string) (string, error)) {
-	RegisterEvents(api, m.Service(), resolveEnvironment)
-}
-
-func RegisterEvents(api huma.API, eventService *EventService, resolveEnvironment func(context.Context, string) (string, error)) {
 	h := &EventHandler{
-		eventService:       eventService,
+		eventService:       m.Service(),
 		resolveEnvironment: resolveEnvironment,
 	}
 

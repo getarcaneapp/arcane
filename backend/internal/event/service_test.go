@@ -18,7 +18,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -187,7 +186,7 @@ func TestIngestAgentEventAuthenticatedEnvironment(t *testing.T) {
 			require.Equal(t, "remote-environment", *recorded.EnvironmentID)
 			require.Equal(t, "System", *recorded.Username)
 			require.Equal(t, req.Metadata, recorded.Metadata)
-			require.False(t, svc.ShouldSuppressDaemonEvent("container", "container-id", "web", "demo"))
+			require.False(t, svc.Correlation.ShouldSuppress("container", "container-id", "web", "demo"))
 			rows, err := db.ListEvents(t.Context(), database.ListEventsParams{PageSize: 1})
 			require.NoError(t, err)
 			persisted := rows[0]
@@ -201,7 +200,7 @@ func TestIngestAgentEventAuthenticatedEnvironment(t *testing.T) {
 			recorded, err = svc.IngestAgentEvent(t.Context(), "remote-environment", req)
 			require.NoError(t, err)
 			require.Equal(t, "operator", *recorded.Username)
-			require.False(t, svc.ShouldSuppressDaemonEvent("container", "container-id", "web", "demo"))
+			require.False(t, svc.Correlation.ShouldSuppress("container", "container-id", "web", "demo"))
 		})
 	}
 }
@@ -411,13 +410,13 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 			db := setupEventServiceTestDB(t)
 			svc := NewEventService(db, &config.Config{}, nil)
 			now := time.Now()
-			svc.correlation = correlation.NewService(func() time.Time { return now })
+			svc.Correlation = NewCorrelation(func() time.Time { return now })
 			msg := mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionStart, TimeNano: 123, Actor: mobyEvents.Actor{ID: "web"}}
 			if failure {
 				require.NoError(t, db.Exec("CREATE TRIGGER daemon_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'unavailable'); END").Error)
 			}
 			if !failure {
-				svc.MarkDockerExpectation("container", "web", "")
+				svc.Correlation.MarkExpectation("container", "web", "")
 			}
 			svc.RecordDockerEvent(t.Context(), msg)
 			require.NoError(t, svc.Stop(t.Context()))
@@ -475,7 +474,7 @@ func TestCreateEventCorrelationEligibility(t *testing.T) {
 				},
 			)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, svc.ShouldSuppressDaemonEvent(strings.SplitN(string(tc.eventType), ".", 2)[0], "id", "", ""))
+			require.Equal(t, tc.want, svc.Correlation.ShouldSuppress(strings.SplitN(string(tc.eventType), ".", 2)[0], "id", "", ""))
 		})
 	}
 }

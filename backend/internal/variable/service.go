@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -906,7 +907,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, summary types.E
 
 func (s *VariableService) importRemoteLegacyVarsOnce(ctx context.Context, envID string) error {
 	flag := globalVariablesImportedKVPrefix + envID
-	imported, err := s.kvService.GetBool(ctx, flag, false)
+	imported, err := s.kvService.GetTyped(ctx, flag, false, strconv.ParseBool)
 	if err != nil {
 		return err
 	}
@@ -926,7 +927,7 @@ func (s *VariableService) importRemoteLegacyVarsOnce(ctx context.Context, envID 
 		return importVariablesErr
 	}
 
-	return s.kvService.SetBool(ctx, flag, true)
+	return s.kvService.Set(ctx, flag, "true")
 }
 
 func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvVariable, scopeEnvID string) error {

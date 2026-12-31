@@ -9,19 +9,13 @@ import (
 	"image/png"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 	"uuid"
 
 	kit "kit.getarcane.app"
-	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/database"
 )
-
-func isStableVersion(version string) bool {
-	return semver.IsStable(strings.TrimSpace(version))
-}
 
 func detectImageMimeType(data []byte) string {
 	if mimeType := http.DetectContentType(data); slices.Contains([]string{pngMimeType, jpegMimeType, webpMimeType, iconMimeType}, mimeType) {

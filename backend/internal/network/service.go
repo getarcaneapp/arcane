@@ -141,7 +141,7 @@ func (s *NetworkService) CreateNetwork(ctx context.Context, name string, options
 	if strings.TrimSpace(name) == "" {
 		return nil, common.Classify(common.ErrBadRequest, errors.New("network name is required"))
 	}
-	defer s.eventService.BeginDockerResourceSuppressionWindow("network", "", name)()
+	defer s.eventService.Correlation.BeginResourceWindow("network", "", name)()
 	response, err := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkCreateResult, error) {
 		return dockerClient.NetworkCreate(ctx, name, options)
 	})
@@ -187,7 +187,7 @@ func (s *NetworkService) RemoveNetwork(ctx context.Context, id string, user type
 	})
 	networkName := kit.Ternary(err == nil, networkInfo.Network.Name, id)
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("network", id, networkName)()
+	defer s.eventService.Correlation.BeginResourceWindow("network", id, networkName)()
 	if _, networkRemoveErr := s.dockerService.Call(ctx, dockerInternal.TimeoutNetwork, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.NetworkRemoveResult, error) {
 		return dockerClient.NetworkRemove(ctx, id, mobyClient.NetworkRemoveOptions{})
 	}); networkRemoveErr != nil {

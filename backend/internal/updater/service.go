@@ -288,7 +288,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	}
 	// keep: the engine is configured with the allocated service
 	service.engine = engine
-	p.EventService.SetDockerUpdatingContainers(func() []string { return engine.Status().ContainerIDs })
+	p.EventService.Correlation.SetUpdatingContainers(func() []string { return engine.Status().ContainerIDs })
 	return service, nil
 }
 

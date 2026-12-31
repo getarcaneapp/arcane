@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -519,7 +520,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_Creat
 
 	settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
 	require.NoError(t, err)
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", true))
+	require.NoError(t, settingsSvc.UpdateSetting(ctx, "oidcMergeAccounts", "true"))
 
 	userSvc := newAuthTestUserService(t, db)
 
@@ -587,7 +588,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 
 			settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
 			require.NoError(t, err)
-			require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", true))
+			require.NoError(t, settingsSvc.UpdateSetting(ctx, "oidcMergeAccounts", "true"))
 
 			userSvc := newAuthTestUserService(t, db)
 
@@ -719,7 +720,7 @@ func TestPrepareOidcLogin_SyncsProfileOnSubsequentLogin(t *testing.T) {
 
 			settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
 			require.NoError(t, err)
-			require.NoError(t, settingsSvc.SetBoolSetting(ctx, "oidcMergeAccounts", tc.mergeAccounts))
+			require.NoError(t, settingsSvc.UpdateSetting(ctx, "oidcMergeAccounts", strconv.FormatBool(tc.mergeAccounts)))
 
 			userSvc := newAuthTestUserService(t, db)
 

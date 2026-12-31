@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -121,7 +122,7 @@ func NewApplicationImagesService(embeddedFS embed.FS, settingsService *settingsI
 
 	// Only non-stable builds load the development artwork; its 512px icon also replaces the standalone marks.
 	sets := map[string]map[string]appImage{"images": service.standard}
-	if !isStableVersion(config.Version) {
+	if !semver.IsStable(strings.TrimSpace(config.Version)) {
 		sets["images/development"] = service.development
 	}
 	aliases := map[string][]string{"images/development/icon-512x512": {"logo", "logo-animated"}}
