@@ -12,8 +12,6 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyVolume "github.com/moby/moby/api/types/volume"
 	mobyClient "github.com/moby/moby/client"
@@ -21,7 +19,7 @@ import (
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
@@ -317,14 +315,7 @@ func TestVolumeWorkspaceWritesUseRuntimeIdentity(t *testing.T) {
 func newVolumeTestDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,

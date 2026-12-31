@@ -11,25 +11,18 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
 func TestLegacySigningKeyRotation(t *testing.T) {
 	ctx := t.Context()
 	crypto.InitEncryption(crypto.Config{Environment: "development"})
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &Device{}, &OutboxEntry{}))
+	db := databaseTesting.New(t)
 	seed := make([]byte, ed25519.SeedSize)
 	publicKey := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,13 +45,13 @@ func TestLegacySigningKeyRotation(t *testing.T) {
 	cfg := &config.Config{ApnsRelayUrl: relay.URL}
 	store, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
-		DB:     &database.DB{DB: db},
+		DB:     db,
 		Config: cfg,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Stop(context.WithoutCancel(ctx))) })
 	svc := &ApnsService{
-		db:         &database.DB{DB: db},
+		db:         db,
 		settings:   store,
 		config:     cfg,
 		httpClient: relay.Client(),

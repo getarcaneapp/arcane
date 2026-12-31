@@ -12,12 +12,11 @@ import (
 	"github.com/go-ldap/ldap/v3"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -97,25 +96,7 @@ func (f *fakeDirectory) Close() error {
 
 func newTestEnv(t *testing.T, fake *fakeDirectory, overrides map[string]string) *testEnv {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&userInternal.UserAvatar{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&roleInternal.OidcRoleMapping{},
-	))
-	require.NoError(t, gormDB.Exec("CREATE UNIQUE INDEX idx_users_username_unique ON users(username)").Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE IF NOT EXISTS environments (id text PRIMARY KEY)").Error)
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 
 	roles := roleInternal.NewRoleService(db)
 	require.NoError(t, roles.EnsureBuiltInRoles(t.Context()))
@@ -297,7 +278,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.roles.CreateOidcMapping(ctx, "devs", authz.BuiltInRoleViewer, nil)
 	require.NoError(t, err)
-	require.NoError(t, env.db.AutoMigrate(&groupInternal.GroupIdpMapping{}))
+	require.NoError(t, env.db.Create(&groupInternal.Group{ID: "team", Name: "team"}).Error)
 	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
 
 	require.NoError(t, env.service.SyncAll(ctx))
@@ -370,7 +351,7 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 		LdapID:   new("old"),
 	})
 	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	require.NoError(t, env.db.AutoMigrate(&groupInternal.GroupIdpMapping{}))
+	require.NoError(t, env.db.Create(&groupInternal.Group{ID: "team", Name: "team"}).Error)
 	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
 	require.NoError(t, env.db.Create(&groupInternal.GroupRoleAssignment{GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
 

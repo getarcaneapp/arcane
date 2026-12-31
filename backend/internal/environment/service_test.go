@@ -15,8 +15,6 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -1104,22 +1102,9 @@ func (s *environmentTestScheduler) Submit(_ context.Context, request types.Sched
 
 func setupSyncDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sync.db")), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(
-		t,
-		db.AutoMigrate(
-			&Environment{},
-			&registryInternal.ContainerRegistry{},
-			&gitrepoInternal.GitRepository{},
-			&destinationInternal.RemoteDestination{},
-		),
-	)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-testing-32bytes-min", Environment: "test"})
-	return &database.DB{DB: db}
+	return db
 }
 
 func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {

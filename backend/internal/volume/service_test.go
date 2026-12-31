@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyVolume "github.com/moby/moby/api/types/volume"
@@ -29,7 +28,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -89,27 +88,19 @@ func TestRenameVolumeRejectsInvalidAndProtectedNames(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrVolumeRenameProtected)
 }
 
-func newVolumeBackupTestDB(t *testing.T, name string) *gorm.DB {
-	t.Helper()
-	db, err := database.Initialize(t.Context(), "file:"+name+"?mode=memory&cache=shared", database.MigrationOptions{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return db.DB
-}
-
 func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
-	gormDB := newVolumeBackupTestDB(t, "volume-rename-metadata")
-	require.NoError(t, gormDB.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
-	require.NoError(t, gormDB.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
+	db := databaseTesting.New(t)
+	require.NoError(t, db.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
+	require.NoError(t, db.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
 
-	require.NoError(t, RenameBackupMetadata(gormDB.WithContext(t.Context()), backupInternal.NewPolicies(&database.DB{DB: gormDB}), "source-data", "renamed-data"))
+	require.NoError(t, RenameBackupMetadata(db.WithContext(t.Context()), backupInternal.NewPolicies(db), "source-data", "renamed-data"))
 
 	var renamedPolicy string
-	require.NoError(t, gormDB.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
+	require.NoError(t, db.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
 	require.Equal(t, "renamed-data", renamedPolicy)
 
 	var backupEntry VolumeBackup
-	require.NoError(t, gormDB.Where("policy_id = ?", "policy-1").First(&backupEntry).Error)
+	require.NoError(t, db.Where("policy_id = ?", "policy-1").First(&backupEntry).Error)
 	require.Equal(t, "renamed-data", backupEntry.VolumeName)
 }
 

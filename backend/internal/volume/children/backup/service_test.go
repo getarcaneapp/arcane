@@ -6,47 +6,38 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/types/v3"
 )
 
-func newVolumeBackupTestDB(t *testing.T, name string) *gorm.DB {
-	t.Helper()
-	db, err := database.Initialize(t.Context(), "file:"+name+"?mode=memory&cache=shared", database.MigrationOptions{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return db.DB
-}
-
 func TestVolumeBackupPolicy_RetentionCountsFailedRunsSeparately(t *testing.T) {
-	gormDB := newVolumeBackupTestDB(t, "volume-backup-retention-failed")
+	db := databaseTesting.New(t)
 
 	policyID := "policy-1"
-	require.NoError(t, gormDB.Exec(
+	require.NoError(t, db.Exec(
 		"INSERT INTO volume_backups (id, volume_name, size, created_at, policy_id, status, local_snapshot_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
 		"succeeded-run", "app-data", 0, time.Now().Add(-time.Hour), policyID, types.VolumeBackupStatusSucceeded, "snapshot-1",
 	).Error)
-	require.NoError(t, gormDB.Exec(
+	require.NoError(t, db.Exec(
 		"INSERT INTO volume_backups (id, volume_name, size, created_at, policy_id, status) VALUES (?, ?, ?, ?, ?, ?)",
 		"failed-run", "app-data", 0, time.Now(), policyID, types.VolumeBackupStatusFailed,
 	).Error)
-	require.NoError(t, gormDB.Exec(
+	require.NoError(t, db.Exec(
 		"INSERT INTO volume_backups (id, volume_name, size, created_at, policy_id, status, local_snapshot_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
 		"failed-snap-new", "app-data", 0, time.Now().Add(-2*time.Hour), policyID, types.VolumeBackupStatusFailed, "snapshot-2",
 	).Error)
-	require.NoError(t, gormDB.Exec(
+	require.NoError(t, db.Exec(
 		"INSERT INTO volume_backups (id, volume_name, size, created_at, policy_id, status, local_snapshot_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
 		"failed-snap-old", "app-data", 0, time.Now().Add(-3*time.Hour), policyID, types.VolumeBackupStatusFailed, "snapshot-3",
 	).Error)
 
-	expired, err := backupInternal.ExpiredRunIDs(t.Context(), &database.DB{DB: gormDB}, "volume_backups", policyID, 1)
+	expired, err := backupInternal.ExpiredRunIDs(t.Context(), db, "volume_backups", policyID, 1)
 	require.NoError(t, err)
 	require.Equal(t, []string{"failed-snap-old"}, expired)
 }
@@ -124,11 +115,10 @@ func TestOrphanedVolumeBackupIDs(t *testing.T) {
 }
 
 func TestDeleteExpiredBackupsLeavesBusyVolumesForTheNextRun(t *testing.T) {
-	gormDB := newVolumeBackupTestDB(t, "volume-backup-series-retention-busy")
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 	seriesID := types.SystemVolumePolicyPrefix + "nightly:" + kit.SHA256Hex("app-data")[:16]
 	for i, id := range []string{"oldest", "older", "newest"} {
-		require.NoError(t, gormDB.Exec(
+		require.NoError(t, db.Exec(
 			"INSERT INTO volume_backups (id, volume_name, size, created_at, policy_id, status, format, local_snapshot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 			id, "app-data", 0, time.Now().Add(time.Duration(i-3)*time.Hour), seriesID, types.VolumeBackupStatusSucceeded,
 			types.VolumeBackupFormatRustic, "snapshot-"+id,
@@ -140,7 +130,7 @@ func TestDeleteExpiredBackupsLeavesBusyVolumesForTheNextRun(t *testing.T) {
 		Locks: locks,
 		Store: Store{Runs: func(ctx context.Context, ids []string) ([]*types.VolumeBackup, error) {
 			var entries []*types.VolumeBackup
-			return entries, gormDB.WithContext(ctx).Table("volume_backups").Where("id IN ?", ids).Find(&entries).Error
+			return entries, db.WithContext(ctx).Table("volume_backups").Where("id IN ?", ids).Find(&entries).Error
 		}},
 	})
 	unlock := locks.Lock("app-data")
@@ -154,6 +144,6 @@ func TestDeleteExpiredBackupsLeavesBusyVolumesForTheNextRun(t *testing.T) {
 	}))
 
 	var remaining int64
-	require.NoError(t, gormDB.Table("volume_backups").Where("policy_id = ?", seriesID).Count(&remaining).Error)
+	require.NoError(t, db.Table("volume_backups").Where("policy_id = ?", seriesID).Count(&remaining).Error)
 	require.EqualValues(t, 3, remaining)
 }

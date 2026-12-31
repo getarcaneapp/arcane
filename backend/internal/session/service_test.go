@@ -5,16 +5,12 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
-	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
@@ -80,36 +76,5 @@ func TestSessionService_DeleteExpiredSessions(t *testing.T) {
 
 func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&roleInternal.ApiKeyPermission{},
-		&roleInternal.OidcRoleMapping{},
-	))
-	// environments and api_keys live in packages that import this one; the
-	// in-package tests only need the tables to exist.
-	require.NoError(
-		t,
-		db.Exec("CREATE TABLE IF NOT EXISTS environments (id text PRIMARY KEY, created_at datetime, updated_at dateti"+
-			"me, name text, api_url text, status text, enabled numeric, hidden numeric, last_see"+
-			"n datetime, last_agent_transport text, access_token text, api_key_id text, parent_environment_id text"+
-			", swarm_node_id text)").Error,
-	)
-	require.NoError(
-		t,
-		db.Exec("CREATE TABLE IF NOT EXISTS api_keys (id text PRIMARY KEY, created_at datetime, updated_at datetime, "+
-			"name text, description text, key_hash text, key_prefix text, kind text, user_id text, environment_id"+
-			" text, managed_by text, expires_at datetime, last_used_at datetime)").Error,
-	)
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }

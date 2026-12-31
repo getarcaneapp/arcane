@@ -8,21 +8,21 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	testEnvironmentRow struct {
-		ID   string `gorm:"primaryKey"`
-		Name string
+		ID     string `gorm:"primaryKey"`
+		Name   string
+		ApiUrl string
 	}
 )
 
@@ -30,17 +30,11 @@ func (testEnvironmentRow) TableName() string { return "environments" }
 
 func newTestService(t *testing.T) (*Service, *database.DB) {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, gormDB.AutoMigrate(&testEnvironmentRow{}, &Token{}))
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 		Environment:   "test",
 	})
-	db := &database.DB{DB: gormDB}
 	return New(db), db
 }
 

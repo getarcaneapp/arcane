@@ -5,11 +5,10 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
@@ -17,26 +16,7 @@ import (
 
 func newPasskeyServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&Passkey{},
-		&PasskeyCeremony{},
-		&AuthTransaction{},
-		&PasskeyRecoveryCode{},
-		&TOTPCredential{},
-	))
-
-	db := &database.DB{DB: gormDB}
-	t.Cleanup(func() {
-		require.NoError(t, db.Close())
-	})
-	return db
+	return databaseTesting.New(t)
 }
 
 func newPasskeyServiceForTest(t *testing.T, db *database.DB) *PasskeyService {

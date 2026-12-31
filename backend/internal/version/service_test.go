@@ -3,7 +3,6 @@ package version
 import (
 	"context"
 	"encoding/json/v2"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +13,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"github.com/opencontainers/go-digest"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
@@ -27,10 +24,9 @@ import (
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
-	projectInternal "getarcane.dev/arcane/v3/internal/project"
-	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
 
@@ -148,15 +144,10 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 
 func newVersionSettingsService(t *testing.T, updateCheckEnabled bool) *settingsInternal.SettingsService {
 	t.Helper()
-	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gdb.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	svc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     &database.DB{DB: gdb},
+		DB:     db,
 		Config: &config.Config{},
 		Env:    settingsInternal.Env{},
 	})
@@ -168,15 +159,7 @@ func newVersionSettingsService(t *testing.T, updateCheckEnabled bool) *settingsI
 
 func setupImageUpdateTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("file:image-update-test-%d?mode=memory&cache=shared", time.Now().UnixNano())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &projectInternal.Project{}, &registryInternal.ContainerRegistry{}))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {

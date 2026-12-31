@@ -4,10 +4,8 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
 )
@@ -15,14 +13,9 @@ import (
 func setupScheduledPruneSettingsService(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 
-	svc, err := newSettingsServiceForTest(t, t.Context(), &database.DB{DB: db})
+	svc, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
 
 	return svc

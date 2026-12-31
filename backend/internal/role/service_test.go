@@ -7,15 +7,11 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
 )
@@ -274,25 +270,7 @@ func TestEffectiveGlobalAdminCountIgnoresEnvScopedAndServiceAccounts(t *testing.
 
 func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&testEnvironmentRow{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&testApiKeyRow{},
-		&roleInternal.ApiKeyPermission{},
-		&roleInternal.OidcRoleMapping{},
-	))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func setupUserAndRoleServices(t *testing.T) (*database.DB, *roleInternal.RoleService) {
@@ -340,6 +318,7 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		owner := createTestUser(t, db, "owner", "owner")
 		grantGlobalAdmin(t, service, owner.ID)
 		environmentID := "env-1"
+		createTestEnvironment(t, db, environmentID, "", nil)
 		key := testApiKeyRow{ID: "personal", Kind: "personal", UserID: &owner.ID, EnvironmentID: &environmentID}
 		require.NoError(t, db.Create(&key).Error)
 		permissions, err := service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)
@@ -361,6 +340,7 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		owner := createTestUser(t, db, "owner", "owner")
 		grantGlobalAdmin(t, service, owner.ID)
 		environmentID := "env-1"
+		createTestEnvironment(t, db, environmentID, "", nil)
 		key := testApiKeyRow{ID: "scoped", Kind: "scoped", UserID: &owner.ID, EnvironmentID: &environmentID}
 		require.NoError(t, db.Create(&key).Error)
 		require.NoError(t, service.SetApiKeyPermissions(t.Context(), key.ID, []roleInternal.ApiKeyPermission{{Permission: authz.PermJobsRun}}))
@@ -388,15 +368,16 @@ func TestResolveExecutionPermissions(t *testing.T) {
 	t.Run("rejects invalid persisted identities", func(t *testing.T) {
 		db, service := setupUserAndRoleServices(t)
 		owner := createTestUser(t, db, "owner", "owner")
-		otherOwner := "other"
+		otherOwner := createTestUser(t, db, "other", "other").ID
 		emptyEnvironment := ""
+		require.NoError(t, db.Exec("INSERT INTO environments (id, api_url) VALUES (?, '')", emptyEnvironment).Error)
 		expired := time.Now().Add(-time.Minute)
 		for _, key := range []testApiKeyRow{
-			{ID: "expired", Kind: "personal", UserID: &owner.ID, ExpiresAt: &expired},
-			{ID: "other-owner", Kind: "personal", UserID: &otherOwner},
-			{ID: "ownerless", Kind: "scoped"},
-			{ID: "invalid-kind", Kind: "unknown", UserID: &owner.ID},
-			{ID: "invalid-scope", Kind: "personal", UserID: &owner.ID, EnvironmentID: &emptyEnvironment},
+			{ID: "expired", KeyHash: "expired", Kind: "personal", UserID: &owner.ID, ExpiresAt: &expired},
+			{ID: "other-owner", KeyHash: "other-owner", Kind: "personal", UserID: &otherOwner},
+			{ID: "ownerless", KeyHash: "ownerless", Kind: "scoped"},
+			{ID: "invalid-kind", KeyHash: "invalid-kind", Kind: "unknown", UserID: &owner.ID},
+			{ID: "invalid-scope", KeyHash: "invalid-scope", Kind: "personal", UserID: &owner.ID, EnvironmentID: &emptyEnvironment},
 		} {
 			require.NoError(t, db.Create(&key).Error)
 			_, err := service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)

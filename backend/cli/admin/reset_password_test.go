@@ -5,11 +5,9 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -21,25 +19,7 @@ import (
 func newResetPasswordTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-	))
-
-	db := &database.DB{DB: gormDB}
-	t.Cleanup(func() {
-		require.NoError(t, db.Close())
-	})
-	return db
+	return databaseTesting.New(t)
 }
 
 func createGlobalAdmin(t *testing.T, db *database.DB) (*userInternal.User, *userInternal.UserService) {

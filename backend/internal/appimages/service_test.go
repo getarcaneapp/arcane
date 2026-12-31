@@ -10,12 +10,10 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/resources"
 	"getarcane.dev/types/v3"
@@ -29,14 +27,7 @@ func newServiceForVersion(t *testing.T, version string) (*ApplicationImagesServi
 	config.Version = version
 	t.Cleanup(func() { config.Version = original })
 
-	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gdb.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&settingsInternal.SettingVariable{}, &CustomImage{}))
-	db := &database.DB{DB: gdb}
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db := databaseTesting.New(t)
 	settingsSvc, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,

@@ -8,27 +8,21 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyMount "github.com/moby/moby/api/types/mount"
 
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/types/v3"
 )
 
-func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, string) {
+func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, *database.DB) {
 	t.Helper()
-	databaseURL := "file:" + filepath.Join(t.TempDir(), "arcane.db")
-	dsn, err := database.ParseSQLiteConnectionString(databaseURL)
-	require.NoError(t, err)
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&systemInternal.SystemBackupRun{}, &activityInternal.Activity{}, &settingsInternal.SettingVariable{}, &backupInternal.SystemBackupRecoveryConfig{}))
+	db := databaseTesting.New(t)
 	require.NoError(t, db.Create(&settingsInternal.SettingVariable{Key: "projectsDirectory", Value: "/app/data/projects"}).Error)
 	for i, id := range runIDs {
 		require.NoError(t, db.Create(&systemInternal.SystemBackupRun{
@@ -42,14 +36,13 @@ func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, string)
 		Status: types.ActivityStatusRunning, ResourceType: &resourceType,
 		StartedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 	}).Error)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	require.NoError(t, sqlDB.Close())
-	return databaseURL, dsn
+	var path string
+	require.NoError(t, db.Raw("SELECT file FROM pragma_database_list").Scan(&path).Error)
+	return "file:" + path, db
 }
 
 func TestFinalizeRestoredBackup(t *testing.T) {
-	databaseURL, dsn := newRestoredDatabaseForTest(t, "older", "selected")
+	databaseURL, db := newRestoredDatabaseForTest(t, "older", "selected")
 	recoveryKey, err := backupInternal.GenerateRecoveryKey()
 	require.NoError(t, err)
 
@@ -68,8 +61,6 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 		},
 	}))
 
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
 	var selected, older, safety systemInternal.SystemBackupRun
 	require.NoError(t, db.First(&selected, "id = ?", "selected").Error)
 	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, selected.Status)
@@ -95,21 +86,19 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 	var discoveryPending settingsInternal.SettingVariable
 	require.NoError(t, db.First(&discoveryPending, "key = ?", backupInternal.ProjectDiscoveryPendingKey).Error)
 	require.Equal(t, "true", discoveryPending.Value)
-	storedKey, err := backupInternal.NewRecoveryKeyStore(&database.DB{DB: db}).Get(t.Context(), backupInternal.RecoveryKeyConfigID)
+	storedKey, err := backupInternal.NewRecoveryKeyStore(db).Get(t.Context(), backupInternal.RecoveryKeyConfigID)
 	require.NoError(t, err)
 	require.Equal(t, recoveryKey, storedKey)
 }
 
 func TestFinalizeRestoredBackupInternalFallsBackForLegacyManifest(t *testing.T) {
-	databaseURL, dsn := newRestoredDatabaseForTest(t, "older", "newest")
+	databaseURL, db := newRestoredDatabaseForTest(t, "older", "newest")
 
 	require.NoError(t, finalizeRestoredBackup(t.Context(), map[string]string{
 		"ARCANE_DATABASE_URL": databaseURL,
 		"ARCANE_ENVIRONMENT":  "test",
 	}, "", "", types.RecoveryRestoreRequest{BackupID: "missing-discovery-id"}))
 
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
 	var newest systemInternal.SystemBackupRun
 	require.NoError(t, db.First(&newest, "id = ?", "newest").Error)
 	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, newest.Status)

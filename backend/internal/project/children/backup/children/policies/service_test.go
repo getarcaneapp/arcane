@@ -5,20 +5,14 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 )
 
 func TestProjectRetentionUsesCurrentS3Setting(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&backupInternal.Policy{}))
+	db := databaseTesting.New(t)
 	policy := backupInternal.Policy{
 		BaseModel:      database.BaseModel{ID: "policy"},
 		SubjectKind:    backupInternal.PolicyProject,
@@ -31,7 +25,7 @@ func TestProjectRetentionUsesCurrentS3Setting(t *testing.T) {
 
 	var remote []bool
 	svc := NewService(Dependencies{
-		Policies: backupInternal.NewPolicies(&database.DB{DB: db}),
+		Policies: backupInternal.NewPolicies(db),
 		Expire: func(_ context.Context, _ string, _ int, includeRemote bool) error {
 			remote = append(remote, includeRemote)
 			return nil

@@ -6,12 +6,11 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/types/v3"
 )
 
@@ -75,13 +74,7 @@ func TestResolvePatchedRef(t *testing.T) {
 
 func setupPatchTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gdb.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gdb.AutoMigrate(&ImagePatchRecord{}))
-	return &database.DB{DB: gdb}
+	return databaseTesting.New(t)
 }
 
 func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
