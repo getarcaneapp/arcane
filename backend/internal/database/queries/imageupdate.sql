@@ -32,6 +32,30 @@ SELECT id, repository, tag, check_time, container_id, image_id FROM image_update
 -- name: ListImagesWithUpdatesOrErrors :many
 SELECT id, image_id, has_update, update_type, last_error FROM image_updates WHERE project_id = '' AND (has_update = TRUE OR last_error <> '');
 
+-- name: ListPendingImageUpdates :many
+SELECT * FROM image_updates WHERE has_update = TRUE AND project_id = '';
+
+-- name: ListPendingImageRefs :many
+SELECT container_id, repository, tag FROM image_updates WHERE has_update = TRUE AND project_id = '';
+
+-- name: ListPendingImageUpdatesByID :many
+SELECT * FROM image_updates WHERE has_update = TRUE AND id IN (SELECT key FROM json_each(sqlc.narg('ids')));
+
+-- name: ListPendingProjectUpdates :many
+SELECT * FROM image_updates WHERE project_id = @project_id AND has_update = TRUE;
+
+-- name: ListPendingSourceImages :many
+SELECT id, image_id FROM image_updates WHERE has_update = TRUE AND update_type = 'source';
+
+-- name: ListPendingUpdateBlocks :many
+SELECT id, latest_digest, latest_version, latest_seen_at, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE;
+
+-- name: HasContainerImageUpdates :one
+SELECT EXISTS (SELECT 1 FROM image_updates WHERE container_id <> '');
+
+-- name: HasPendingSourceUpdates :one
+SELECT EXISTS (SELECT 1 FROM image_updates WHERE has_update = TRUE AND update_type = 'source' AND project_id = '');
+
 -- name: CreateImageUpdate :execrows
 INSERT INTO image_updates (id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy)
 VALUES (@id, @repository, @tag, @has_update, @update_type, @current_version, @latest_version, @current_digest, @latest_digest, @check_time, @response_time_ms, @last_error, @created_at, @updated_at, @auth_method, @auth_username, @auth_registry, @used_credential, @notification_sent, @container_id, @image_id, @project_id, @service_name, @policy_key, @latest_seen_at, @current_created, @latest_created, @blocked_reason, @blocked_policy)
@@ -57,6 +81,16 @@ WHERE has_update = TRUE AND repository IN (SELECT key FROM json_each(sqlc.narg('
 UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = @updated_at
 WHERE id LIKE 'ref::%' AND tag = @tag AND repository IN (SELECT key FROM json_each(sqlc.narg('repositories')));
 
+-- name: ClearImageUpdate :exec
+UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = @updated_at
+WHERE id = @id AND container_id = @container_id
+  AND COALESCE(latest_digest, '') = CAST(@latest_digest AS TEXT) AND COALESCE(latest_version, '') = CAST(@latest_version AS TEXT);
+
+-- name: ClearImageUpdatesByRef :exec
+UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = @updated_at
+WHERE repository = @repository AND tag = @tag AND container_id = ''
+  AND COALESCE(latest_digest, '') = CAST(@latest_digest AS TEXT) AND COALESCE(latest_version, '') = CAST(@latest_version AS TEXT);
+
 -- name: SetProjectCheckPulled :exec
 UPDATE image_updates
 SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, current_version = @version, latest_version = @version,
@@ -78,6 +112,9 @@ WHERE id IN (SELECT key FROM json_each(sqlc.narg('image_ids'))) OR image_id IN (
 
 -- name: DeleteImageUpdatesByContainer :exec
 DELETE FROM image_updates WHERE container_id IN (SELECT key FROM json_each(sqlc.narg('container_ids')));
+
+-- name: DeleteProjectImageUpdates :exec
+DELETE FROM image_updates WHERE project_id = @project_id;
 
 -- name: ListProjectImageRefs :many
 SELECT image_refs_json FROM projects WHERE image_refs_json <> '';

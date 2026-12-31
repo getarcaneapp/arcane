@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"time"
@@ -37,6 +38,9 @@ type (
 	UserPreferences types.UserPreferences
 
 	LegacyRoles string
+
+	//nolint:recvcheck
+	UpgradeJobResults []types.UpgradeJobResult
 )
 
 func (m *BaseModel) BeforeCreate(_ *gorm.DB) (err error) {
@@ -58,11 +62,11 @@ func JSONValue(isNil bool, value any) (driver.Value, error) {
 	if isNil {
 		return nil, nil
 	}
-	return json.Marshal(value)
+	return json.Marshal(value, jsontext.AllowInvalidUTF8(true))
 }
 
 func JSONScan[T any](dest *T, value any) error {
-	if value == nil {
+	if value == nil || value == "" {
 		var zero T
 		*dest = zero
 		return nil
@@ -120,9 +124,6 @@ func (s StringSlice) Value() (driver.Value, error) {
 }
 
 func (s *StringSlice) Scan(value any) error {
-	if value == "" {
-		value = nil
-	}
 	return JSONScan(s, value)
 }
 
@@ -132,6 +133,14 @@ func (m BoolMap) Value() (driver.Value, error) {
 
 func (m *BoolMap) Scan(value any) error {
 	return JSONScan(m, value)
+}
+
+func (r UpgradeJobResults) Value() (driver.Value, error) {
+	return JSONValue(r == nil, r)
+}
+
+func (r *UpgradeJobResults) Scan(value any) error {
+	return JSONScan(r, value)
 }
 
 func (r GitRepository) HasToken() bool {
