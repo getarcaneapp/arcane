@@ -161,6 +161,10 @@ sql:
           - column: providers.last_skipped_key_count
             go_type:
               type: int
+          - column: image_patches.packages_updated
+            go_type:
+              type: int
+              pointer: true
           - column: image_updates.response_time_ms
             go_type:
               type: int

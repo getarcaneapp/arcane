@@ -125,8 +125,9 @@ func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(
 		},
 	}
 
-	for i := range records {
-		require.NoError(t, db.Create(&records[i]).Error)
+	for _, record := range records {
+		_, createErr := db.CreateImageUpdate(t.Context(), database.CreateImageUpdateParams(record))
+		require.NoError(t, createErr)
 	}
 
 	updates, err := svc.GetUpdateInfoByImageRefs(t.Context(), []string{
@@ -354,7 +355,10 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 			CheckTime:      now.Add(2 * time.Second),
 		},
 	}
-	require.NoError(t, db.Create(&records).Error)
+	for _, record := range records {
+		_, createErr := db.CreateImageUpdate(t.Context(), database.CreateImageUpdateParams(record))
+		require.NoError(t, createErr)
+	}
 	scoped, err := svc.GetUpdateInfoByContainers(
 		t.Context(),
 		[]mobyContainer.Summary{
@@ -492,18 +496,16 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 
 	// A digest check recorded under another local tag of the running image
 	// applies to every digest-policy container using that image ID.
-	require.NoError(
-		t,
-		db.Create(&database.ImageUpdate{
-			ID:             "moving-image",
-			Repository:     "docker.io/library/app",
-			Tag:            "stable",
-			CurrentVersion: "stable",
-			HasUpdate:      true,
-			UpdateType:     "digest",
-			CheckTime:      now,
-		}).Error,
-	)
+	_, err = db.CreateImageUpdate(t.Context(), database.CreateImageUpdateParams{
+		ID:             "moving-image",
+		Repository:     "docker.io/library/app",
+		Tag:            "stable",
+		CurrentVersion: "stable",
+		HasUpdate:      true,
+		UpdateType:     "digest",
+		CheckTime:      now,
+	})
+	require.NoError(t, err)
 	digestContainers := []mobyContainer.Summary{
 		{
 			ID:      "moving",
