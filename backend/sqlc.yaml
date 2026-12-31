@@ -87,6 +87,7 @@ sql:
           - column: notification_settings.config
             go_type:
               type: JSON
+            go_struct_tag: 'json:"-"'
           - column: image_builds.tags
             go_type:
               type: StringSlice
@@ -169,3 +170,63 @@ sql:
           - column: activity_messages.payload
             go_type:
               type: JSON
+          - column: api_keys.key_hash
+            go_struct_tag: 'json:"-"'
+          - column: apns_outbox.envelope
+            go_struct_tag: 'json:"-"'
+          - column: auth_transactions.secret_hash
+            go_struct_tag: 'json:"-"'
+          - column: container_registries.aws_secret_access_key
+            go_struct_tag: 'json:"-"'
+          - column: container_registries.ecr_token
+            go_struct_tag: 'json:"-"'
+          - column: container_registries.token
+            go_struct_tag: 'json:"-"'
+          - column: enrollment_tokens.token_encrypted
+            go_struct_tag: 'json:"-"'
+          - column: enrollment_tokens.token_hash
+            go_struct_tag: 'json:"-"'
+          - column: environments.access_token
+            go_struct_tag: 'json:"-"'
+          - column: environments.enrollment_request_hash
+            go_struct_tag: 'json:"-"'
+          - column: federated_token_replays.token_hash
+            go_struct_tag: 'json:"-"'
+          - column: git_credentials.secret
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.signing_key
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.signing_key_passphrase
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.ssh_key
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.token
+            go_struct_tag: 'json:"-"'
+          - column: global_variables.value
+            go_struct_tag: 'json:"-"'
+          - column: kv.value
+            go_struct_tag: 'json:"-"'
+          - column: passkey_ceremonies.session_data
+            go_struct_tag: 'json:"-"'
+          - column: passkey_recovery_codes.code_hash
+            go_struct_tag: 'json:"-"'
+          - column: providers.credentials
+            go_struct_tag: 'json:"-"'
+          - column: s3_destinations.secret_access_key
+            go_struct_tag: 'json:"-"'
+          - column: settings.value
+            go_struct_tag: 'json:"-"'
+          - column: system_backup_recovery_config.encrypted_recovery_key
+            go_struct_tag: 'json:"-"'
+          - column: totp_credentials.secret
+            go_struct_tag: 'json:"-"'
+          - column: user_sessions.refresh_token_hash
+            go_struct_tag: 'json:"-"'
+          - column: users.oidc_access_token
+            go_struct_tag: 'json:"-"'
+          - column: users.oidc_refresh_token
+            go_struct_tag: 'json:"-"'
+          - column: users.password_hash
+            go_struct_tag: 'json:"-"'
+          - column: webhooks.token_hash
+            go_struct_tag: 'json:"-"'

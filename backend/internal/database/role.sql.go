@@ -457,22 +457,22 @@ func (q *Queries) ListApiKeyPermissions(ctx context.Context, apiKeyID string) ([
 const listGlobalGrants = `-- name: ListGlobalGrants :many
 SELECT assignments.user_id, assignments.role_id
 FROM (
-  SELECT user_id, role_id FROM user_role_assignments WHERE environment_id IS NULL
+  SELECT user_id, role_id FROM user_role_assignments
+  WHERE environment_id IS NULL AND (CAST($1 AS TEXT) IS NULL OR source <> $1)
   UNION ALL
   SELECT group_members.user_id, group_role_assignments.role_id FROM group_members
   JOIN group_role_assignments ON group_role_assignments.group_id = group_members.group_id
-  WHERE group_role_assignments.environment_id IS NULL
+  WHERE group_role_assignments.environment_id IS NULL AND (CAST($1 AS TEXT) IS NULL OR group_members.source <> $1)
 ) AS assignments
 JOIN users ON users.id = assignments.user_id
-WHERE users.is_service_account = $1 AND users.disabled = $2 AND users.id <> $3
-  AND (CAST($4 AS TEXT) IS NULL OR users.id = $4)
+WHERE users.is_service_account = $2 AND users.disabled = $3 AND users.id <> $4
 `
 
 type ListGlobalGrantsParams struct {
+	ExcludedSource   *string
 	IsServiceAccount bool
 	Disabled         bool
 	ExcludedUserID   string
-	UserID           *string
 }
 
 type ListGlobalGrantsRow struct {
@@ -482,10 +482,10 @@ type ListGlobalGrantsRow struct {
 
 func (q *Queries) ListGlobalGrants(ctx context.Context, arg ListGlobalGrantsParams) ([]ListGlobalGrantsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listGlobalGrants,
+		arg.ExcludedSource,
 		arg.IsServiceAccount,
 		arg.Disabled,
 		arg.ExcludedUserID,
-		arg.UserID,
 	)
 	if err != nil {
 		return nil, err
@@ -637,6 +637,64 @@ func (q *Queries) ListRoles(ctx context.Context, arg ListRolesParams) ([]Role, e
 		arg.Search,
 		arg.SortDesc,
 		arg.SortAsc,
+		arg.PageSize,
+		arg.PageStart,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Role
+	for rows.Next() {
+		var i Role
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Permissions,
+			&i.BuiltIn,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRolesByAssignedUsers = `-- name: ListRolesByAssignedUsers :many
+SELECT id, name, description, permissions, built_in, created_at, updated_at FROM roles
+WHERE (CAST($1 AS TEXT) IS NULL OR name LIKE $1 OR COALESCE(description, '') LIKE $1)
+ORDER BY (
+  SELECT CASE WHEN CAST($2 AS BOOLEAN) THEN -COUNT(*) ELSE COUNT(*) END FROM (
+    SELECT user_role_assignments.user_id FROM user_role_assignments WHERE user_role_assignments.role_id = roles.id
+    UNION
+    SELECT group_members.user_id FROM group_role_assignments
+    JOIN group_members ON group_members.group_id = group_role_assignments.group_id
+    WHERE group_role_assignments.role_id = roles.id
+  ) AS assigned_users
+), id
+LIMIT CAST($3 AS BIGINT) OFFSET CAST($4 AS BIGINT)
+`
+
+type ListRolesByAssignedUsersParams struct {
+	Search     *string
+	Descending bool
+	PageSize   int64
+	PageStart  int64
+}
+
+func (q *Queries) ListRolesByAssignedUsers(ctx context.Context, arg ListRolesByAssignedUsersParams) ([]Role, error) {
+	rows, err := q.db.QueryContext(ctx, listRolesByAssignedUsers,
+		arg.Search,
+		arg.Descending,
 		arg.PageSize,
 		arg.PageStart,
 	)

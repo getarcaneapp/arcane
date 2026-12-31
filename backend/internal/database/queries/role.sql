@@ -10,6 +10,20 @@ ORDER BY CASE CAST(@sort_desc AS TEXT) WHEN 'name' THEN name END DESC,
   id
 LIMIT CAST(@page_size AS BIGINT) OFFSET CAST(@page_start AS BIGINT);
 
+-- name: ListRolesByAssignedUsers :many
+SELECT * FROM roles
+WHERE (CAST(sqlc.narg('search') AS TEXT) IS NULL OR name LIKE sqlc.narg('search') OR COALESCE(description, '') LIKE sqlc.narg('search'))
+ORDER BY (
+  SELECT CASE WHEN CAST(@descending AS BOOLEAN) THEN -COUNT(*) ELSE COUNT(*) END FROM (
+    SELECT user_role_assignments.user_id FROM user_role_assignments WHERE user_role_assignments.role_id = roles.id
+    UNION
+    SELECT group_members.user_id FROM group_role_assignments
+    JOIN group_members ON group_members.group_id = group_role_assignments.group_id
+    WHERE group_role_assignments.role_id = roles.id
+  ) AS assigned_users
+), id
+LIMIT CAST(@page_size AS BIGINT) OFFSET CAST(@page_start AS BIGINT);
+
 -- name: CountRoles :one
 SELECT COUNT(*) FROM roles
 WHERE (CAST(sqlc.narg('search') AS TEXT) IS NULL OR name LIKE sqlc.narg('search') OR COALESCE(description, '') LIKE sqlc.narg('search'));
@@ -69,15 +83,15 @@ SELECT id, permissions FROM roles WHERE id IN (SELECT key FROM json_each(sqlc.na
 -- name: ListGlobalGrants :many
 SELECT assignments.user_id, assignments.role_id
 FROM (
-  SELECT user_id, role_id FROM user_role_assignments WHERE environment_id IS NULL
+  SELECT user_id, role_id FROM user_role_assignments
+  WHERE environment_id IS NULL AND (CAST(sqlc.narg('excluded_source') AS TEXT) IS NULL OR source <> sqlc.narg('excluded_source'))
   UNION ALL
   SELECT group_members.user_id, group_role_assignments.role_id FROM group_members
   JOIN group_role_assignments ON group_role_assignments.group_id = group_members.group_id
-  WHERE group_role_assignments.environment_id IS NULL
+  WHERE group_role_assignments.environment_id IS NULL AND (CAST(sqlc.narg('excluded_source') AS TEXT) IS NULL OR group_members.source <> sqlc.narg('excluded_source'))
 ) AS assignments
 JOIN users ON users.id = assignments.user_id
-WHERE users.is_service_account = @is_service_account AND users.disabled = @disabled AND users.id <> @excluded_user_id
-  AND (CAST(sqlc.narg('user_id') AS TEXT) IS NULL OR users.id = sqlc.narg('user_id'));
+WHERE users.is_service_account = @is_service_account AND users.disabled = @disabled AND users.id <> @excluded_user_id;
 
 -- name: ListUserGrants :many
 SELECT user_id, role_id, environment_id, resource_type, resource_id FROM user_role_assignments

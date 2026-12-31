@@ -29,7 +29,7 @@ VALUES ($1, $2, $3, $4, $5, $6)
 
 type CreateFederatedTokenReplayParams struct {
 	ID        string
-	TokenHash string
+	TokenHash string `json:"-"`
 	IssuerURL string
 	ExpiresAt time.Time
 	CreatedAt time.Time

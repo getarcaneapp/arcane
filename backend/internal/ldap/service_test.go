@@ -180,9 +180,15 @@ func entry(dn string, attrs map[string][]string) *ldap.Entry {
 
 func (e *testEnv) createUser(t *testing.T, u database.User) {
 	t.Helper()
-	u.ID = cmp.Or(u.ID, u.Username)
-	u.TimeFormat = types.TimeFormatAuto
-	require.NoError(t, e.db.Create(&u).Error)
+	require.NoError(t, e.db.CreateUser(t.Context(), database.CreateUserParams{
+		ID:         cmp.Or(u.ID, u.Username),
+		Username:   u.Username,
+		Email:      u.Email,
+		CreatedAt:  time.Now(),
+		TimeFormat: types.TimeFormatAuto,
+		LdapID:     u.LdapID,
+		Disabled:   u.Disabled,
+	}))
 }
 
 func (e *testEnv) findUser(t *testing.T, where string, args ...any) database.User {

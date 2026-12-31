@@ -33,7 +33,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $
 type CreateUserParams struct {
 	ID                       string
 	Username                 string
-	PasswordHash             string
+	PasswordHash             string `json:"-"`
 	DisplayName              *string
 	Email                    *string
 	Roles                    LegacyRoles
@@ -41,8 +41,8 @@ type CreateUserParams struct {
 	LastLogin                *time.Time
 	CreatedAt                time.Time
 	UpdatedAt                *time.Time
-	OidcAccessToken          *string
-	OidcRefreshToken         *string
+	OidcAccessToken          *string `json:"-"`
+	OidcRefreshToken         *string `json:"-"`
 	OidcAccessTokenExpiresAt *time.Time
 	Locale                   *string
 	RequiresPasswordChange   bool
@@ -327,8 +327,8 @@ type LinkUserOidcSubjectParams struct {
 	DisplayName              *string
 	Email                    *string
 	LastLogin                *time.Time
-	OidcAccessToken          *string
-	OidcRefreshToken         *string
+	OidcAccessToken          *string `json:"-"`
+	OidcRefreshToken         *string `json:"-"`
 	OidcAccessTokenExpiresAt *time.Time
 	UpdatedAt                *time.Time
 	ID                       string
@@ -661,7 +661,7 @@ func (q *Queries) ListUsersForUpdate(ctx context.Context, ids IDs) ([]User, erro
 }
 
 const lockUserEmail = `-- name: LockUserEmail :exec
-SELECT pg_advisory_xact_lock(hashtext(LOWER($1)))
+SELECT pg_advisory_xact_lock_shared(hashtext('users.claims'), 0), pg_advisory_xact_lock(hashtext(LOWER($1)))
 `
 
 func (q *Queries) LockUserEmail(ctx context.Context, email string) error {
@@ -670,7 +670,8 @@ func (q *Queries) LockUserEmail(ctx context.Context, email string) error {
 }
 
 const lockUsername = `-- name: LockUsername :exec
-SELECT pg_advisory_xact_lock(hashtext('users.username'), hashtext(LOWER($1)))
+SELECT pg_advisory_lock_shared(hashtext('users.claims'), 1), pg_advisory_unlock_shared(hashtext('users.claims'), 1),
+  pg_advisory_xact_lock_shared(hashtext('users.claims'), 0), pg_advisory_xact_lock(hashtext('users.username'), hashtext(LOWER($1)))
 `
 
 func (q *Queries) LockUsername(ctx context.Context, username string) error {
@@ -770,7 +771,7 @@ RETURNING id, username, password_hash, display_name, email, roles, oidc_subject_
 `
 
 type SetUserPasswordParams struct {
-	PasswordHash string
+	PasswordHash string `json:"-"`
 	UpdatedAt    *time.Time
 	ID           string
 }

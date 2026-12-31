@@ -20,7 +20,6 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -560,21 +559,23 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *da
 	}
 
 	groups := s.extractOidcGroups(ctx, userInfo, tokenResp)
-	mappings, err := s.roleService.ListOidcMappings(ctx)
-	if err != nil {
-		return fmt.Errorf("list oidc mappings: %w", err)
-	}
-
-	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, tx); err != nil {
+			return err
+		}
+		mappings, err := tx.ListOidcRoleMappings(ctx)
+		if err != nil {
+			return fmt.Errorf("list oidc mappings: %w", err)
+		}
 		assignments := roleInternal.MappedAssignments(mappings, groups)
-		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), localUser.ID, roleInternal.RoleAssignmentSourceOidc, assignments); assignErr != nil {
+		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, localUser.ID, roleInternal.RoleAssignmentSourceOidc, assignments); assignErr != nil {
 			return assignErr
 		}
-		claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, database.New(tx.Statement.ConnPool))
+		claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, tx)
 		if loadErr != nil {
 			return loadErr
 		}
-		if groupErr := groupInternal.SyncUserMembershipsInDB(ctx, database.New(tx.Statement.ConnPool), groupInternal.MembershipSync{
+		if groupErr := groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{
 			ClaimGroups: claimGroups,
 			UserID:      localUser.ID,
 			Source:      groupInternal.SourceOidc,
@@ -582,7 +583,7 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *da
 		}); groupErr != nil {
 			return groupErr
 		}
-		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
+		return s.roleService.AssertGlobalAdminExists(ctx, tx)
 	})
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		slog.WarnContext(ctx, "OIDC role sync would remove the last global admin; keeping existing assignments", "userId", localUser.ID)

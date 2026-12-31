@@ -34,7 +34,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 type CreateWebhookParams struct {
 	ID              string
 	Name            string
-	TokenHash       string
+	TokenHash       string `json:"-"`
 	TokenPrefix     string
 	TargetType      string
 	ActionType      string
@@ -83,7 +83,7 @@ type DeleteWebhookParams struct {
 
 type DeleteWebhookRow struct {
 	Name      string
-	TokenHash string
+	TokenHash string `json:"-"`
 }
 
 func (q *Queries) DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) (DeleteWebhookRow, error) {

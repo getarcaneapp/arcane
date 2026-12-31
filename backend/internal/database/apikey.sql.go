@@ -460,7 +460,7 @@ type SaveApiKeyParams struct {
 	ID            string
 	Name          string
 	Description   *string
-	KeyHash       string
+	KeyHash       string `json:"-"`
 	KeyPrefix     string
 	UserID        *string
 	ExpiresAt     *time.Time
@@ -496,9 +496,9 @@ UPDATE api_keys SET key_hash = $1 WHERE id = $2 AND key_hash = $3
 `
 
 type UpgradeApiKeyHashParams struct {
-	KeyHash         string
+	KeyHash         string `json:"-"`
 	ID              string
-	PreviousKeyHash string
+	PreviousKeyHash string `json:"-"`
 }
 
 func (q *Queries) UpgradeApiKeyHash(ctx context.Context, arg UpgradeApiKeyHashParams) error {
