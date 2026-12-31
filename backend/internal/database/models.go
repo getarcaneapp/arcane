@@ -100,6 +100,26 @@ type Event struct {
 	DeduplicationKey *string
 }
 
+type FederatedCredential struct {
+	ID              string
+	Name            string
+	Description     *string
+	Enabled         bool
+	IssuerURL       string
+	Audiences       StringSlice
+	SubjectClaim    string
+	SubjectMatch    string
+	MatchType       string
+	RoleID          string
+	EnvironmentID   *string
+	IdentityUserID  string
+	TokenTTLSeconds int
+	LastUsedAt      *time.Time
+	ExpiresAt       *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+}
+
 type GitCredential struct {
 	ID        string
 	CreatedAt time.Time
