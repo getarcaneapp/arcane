@@ -748,7 +748,7 @@ func (s *ImageUpdateService) loadImageUsage(ctx context.Context) (imageUsage, er
 	if err != nil {
 		return imageUsage{}, fmt.Errorf("list containers for update-check eligibility: %w", err)
 	}
-	projectRefs, projectsErr := s.db.ListProjectImageRefs(ctx)
+	projectRefs, projectsErr := s.db.ListProjectImageRefs(ctx, nil)
 	buildRefs, buildsErr := s.db.ListProjectBuildImageRefs(ctx)
 	configuredImages := s.configuredImages(ctx, containers)
 	services, servicesErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {

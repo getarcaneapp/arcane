@@ -232,7 +232,7 @@ func (s *WebhookService) listTargets(ctx context.Context, wh *Webhook, ids []str
 			targets = out.Data
 		}
 	case wh.TargetType == WebhookTargetTypeProject:
-		projects, err := s.db.ListWebhookProjects(ctx, filter)
+		projects, err := s.db.ListProjectNames(ctx, filter)
 		if err != nil {
 			return nil, fmt.Errorf("load webhook targets: %w", err)
 		}

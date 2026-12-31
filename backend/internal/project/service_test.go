@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -96,6 +97,11 @@ type (
 		tags  []string
 		calls int
 	}
+
+	rejectedRevisions struct {
+		database.DBTX
+		beforeInsert func()
+	}
 )
 
 var _ builder = testBuildBuilder{}
@@ -154,7 +160,7 @@ func TestProjectService_GetProjectWorkspace_ListsRequestedFolder(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "config", "app.yaml"), []byte("value: true\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "notes.txt"), []byte("notes\n"), 0o644))
 	require.NoError(t, os.Symlink("config", filepath.Join(projectPath, "link")))
-	project := &Project{
+	project := &database.Project{
 		ID:      "project-workspace-folder",
 		Name:    "demo-workspace",
 		DirName: new("demo-workspace"),
@@ -320,9 +326,9 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
     image: nginx:latest
 `), 0o644))
 
-	valid := &Project{ID: "backfill-valid", Name: "valid", Path: validPath}
-	invalid := &Project{ID: "backfill-invalid", Name: "invalid", Path: invalidPath}
-	regular := &Project{ID: "backfill-regular", Name: "regular", Path: regularPath}
+	valid := &database.Project{ID: "backfill-valid", Name: "valid", Path: validPath}
+	invalid := &database.Project{ID: "backfill-invalid", Name: "invalid", Path: invalidPath}
+	regular := &database.Project{ID: "backfill-regular", Name: "regular", Path: regularPath}
 	require.NoError(t, db.Create(valid).Error)
 	require.NoError(t, db.Create(invalid).Error)
 	require.NoError(t, db.Create(regular).Error)
@@ -344,16 +350,16 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 	require.NoError(t, err)
 	require.Equal(t, 3, count)
 
-	var savedValid Project
+	var savedValid database.Project
 	require.NoError(t, db.First(&savedValid, "id = ?", valid.ID).Error)
 	require.NotNil(t, savedValid.BuildImageRefsJSON)
 	assert.Equal(t, []string{"local-app:latest"}, imageref.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
 
-	var savedInvalid Project
+	var savedInvalid database.Project
 	require.NoError(t, db.First(&savedInvalid, "id = ?", invalid.ID).Error)
 	assert.Nil(t, savedInvalid.BuildImageRefsJSON)
 
-	var savedRegular Project
+	var savedRegular database.Project
 	require.NoError(t, db.First(&savedRegular, "id = ?", regular.ID).Error)
 	require.NotNil(t, savedRegular.BuildImageRefsJSON)
 	assert.Equal(t, "[]", *savedRegular.BuildImageRefsJSON)
@@ -409,7 +415,7 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 	siblingFile := filepath.Join(siblingDir, "keep.txt")
 	require.NoError(t, os.WriteFile(siblingFile, []byte("do not wipe\n"), 0o644))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "project-destroy-root",
 		Name:    "projects-root",
 		DirName: new("projects-root"),
@@ -429,7 +435,7 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 	assert.DirExists(t, projectsDir)
 	assert.FileExists(t, siblingFile)
 
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", project.ID).Error)
 	assert.Equal(t, ProjectStatusRunning, stored.Status)
 }
@@ -437,13 +443,13 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 func TestProjectService_RefusesMovingDirectoryWithNestedProject(t *testing.T) {
 	ctx := t.Context()
 	svc, db, projectsDir := setupProjectDestroyTestService(t)
-	parent := Project{
+	parent := database.Project{
 		ID:     "parent",
 		Name:   "parent",
 		Path:   filepath.Join(projectsDir, "parent"),
 		Status: ProjectStatusStopped,
 	}
-	child := Project{
+	child := database.Project{
 		ID:   "child",
 		Name: "child",
 		Path: filepath.Join(parent.Path, "child"),
@@ -460,7 +466,7 @@ func TestProjectService_RefusesMovingDirectoryWithNestedProject(t *testing.T) {
 	err = svc.DestroyProject(ctx, parent.ID, types.ProjectDestroyOptions{KeepContainers: true}, types.Actor{})
 	assert.ErrorIs(t, err, common.ErrValidation)
 	assert.FileExists(t, compose)
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", parent.ID).Error)
 	assert.Equal(t, parent.Path, stored.Path)
 }
@@ -475,7 +481,7 @@ func TestProjectService_DestroyProject_PreservesFilesWhenRequested(t *testing.T)
 	require.NoError(t, os.WriteFile(projectDataPath, []byte("preserve on destroy\n"), 0o644))
 
 	dirName := "demo-preserve"
-	project := &Project{
+	project := &database.Project{
 		ID:      "project-destroy-preserve-files",
 		Name:    "demo-preserve",
 		DirName: &dirName,
@@ -517,7 +523,7 @@ func TestProjectService_DestroyProject_RefusesUnloadableProjectSharingComposeNam
 	projectPath := filepath.Join(projectsDir, "shared")
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services: [\n"), 0o644))
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-destroy-shared-name",
 		Name:    "shared",
 		DirName: new("shared"),
@@ -529,7 +535,7 @@ func TestProjectService_DestroyProject_RefusesUnloadableProjectSharingComposeNam
 	require.ErrorIs(t, err, common.ErrConflict)
 	assert.Contains(t, err.Error(), "/srv/other/shared")
 
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", "project-destroy-shared-name").Error)
 	assert.DirExists(t, projectPath)
 }
@@ -540,7 +546,7 @@ func TestProjectService_DestroyProject_KeepsRowWhenDownFails(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
 
 	projectPath := createComposeProjectDir(t, projectsDir, "destroy-down-fails")
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-destroy-down-fails",
 		Name:    "destroy-down-fails",
 		DirName: new("destroy-down-fails"),
@@ -553,7 +559,7 @@ func TestProjectService_DestroyProject_KeepsRowWhenDownFails(t *testing.T) {
 		RemoveVolumes: true,
 	}, types.Actor{}))
 
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", "project-destroy-down-fails").Error)
 	assert.Equal(t, ProjectStatusRunning, stored.Status)
 	assert.DirExists(t, projectPath)
@@ -576,7 +582,7 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			KVService:     kvInternal.NewKVService(db),
 		})
 
-		original := &Project{
+		original := &database.Project{
 			ID:   "p3",
 			Name: "My Project!",
 			Path: "/tmp/my-project",
@@ -591,9 +597,9 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 		require.True(t, cached)
 		assert.Equal(t, original.ID, cachedProjectID)
 
-		require.NoError(t, db.Delete(&Project{}, "id = ?", original.ID).Error)
+		require.NoError(t, db.Delete(&database.Project{}, "id = ?", original.ID).Error)
 
-		replacement := &Project{
+		replacement := &database.Project{
 			ID:   "p4",
 			Name: "My Project!",
 			Path: "/tmp/my-project-recreated",
@@ -623,7 +629,7 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			KVService:     kvInternal.NewKVService(db),
 		})
 
-		original := &Project{
+		original := &database.Project{
 			ID:   "p5",
 			Name: "My App!",
 			Path: "/tmp/my-app",
@@ -638,7 +644,7 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 		require.True(t, cached)
 		assert.Equal(t, original.ID, cachedProjectID)
 
-		require.NoError(t, db.Model(&Project{}).Where("id = ?", original.ID).Updates(map[string]any{
+		require.NoError(t, db.Model(&database.Project{}).Where("id = ?", original.ID).Updates(map[string]any{
 			"name": "New Service",
 			"path": "/tmp/new-service",
 		}).Error)
@@ -718,7 +724,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(composeContent), 0o644))
 
 	dirName := "compose-pull"
-	projectRecord := &Project{
+	projectRecord := &database.Project{
 		ID:      "project-pull",
 		Name:    "compose-pull",
 		DirName: &dirName,
@@ -947,7 +953,7 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(composeContent), 0o644))
 
 			dirName := "compose-redeploy"
-			projectRecord := &Project{
+			projectRecord := &database.Project{
 				ID:              "project-redeploy",
 				GitOpsManagedBy: new("sync-redeploy"),
 				Name:            "compose-redeploy",
@@ -1188,7 +1194,7 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 		),
 	)
 
-	projectRecord := &Project{
+	projectRecord := &database.Project{
 		ID:      "project-update-pull-fail",
 		Name:    "compose-update-pull-fail",
 		DirName: new("compose-update-pull-fail"),
@@ -1236,7 +1242,7 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 	require.ErrorContains(t, err, "pull updated service images")
 	assert.False(t, upCalled, "compose up must not run after a pull failure")
 
-	var persistedProject Project
+	var persistedProject database.Project
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", projectRecord.ID).First(&persistedProject).Error)
 	assert.Equal(t, ProjectStatusRunning, persistedProject.Status)
 
@@ -1336,7 +1342,7 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 	})
 	t.Setenv("DOCKER_HOST", dockerHostFromProjectRuntimeServerURL(t, runtimeServer.URL))
 
-	projectRecord := &Project{
+	projectRecord := &database.Project{
 		ID:      "project-update-force",
 		Name:    "compose-update-force",
 		DirName: new("compose-update-force"),
@@ -1521,7 +1527,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 		),
 	)
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-volume-conflict",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -1540,7 +1546,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 	assert.DirExists(t, originalPath)
 	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
@@ -1563,7 +1569,7 @@ func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRolls
 	composeYAML := "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data:\n    driver: local\n"
 	require.NoError(t, os.WriteFile(filepath.Join(originalPath, "compose.yaml"), []byte(composeYAML), 0o644))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-volume-copy-cancel",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -1718,7 +1724,7 @@ func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRolls
 	require.NoError(t, kvErr)
 	assert.False(t, journalStillExists, "rename journal must be cleared even when update context is cancelled")
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
@@ -1782,7 +1788,7 @@ func TestProjectService_PrepareProjectRenameVolumeMigrationForUpdate_UsesCompose
 	oldCompose := "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - data:/data\nvolumes:\n  data:\n    driver: local\n"
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(oldCompose), 0o644))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-preview-volume-rename",
 		Name:    "nginx",
 		DirName: new("nginx"),
@@ -1865,16 +1871,12 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_RollsBackVolumeMigra
 
 	migration := &fakeProjectVolumeRenameMigration{}
 
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("arcane_test_project_save_failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "Project" {
-			_ = tx.AddError(errors.New("forced project save failure"))
-		}
-	}))
+	require.NoError(t, db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project save failure'); END`).Error)
 
 	originalDirName := "Foo"
 	originalPath := createComposeProjectDir(t, projectsDir, originalDirName)
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-volume-save-fail",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -1924,7 +1926,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 	originalDirName := "Foo"
 	originalPath := createComposeProjectDir(t, projectsDir, originalDirName)
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-volume-cleanup-fail",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -1942,7 +1944,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 	require.DirNotExists(t, originalPath)
 	require.DirExists(t, filepath.Join(projectsDir, "bar"))
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "bar", fromDB.Name)
 	require.Equal(t, filepath.Join(projectsDir, "bar"), fromDB.Path)
@@ -1976,7 +1978,7 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 	originalDirName := "Foo"
 	originalPath := createComposeProjectDir(t, projectsDir, originalDirName)
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-1",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -2000,7 +2002,7 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 	assert.DirNotExists(t, originalPath)
 	assert.DirExists(t, expectedPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	assert.Equal(t, "bar", fromDB.Name)
 	assert.Equal(t, expectedPath, fromDB.Path)
@@ -2039,7 +2041,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenTargetDirectoryExists(t *te
 	targetPath := filepath.Join(projectsDir, "bar")
 	require.NoError(t, os.MkdirAll(targetPath, 0o755))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-2",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -2058,7 +2060,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenTargetDirectoryExists(t *te
 	assert.DirExists(t, originalPath)
 	assert.DirExists(t, targetPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
@@ -2110,7 +2112,7 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 	originalDirName := "Foo"
 	originalPath := createComposeProjectDir(t, projectsDir, originalDirName)
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-stale-stopped-running-rename",
 		Name:    "Foo",
 		DirName: &originalDirName,
@@ -2129,7 +2131,7 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 	assert.DirExists(t, originalPath)
 	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
@@ -2139,8 +2141,8 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 	tests := []struct {
 		name       string
-		saved      ProjectStatus
-		want       ProjectStatus
+		saved      string
+		want       string
 		containers []mobyContainer.Summary
 	}{
 		{
@@ -2207,7 +2209,7 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 			})
 
 			dirName := "foo"
-			project := &Project{
+			project := &database.Project{
 				ID:      "proj-stuck",
 				Name:    "foo",
 				DirName: &dirName,
@@ -2219,13 +2221,21 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 			require.NoError(t, svc.RecoverStuckProjectStatuses(ctx))
 			assert.Equal(t, int32(1), inventoryReads.Load())
 
-			var fromDB Project
+			var fromDB database.Project
 			require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 			assert.Equal(t, tt.want, fromDB.Status)
 			assert.Equal(t, 1, fromDB.ServiceCount)
 			assert.Equal(t, len(tt.containers), fromDB.RunningCount)
 		})
 	}
+}
+
+func (r rejectedRevisions) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if !strings.Contains(query, "INSERT INTO project_revisions") {
+		return r.DBTX.ExecContext(ctx, query, args...)
+	}
+	r.beforeInsert()
+	return nil, errors.New("revision rejected")
 }
 
 func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.T) {
@@ -2235,14 +2245,13 @@ func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.
 	require.NoError(t, os.WriteFile(env, []byte("PORT=8080\n"), 0o600))
 	compose := filepath.Join(path, "compose.yaml")
 	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
-	require.NoError(t, svc.db.Callback().Create().Before("gorm:create").Register("test:reject_revision", func(tx *gorm.DB) {
-		if tx.Statement.Table != "project_revisions" {
-			return
-		}
-		require.FileExists(t, filepath.Join(path, ".env"))
-		require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
-		_ = tx.AddError(errors.New("revision rejected"))
-	}))
+	svc.db = &database.DB{
+		DB: svc.db.DB,
+		Queries: database.New(rejectedRevisions{DBTX: svc.db.ConnPool, beforeInsert: func() {
+			require.FileExists(t, filepath.Join(path, ".env"))
+			require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+		}}),
+	}
 	_, err := svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: new("services: {}\n")}, types.SystemUser)
 	require.ErrorContains(t, err, "revision rejected")
 	require.FileNotExists(t, filepath.Join(path, ".env"))
@@ -2316,7 +2325,7 @@ func TestProjectService_UpdateProject_EnvRetargetWithoutComposePayloadPreservesN
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte(baseContent), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "alt.yaml"), []byte(altContent), 0o644))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-retarget-omit",
 		Name:    dirName,
 		DirName: &dirName,
@@ -2405,7 +2414,7 @@ func TestProjectService_CreateProject_CommitsWorkspaceAndConfigurationTogether(t
 	})
 	require.ErrorIs(t, err, common.ErrConflict)
 	var count int64
-	require.NoError(t, db.WithContext(ctx).Model(&Project{}).Count(&count).Error)
+	require.NoError(t, db.WithContext(ctx).Model(&database.Project{}).Count(&count).Error)
 	require.Equal(t, int64(1), count)
 	entries, err := os.ReadDir(projectsDir)
 	require.NoError(t, err)
@@ -2476,7 +2485,7 @@ func TestProjectService_CreateProject_ArchiveAppliesRequestedName(t *testing.T) 
 	env, err := os.ReadFile(filepath.Join(projectsDir, "app-copy", "config", "app.env"))
 	require.NoError(t, err)
 	assert.Equal(t, "COMPOSE_PROJECT_NAME=app-copy\nOTHER=value\n", string(env))
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
 	assert.Equal(t, "app-copy", stored.Name)
 
@@ -2495,7 +2504,7 @@ func TestProjectService_CreateProject_ArchiveAppliesRequestedName(t *testing.T) 
 	require.DirNotExists(t, filepath.Join(projectsDir, "unsupported-copy"))
 }
 
-func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectService, *Project, string) {
+func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectService, *database.Project, string) {
 	t.Helper()
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
@@ -2525,7 +2534,7 @@ func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectSer
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-" + dirName,
 		Name:    dirName,
 		DirName: &dirName,
@@ -2588,7 +2597,7 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	require.Equal(t, "tester", entries[0].CreatedBy)
-	require.NoError(t, svc.db.Create(&Project{ID: "other", Name: "other", Path: t.TempDir()}).Error)
+	require.NoError(t, svc.db.Create(&database.Project{ID: "other", Name: "other", Path: t.TempDir()}).Error)
 	_, err = svc.GetProjectRevision(ctx, "other", entries[0].ID)
 	require.ErrorIs(t, err, common.ErrNotFound)
 	before, err := svc.GetProjectRevision(ctx, project.ID, entries[0].ID)
@@ -2596,7 +2605,7 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	require.True(t, before.RestoreSupported)
 	require.Nil(t, before.OverrideContent)
 	require.Equal(t, details.ComposeContent, before.ComposeContent)
-	var stored ProjectRevision
+	var stored database.ProjectRevision
 	require.NoError(t, svc.db.First(&stored).Error)
 	require.NotContains(t, stored.Content, "nginx")
 
@@ -2716,7 +2725,7 @@ func TestProjectService_UpdateProject_DoesNotResolveHostEnvThroughGlobalEnvDurin
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectsDir, projects.GlobalEnvFileName), []byte("DATA_NAS_FOLDER=${HOST_ONLY_PATH}\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-host-env-guard",
 		Name:    dirName,
 		DirName: &dirName,
@@ -2779,7 +2788,7 @@ func TestProjectService_UpdateProject_UnchangedGitEnvLeavesFilesUntouched(t *tes
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env.git"), []byte(gitContent), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte(overrideContent), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-unchanged-git-env",
 		Name:    dirName,
 		DirName: &dirName,
@@ -2842,7 +2851,7 @@ func TestProjectService_UpdateProject_DeletingGitBackedKeyFallsBackToGit(t *test
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env.git"), []byte("BASE=git\nTOKEN=git\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("TOKEN=local\nLOCAL_ONLY=1\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-override-delete",
 		Name:    "override-delete",
 		DirName: &dirName,
@@ -2902,7 +2911,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_MigratesDirectEnvIntoProjectOve
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("TOKEN=stale-local\nLOCAL_ONLY=1\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-git-sync-migrate",
 		Name:    "git-sync-migrate",
 		DirName: &dirName,
@@ -2964,7 +2973,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_PreservesGitEnvSyntax(t *testin
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-git-sync-env-syntax",
 		Name:    dirName,
 		DirName: &dirName,
@@ -3041,7 +3050,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesLegacyDeletedGitMasks(t 
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("TOKEN=\nLOCAL_ONLY=1\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("LOCAL_ONLY=1\nSHARED=1\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-git-sync-delete-mask",
 		Name:    "git-sync-delete-mask",
 		DirName: &dirName,
@@ -3101,7 +3110,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesGitEnvSource(t *testing.
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("BASE=git\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env.git"), []byte("BASE=git\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-git-sync-remove",
 		Name:    "git-sync-remove",
 		DirName: &dirName,
@@ -3155,7 +3164,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_WritesAndRemovesComposeOverride
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services:\n  app:\n    image: nginx:alpine\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-git-sync-override",
 		Name:    dirName,
 		DirName: &dirName,
@@ -3233,28 +3242,28 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 	unknownPath := createComposeProjectDir(t, projectsDir, "unknown-demo")
 	require.NoError(t, os.WriteFile(filepath.Join(unknownPath, "compose.yaml"), []byte("services:\n  app:\n    image: alpine:latest\n"), 0o644))
 
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-updated",
 		Name:    "updated-demo",
 		DirName: new("updated-demo"),
 		Path:    updatedPath,
 		Status:  ProjectStatusStopped,
 	}).Error)
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-current",
 		Name:    "current-demo",
 		DirName: new("current-demo"),
 		Path:    upToDatePath,
 		Status:  ProjectStatusStopped,
 	}).Error)
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-error",
 		Name:    "error-demo",
 		DirName: new("error-demo"),
 		Path:    errorPath,
 		Status:  ProjectStatusStopped,
 	}).Error)
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-unknown",
 		Name:    "unknown-demo",
 		DirName: new("unknown-demo"),
@@ -3405,11 +3414,11 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 			},
 		},
 	}
-	info := service.enrichProjectsWithUpdateInfo(ctx, []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
+	info := service.enrichProjectsWithUpdateInfo(ctx, []database.Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
 	require.True(t, info.HasUpdate)
 	assert.Equal(t, []string{"nginx:latest"}, info.UpdatedImageRefs)
 	detail.RuntimeServices[0].ImageID = ""
-	info = service.enrichProjectsWithUpdateInfo(ctx, []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
+	info = service.enrichProjectsWithUpdateInfo(ctx, []database.Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
 	require.False(t, info.HasUpdate, "a missing runtime image ID inherits nothing")
 }
 
@@ -3423,7 +3432,7 @@ func TestProjectService_ListProjects_FiltersByExactName(t *testing.T) {
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsRoot))
 
 	for _, name := range []string{"demo", "demo-extra"} {
-		require.NoError(t, db.Create(&Project{
+		require.NoError(t, db.Create(&database.Project{
 			ID:      "project-" + name,
 			Name:    name,
 			DirName: new(name),
@@ -3471,7 +3480,7 @@ func TestProjectService_ArchiveProject_RequiresStoppedProject(t *testing.T) {
 
 	projectPath := createComposeProjectDir(t, projectsRoot, "running-demo")
 	// The DB row says stopped; live Docker state is what must block the archive.
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-running",
 		Name:    "running-demo",
 		DirName: new("running-demo"),
@@ -3511,7 +3520,7 @@ func TestProjectService_ArchiveProject_RequiresStoppedProject(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrProjectMustBeStopped)
 
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", "project-running").Error)
 	assert.False(t, stored.IsArchived)
 	assert.Nil(t, stored.ArchivedAt)
@@ -3527,7 +3536,7 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsRoot))
 
 	unreachablePath := createComposeProjectDir(t, projectsRoot, "unreachable-demo")
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-unreachable",
 		Name:    "unreachable-demo",
 		DirName: new("unreachable-demo"),
@@ -3537,7 +3546,7 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 
 	noComposePath := filepath.Join(projectsRoot, "no-compose-demo")
 	require.NoError(t, os.MkdirAll(noComposePath, 0o755))
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:      "project-no-compose",
 		Name:    "no-compose-demo",
 		DirName: new("no-compose-demo"),
@@ -3564,12 +3573,12 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 
 	err = svc.ArchiveProject(ctx, "project-unreachable", user)
 	require.Error(t, err)
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", "project-unreachable").Error)
 	assert.False(t, stored.IsArchived)
 
 	require.NoError(t, svc.ArchiveProject(ctx, "project-no-compose", user))
-	var archived Project
+	var archived database.Project
 	require.NoError(t, db.First(&archived, "id = ?", "project-no-compose").Error)
 	assert.True(t, archived.IsArchived)
 }
@@ -3627,7 +3636,8 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesProjectsWhenDirector
 	// Small installs get no free pass from the mass-wipe guard.
 	const seeded = 3
 	for i := range seeded {
-		require.NoError(t, db.WithContext(ctx).Create(&Project{
+		require.NoError(t, db.WithContext(ctx).Create(&database.Project{
+			ID:     fmt.Sprintf("project-%d", i),
 			Name:   fmt.Sprintf("project-%d", i),
 			Path:   filepath.Join(projectsRoot, fmt.Sprintf("project-%d", i)),
 			Status: ProjectStatusStopped,
@@ -3781,7 +3791,7 @@ services:
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
-	var project Project
+	var project database.Project
 	require.NoError(t, db.WithContext(ctx).Where("path = ?", projectPath).First(&project).Error)
 	assert.Equal(t, "ai_tools", project.Name)
 	require.NotNil(t, project.DirName)
@@ -3802,7 +3812,7 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesValidCustomNameWitho
 
 	projectPath := createComposeProjectDir(t, projectsRoot, "folder-name")
 	dirName := "folder-name"
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-custom-name",
 		Name:    "custom-name",
 		DirName: &dirName,
@@ -3826,7 +3836,7 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesValidCustomNameWitho
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", project.ID).First(&fromDB).Error)
 	assert.Equal(t, "custom-name", fromDB.Name)
 	require.NotNil(t, fromDB.DirName)
@@ -3859,7 +3869,7 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 		SyncDirectory: true,
 	}
 
-	project := &Project{
+	project := &database.Project{
 		ID:              syncProjectID,
 		Name:            "Radarr",
 		DirName:         new("Radarr-3"),
@@ -3933,7 +3943,7 @@ func TestProjectService_UpdateProject_RestoresExternalEnvSymlinkTargetWhenProjec
 		ContainerRegistryService: newProjectTestRegistryService(db, newUnreachableDockerService(t), settingsService),
 	})
 	dirName := "demo"
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-external-env-symlink-rollback",
 		Name:    dirName,
 		DirName: &dirName,
@@ -3942,11 +3952,7 @@ func TestProjectService_UpdateProject_RestoresExternalEnvSymlinkTargetWhenProjec
 	}
 	require.NoError(t, db.Create(project).Error)
 
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("arcane_test_external_env_project_save_failure", func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "Project" {
-			_ = tx.AddError(errors.New("forced project save failure"))
-		}
-	}))
+	require.NoError(t, db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project save failure'); END`).Error)
 
 	updatedEnv := "FOO=updated\n"
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &updatedEnv}, types.Actor{
@@ -4086,7 +4092,7 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 	require.NoError(t, os.MkdirAll(newPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(newPath, "compose.yaml"), []byte("services: {}\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-both-paths",
 		Name:    "nginx",
 		DirName: &oldDir,
@@ -4134,7 +4140,7 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 	require.Len(t, conflictPaths, 1)
 	require.FileExists(t, filepath.Join(conflictPaths[0], "compose.yaml"))
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
@@ -4191,7 +4197,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 	require.NoError(t, os.MkdirAll(newPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(newPath, "compose.yaml"), []byte("services: {}\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-directory-rollback-fails",
 		Name:    "nginx",
 		DirName: &oldDir,
@@ -4245,7 +4251,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 	require.FileExists(t, filepath.Join(newPath, "compose.yaml"), "failed directory rollback leaves the target path for retry")
 	require.DirNotExists(t, oldPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
@@ -4320,7 +4326,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 	require.NoError(t, os.MkdirAll(newPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(newPath, "compose.yaml"), []byte("services: {}\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-rollback-volume-fail",
 		Name:    "web",
 		DirName: &newDir,
@@ -4382,7 +4388,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
 	require.DirNotExists(t, newPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
@@ -4435,7 +4441,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 	newPath := filepath.Join(projectsDir, newDir)
 	require.NoError(t, os.MkdirAll(newPath, 0o755))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-mixed-missing-volumes",
 		Name:    "web",
 		DirName: &newDir,
@@ -4493,7 +4499,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 	require.DirExists(t, newPath)
 	require.DirNotExists(t, oldPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "web", fromDB.Name)
 	require.Equal(t, newPath, fromDB.Path)
@@ -4553,7 +4559,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 	require.NoError(t, os.MkdirAll(newPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(newPath, "compose.yaml"), []byte("services: {}\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-source-cleanup-target-missing",
 		Name:    "web",
 		DirName: &newDir,
@@ -4616,7 +4622,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
 	require.DirNotExists(t, newPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
@@ -4649,7 +4655,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 	newPath := filepath.Join(projectsDir, newDir)
 	require.NoError(t, os.MkdirAll(oldPath, 0o755))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-source-inspect-preserve",
 		Name:    "nginx",
 		DirName: &oldDir,
@@ -4701,7 +4707,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 	require.DirExists(t, oldPath)
 	require.DirNotExists(t, newPath)
 
-	var fromDB Project
+	var fromDB database.Project
 	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
@@ -4743,7 +4749,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenTargetPres
 	require.NoError(t, os.MkdirAll(newPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(newPath, "compose.yaml"), []byte("services: {}\n"), 0o600))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-rename-preserved-target-retry",
 		Name:    "nginx",
 		DirName: &oldDir,
@@ -4925,7 +4931,7 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 	t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
 	const password = "PASSWORD=${DB_PASSWORD:?required}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte(password+"VERSION=1.2.0\n"), 0o600))
-	proj := &Project{ID: "image-tags", Name: "image-tags", Path: projectPath, Status: ProjectStatusRunning}
+	proj := &database.Project{ID: "image-tags", Name: "image-tags", Path: projectPath, Status: ProjectStatusRunning}
 	require.NoError(t, db.Create(proj).Error)
 	deploymentError := errors.New("deployment failed after source persistence")
 	originalComposeStop := composeStopProjectServices
@@ -5004,7 +5010,7 @@ func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
 	override := []byte("services:\n  app:\n    image: app:1.2.0\n")
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), original, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.override.yaml"), override, 0o600))
-	proj := &Project{ID: "image-overrides", Name: "image-overrides", Path: projectPath}
+	proj := &database.Project{ID: "image-overrides", Name: "image-overrides", Path: projectPath}
 	require.NoError(t, db.Create(proj).Error)
 	service := NewProjectService(ProjectServiceParams{
 		DB:              db,
@@ -5102,14 +5108,14 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 		BuildService:             testBuildBuilder{},
 	})
 	detail := types.Project{ID: "tracked", RuntimeServices: []types.ProjectRuntimeService{{ContainerID: "first", Image: "example:3.1.0", ContainerLabels: tagLabels}}}
-	info := service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
+	info := service.enrichProjectsWithUpdateInfo(t.Context(), []database.Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
 	require.True(t, info.HasUpdate)
 	require.Equal(t, target, info.UpdateInfoByRef["example:3.1.0"].LatestVersion)
 	delete(containers[1].Labels, labels.LabelUpdateStrategy)
 	rows = discoveryListingForTest(t, imageSvc).DiscoveredUpdateRows(t.Context(), containers, nil, "")
 	require.Empty(t, rows, "removing the strategy label falls back to digest checks")
 	detail.RuntimeServices[0].ContainerLabels = containers[1].Labels
-	info = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
+	info = service.enrichProjectsWithUpdateInfo(t.Context(), []database.Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
 	require.False(t, info.HasUpdate, "an undeclared strategy no longer inherits a tag record")
 	// Turning off automatic installation keeps the check current (#3532).
 	containers[1].Labels = map[string]string{labels.LabelUpdateStrategy: "tag", labels.LabelUpdater: "off", "com.docker.compose.project": "first-project", "com.docker.compose.service": "web"}
@@ -5138,7 +5144,7 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 		rows = discoveryListingForTest(t, imageSvc).DiscoveredUpdateRows(t.Context(), containers, nil, "")
 		require.Empty(t, rows, "stale records must not mark discovered projects updated")
 		detail.RuntimeServices[0].ContainerLabels = current
-		info = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
+		info = service.enrichProjectsWithUpdateInfo(t.Context(), []database.Project{{ID: "tracked"}}, []types.Project{detail}, true, nil)[0].UpdateInfo
 		require.False(t, info.HasUpdate, "runtime fallback must not apply a stale policy")
 	}
 }
@@ -5147,9 +5153,9 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	db := setupProjectTestDB(t)
 	settingsService, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
-	projectRecords := []Project{
-		{Name: "first", Path: "first", ImageRefsJSON: `["example:3.1.0"]`},
-		{Name: "second", Path: "second", ImageRefsJSON: `["example:3.1.0"]`},
+	projectRecords := []database.Project{
+		{ID: "first", Name: "first", Path: "first", ImageRefsJSON: `["example:3.1.0"]`},
+		{ID: "second", Name: "second", Path: "second", ImageRefsJSON: `["example:3.1.0"]`},
 	}
 	require.NoError(t, db.Create(&projectRecords).Error)
 	require.NoError(
@@ -5204,7 +5210,7 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	require.Zero(t, count)
 
 	// A digest check under another local tag of the image marks the project once, however many replicas share it.
-	require.NoError(t, db.Create(&Project{Name: "third", Path: "third", ImageRefsJSON: `["app:latest"]`}).Error)
+	require.NoError(t, db.Create(&database.Project{ID: "third", Name: "third", Path: "third", ImageRefsJSON: `["app:latest"]`}).Error)
 	require.NoError(t, db.Create(&database.ImageUpdate{ID: "moving-image", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"}).Error)
 	containers = append(containers,
 		mobyContainer.Summary{ID: "third-one", Image: "app:latest", ImageID: "moving-image", Labels: map[string]string{"com.docker.compose.project": "third", "com.docker.compose.service": "web"}},
@@ -5279,7 +5285,7 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 			}
 
 			require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte(source), 0o600))
-			proj := &Project{ID: "manual-tag", Name: "manual-tag", Path: path, Status: ProjectStatusRunning}
+			proj := &database.Project{ID: "manual-tag", Name: "manual-tag", Path: path, Status: ProjectStatusRunning}
 			require.NoError(t, db.Create(proj).Error)
 			deploymentError := errors.New("deployment reached")
 			originalComposeStop := composeStopProjectServices
@@ -5371,7 +5377,7 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 			source := "services:\n  app:\n    image: app:1.2.0\n    labels:\n      com.getarcaneapp.arcane.updater.strategy: tag\n      com.getarcaneapp.arcane.updater.constraint: 1.x\n"
 			require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte(source), 0o600))
 			syncID := "sync-" + tt.mode
-			proj := &Project{
+			proj := &database.Project{
 				ID:              "proj-" + tt.mode,
 				Name:            "gitops-tag-" + tt.mode,
 				Path:            path,
@@ -5526,7 +5532,7 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 			0o644,
 		),
 	)
-	projectRecord := &Project{ID: "tag-stopped", Name: "tag-stopped", DirName: new("tag-stopped"), Path: projectPath, Status: ProjectStatusStopped, ImageRefsJSON: `["nginx:3.1.0"]`}
+	projectRecord := &database.Project{ID: "tag-stopped", Name: "tag-stopped", DirName: new("tag-stopped"), Path: projectPath, Status: ProjectStatusStopped, ImageRefsJSON: `["nginx:3.1.0"]`}
 	require.NoError(t, db.Create(projectRecord).Error)
 	require.NoError(t, db.Create(&database.ImageUpdate{ID: "shared-digest", Repository: "docker.io/library/nginx", Tag: "3.1.0", UpdateType: "digest", CheckTime: time.Now()}).Error)
 	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
@@ -5548,7 +5554,7 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	require.Equal(t, "unknown", detail.UpdateInfo.Status)
 	require.Nil(t, detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo)
 	list := []types.Project{{ID: projectRecord.ID}}
-	list = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{*projectRecord}, list, true, nil)
+	list = service.enrichProjectsWithUpdateInfo(t.Context(), []database.Project{*projectRecord}, list, true, nil)
 	require.Equal(t, "unknown", list[0].UpdateInfo.Status)
 	require.Nil(t, list[0].UpdateInfo.ServiceUpdates["app"].UpdateInfo)
 	target := "3.2.0"
@@ -5575,9 +5581,9 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "has_update", detail.UpdateInfo.Status)
 	require.Equal(t, target, detail.UpdateInfo.ServiceUpdates["app"].UpdateInfo.LatestVersion)
-	list = service.enrichProjectsWithUpdateInfo(t.Context(), []Project{*projectRecord}, list, true, nil)
+	list = service.enrichProjectsWithUpdateInfo(t.Context(), []database.Project{*projectRecord}, list, true, nil)
 	require.Equal(t, "has_update", list[0].UpdateInfo.Status)
-	count := service.CountProjectsWithPendingUpdates(t.Context(), []mobyContainer.Summary{}, []Project{*projectRecord})
+	count := service.CountProjectsWithPendingUpdates(t.Context(), []mobyContainer.Summary{}, []database.Project{*projectRecord})
 	require.Zero(t, count, "hidden configured services must not contribute to the dashboard badge")
 }
 
@@ -5606,7 +5612,7 @@ func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
 				source += "      com.getarcaneapp.arcane.updater.constraint: " + tt.sourceConstraint + "\n"
 			}
 			require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte(source), 0o600))
-			proj := Project{ID: "scheduled-project", Name: "scheduled-project", Path: path}
+			proj := database.Project{ID: "scheduled-project", Name: "scheduled-project", Path: path}
 			require.NoError(t, db.Create(&proj).Error)
 			target := "3.2.0"
 			require.NoError(
@@ -5657,7 +5663,7 @@ func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
 			info := detail.UpdateInfo
 			require.Equal(t, tt.wantUpdate, info.HasUpdate)
 			list := []types.Project{{ID: proj.ID, RuntimeServices: runtimeServices}}
-			list = service.enrichProjectsWithUpdateInfo(ctx, []Project{proj}, list, true, nil)
+			list = service.enrichProjectsWithUpdateInfo(ctx, []database.Project{proj}, list, true, nil)
 			require.Equal(t, tt.wantUpdate, list[0].UpdateInfo.HasUpdate)
 			for _, summary := range []*types.ProjectUpdateInfo{info, list[0].UpdateInfo} {
 				if tt.wantUpdate {
@@ -5830,7 +5836,7 @@ func TestPrepareProjectBindDirectories(t *testing.T) {
 	})
 }
 
-func newEnvDirectoryProject(t *testing.T, id string) (*ProjectService, *Project, string, context.Context) {
+func newEnvDirectoryProject(t *testing.T, id string) (*ProjectService, *database.Project, string, context.Context) {
 	t.Helper()
 
 	db := setupProjectTestDB(t)
@@ -5862,7 +5868,7 @@ func newEnvDirectoryProject(t *testing.T, id string) (*ProjectService, *Project,
 	require.NoError(t, os.Mkdir(envDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(envDir, "keep"), []byte("x"), 0o644))
 
-	project := &Project{
+	project := &database.Project{
 		ID:      "proj-" + id,
 		Name:    id,
 		DirName: new(id),
@@ -5921,7 +5927,7 @@ func TestProjectTags_ReconcilePreservesUIAndComposeOwnershipIsReadOnly(t *testin
 		KVService:     kvInternal.NewKVService(db),
 	})
 	ctx := t.Context()
-	projectModel := Project{
+	projectModel := database.Project{
 		ID:              "project-tags",
 		Name:            "tagged",
 		Path:            "/tmp/tagged",
@@ -6008,7 +6014,7 @@ func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "lifecycleEnabled", "true"))
 
 	syncID := "sync-1"
-	project := &Project{
+	project := &database.Project{
 		ID:              "proj-1",
 		Name:            "demo",
 		Path:            t.TempDir(),
@@ -6182,7 +6188,8 @@ func TestProjectService_MultipleProjectsDirectories_SyncAndList(t *testing.T) {
 	primaryProject := createComposeProjectDir(t, primary, "alpha")
 	extraProject := createComposeProjectDir(t, extra, filepath.Join("group", "beta"))
 	disabledProject := createComposeProjectDir(t, disabled, "gamma")
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
+		ID:     "gamma",
 		Name:   "gamma",
 		Path:   disabledProject,
 		Status: ProjectStatusStopped,
@@ -6223,7 +6230,8 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 	ctx := t.Context()
 	missing := filepath.Join(t.TempDir(), "unmounted")
 	svc, db, _ := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{{Path: missing, Enabled: true}})
-	require.NoError(t, db.Create(&Project{
+	require.NoError(t, db.Create(&database.Project{
+		ID:     "offline",
 		Name:   "offline",
 		Path:   filepath.Join(missing, "offline"),
 		Status: ProjectStatusStopped,
@@ -6232,7 +6240,7 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
 	var count int64
-	require.NoError(t, db.Model(&Project{}).Where("name = ?", "offline").Count(&count).Error)
+	require.NoError(t, db.Model(&database.Project{}).Where("name = ?", "offline").Count(&count).Error)
 	assert.Equal(t, int64(1), count)
 	assert.DirNotExists(t, missing)
 }
@@ -6255,18 +6263,18 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 	}
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			proj := &Project{
-				BaseModel: database.BaseModel{ID: fmt.Sprintf("root-%d", i)},
-				Name:      "app",
-				DirName:   new("app"),
-				Path:      tt.path,
-				Status:    ProjectStatusStopped,
+			proj := &database.Project{
+				ID:      fmt.Sprintf("root-%d", i),
+				Name:    "app",
+				DirName: new("app"),
+				Path:    tt.path,
+				Status:  ProjectStatusStopped,
 			}
-			require.NoError(t, db.Create(&Project{
-				BaseModel: database.BaseModel{ID: proj.ID},
-				Name:      fmt.Sprintf("app-%d", i),
-				Path:      tt.path,
-				Status:    ProjectStatusStopped,
+			require.NoError(t, db.Create(&database.Project{
+				ID:     proj.ID,
+				Name:   fmt.Sprintf("app-%d", i),
+				Path:   tt.path,
+				Status: ProjectStatusStopped,
 			}).Error)
 
 			err := svc.EnsureProjectPathUnderRoot(t.Context(), proj)
@@ -6278,7 +6286,7 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 			}
 			assert.Equal(t, tt.path, proj.Path)
 
-			var stored Project
+			var stored database.Project
 			require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
 			assert.Equal(t, tt.path, stored.Path)
 		})
@@ -6330,7 +6338,7 @@ func TestProjectService_RenameStaysInProjectsDirectory(t *testing.T) {
 	extra := t.TempDir()
 	svc, db, primary := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{{Path: extra, Enabled: true}})
 	projectPath := createComposeProjectDir(t, extra, "nginx")
-	proj := &Project{
+	proj := &database.Project{
 		Name:    "nginx",
 		DirName: new("nginx"),
 		Path:    projectPath,
@@ -6346,7 +6354,7 @@ func TestProjectService_RenameStaysInProjectsDirectory(t *testing.T) {
 	assert.Equal(t, filepath.Join(extra, "web"), proj.Path)
 	assert.DirExists(t, filepath.Join(extra, "web"))
 	assert.DirNotExists(t, filepath.Join(primary, "web"))
-	var stored Project
+	var stored database.Project
 	require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
 	assert.Equal(t, filepath.Join(extra, "web"), stored.Path)
 }
@@ -6432,7 +6440,7 @@ func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 		"services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - first:/first\n      - second:/second\n"+
 			"volumes:\n  first:\n    external: true\n    name: shared-data\n  second:\n    external: true\n    name: shared-data\n",
 	), 0o644))
-	require.NoError(t, db.Create(&Project{ID: "proj-demo", Name: "demo", DirName: new("demo"), Path: projectPath, Status: ProjectStatusStopped}).Error)
+	require.NoError(t, db.Create(&database.Project{ID: "proj-demo", Name: "demo", DirName: new("demo"), Path: projectPath, Status: ProjectStatusStopped}).Error)
 	var data strings.Builder
 	gzipWriter := gzip.NewWriter(&data)
 	tarWriter := tar.NewWriter(gzipWriter)

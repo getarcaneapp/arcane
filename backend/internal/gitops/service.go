@@ -753,14 +753,14 @@ func (s *GitOpsSyncService) CreateSync(ctx context.Context, environmentID string
 
 func (s *GitOpsSyncService) insertSyncRecord(
 	ctx context.Context, syncRecord *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, mode string,
-) (*projectInternal.Project, error) {
-	var adoptedProject *projectInternal.Project
+) (*database.Project, error) {
+	var adoptedProject *database.Project
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if mode != types.GitOpsSyncModeBackup && strings.TrimSpace(kit.FromPtr(req.ProjectID)) != "" {
 			if strings.TrimSpace(req.TargetType) == "swarm_stack" {
 				return common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: errors.New("an existing project cannot be linked to a swarm stack sync")})
 			}
-			project, err := projectInternal.LockProjectForSync(tx, kit.FromPtr(req.ProjectID))
+			project, err := projectInternal.LockProjectForSync(ctx, database.New(tx.Statement.ConnPool), kit.FromPtr(req.ProjectID))
 			if err != nil {
 				return err
 			}
@@ -799,7 +799,7 @@ func (s *GitOpsSyncService) insertSyncRecord(
 		if adoptedProject == nil {
 			return nil
 		}
-		linked := tx.Model(&projectInternal.Project{}).
+		linked := tx.Model(&database.Project{}).
 			Where("id = ? AND (gitops_managed_by IS NULL OR gitops_managed_by = '')", adoptedProject.ID).
 			Update("gitops_managed_by", syncRecord.ID)
 		if linked.Error != nil {
@@ -1045,7 +1045,7 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Keyed on the sync ID, so orphaned managed flags clear even when the row could not be loaded.
-		if err := tx.Model(&projectInternal.Project{}).
+		if err := tx.Model(&database.Project{}).
 			Where("gitops_managed_by = ?", id).
 			Update("gitops_managed_by", nil).Error; err != nil {
 			return fmt.Errorf("failed to clear gitops_managed_by: %w", err)
@@ -1390,7 +1390,7 @@ func (s *GitOpsSyncService) CleanupOrphanedSyncsOnStartup(ctx context.Context) e
 	}
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&projectInternal.Project{}).
+		if err := tx.Model(&database.Project{}).
 			Where("gitops_managed_by IN ?", syncIDs).
 			Update("gitops_managed_by", nil).Error; err != nil {
 			return fmt.Errorf("failed to clear orphaned gitops project references: %w", err)

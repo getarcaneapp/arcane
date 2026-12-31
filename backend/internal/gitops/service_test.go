@@ -53,7 +53,7 @@ type (
 	backupTestEnv struct {
 		service     *GitOpsSyncService
 		db          *database.DB
-		project     *projectInternal.Project
+		project     *database.Project
 		projectsDir string
 		projectPath string
 	}
@@ -189,7 +189,7 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 		ProjectName:   "live",
 		SyncInterval:  15,
 	}).Error)
-	require.NoError(t, db.Create(&projectInternal.Project{
+	require.NoError(t, db.Create(&database.Project{
 		ID:              "project-orphan",
 		Name:            "orphan",
 		Path:            "/tmp/orphan",
@@ -207,7 +207,7 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", liveSyncID).Count(&liveCount).Error)
 	require.EqualValues(t, 1, liveCount)
 
-	var project projectInternal.Project
+	var project database.Project
 	require.NoError(t, db.First(&project, "id = ?", "project-orphan").Error)
 	require.Nil(t, project.GitOpsManagedBy)
 }
@@ -290,7 +290,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 	}
 	require.NoError(t, db.Create(syncRecord).Error)
 
-	managed := &projectInternal.Project{
+	managed := &database.Project{
 		ID:              "proj-managed",
 		Name:            "managed",
 		Path:            filepath.Join(t.TempDir(), "managed"),
@@ -300,7 +300,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 
 	require.NoError(t, svc.DeleteSync(ctx, "0", syncID, SyncDelete{}))
 
-	var got projectInternal.Project
+	var got database.Project
 	require.NoError(t, db.Where("id = ?", managed.ID).First(&got).Error)
 	assert.Nil(t, got.GitOpsManagedBy)
 }
@@ -387,7 +387,7 @@ func TestGitOpsSyncService_ReconcileDirectorySyncProjectsOnStartup_SkipsAmbiguou
 	require.NoError(t, svc.ReconcileDirectorySyncProjectsOnStartup(ctx))
 
 	var projectsCount int64
-	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectsCount).Error)
+	require.NoError(t, db.Model(&database.Project{}).Count(&projectsCount).Error)
 	assert.Zero(t, projectsCount)
 
 	var storedSync projectInternal.GitOpsSync
@@ -593,7 +593,7 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	writeBackupProjectFile(t, projectPath, "compose.yaml", "services:\n  app:\n    image: nginx:1.27-alpine\n")
 
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:      "proj-backup",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
@@ -636,7 +636,7 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 			name: "project deployed from git",
 			mutate: func(t *testing.T, env *backupTestEnv) {
 				t.Helper()
-				require.NoError(t, env.db.Model(&projectInternal.Project{}).Where("id = ?", env.project.ID).
+				require.NoError(t, env.db.Model(&database.Project{}).Where("id = ?", env.project.ID).
 					Update("gitops_managed_by", "sync-deploy").Error)
 			},
 			wantErr: common.ErrConflict,
@@ -662,7 +662,7 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 			name: "overlapping destination on the same branch",
 			mutate: func(t *testing.T, env *backupTestEnv) {
 				t.Helper()
-				other := &projectInternal.Project{
+				other := &database.Project{
 					ID:      "proj-other",
 					Name:    "other-project",
 					DirName: new("other-project"),

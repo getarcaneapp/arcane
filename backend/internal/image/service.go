@@ -1513,7 +1513,7 @@ func (s *ImageService) BuildProjectIDMap(ctx context.Context, containers []mobyC
 
 	stale, _ := s.projectIDCache.Peek(struct{}{})
 	byName, _, err := s.projectIDCache.GetOrLoad(struct{}{}, func(struct{}) (map[string]string, bool, error) {
-		projects, err := s.db.ListProjectNames(ctx)
+		projects, err := s.db.ListProjectNames(ctx, nil)
 		if err != nil {
 			return nil, false, err
 		}

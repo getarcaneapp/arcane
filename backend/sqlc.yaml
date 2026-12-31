@@ -22,6 +22,9 @@ sql:
           kv: KVEntry
           s3_destination: RemoteDestination
           environment_update_job: UpgradeJob
+          gitops_managed_by: GitOpsManagedBy
+          image_refs_json: ImageRefsJSON
+          build_image_refs_json: BuildImageRefsJSON
         overrides:
           - db_type: pg_catalog.timestamptz
             nullable: true
@@ -233,6 +236,14 @@ sql:
           - column: backup_policies.retention_count
             go_type:
               type: int
+          - column: projects.*_count
+            go_type:
+              type: int
+          - column: projects.gitops_managed_by
+            go_type:
+              type: string
+              pointer: true
+            go_struct_tag: 'gorm:"column:gitops_managed_by"'
           - column: api_keys.key_hash
             go_struct_tag: 'json:"-"'
           - column: apns_outbox.envelope

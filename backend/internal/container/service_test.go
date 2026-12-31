@@ -24,7 +24,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -45,7 +44,6 @@ import (
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
-	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -57,7 +55,7 @@ import (
 
 type (
 	swarmTaskTransport struct {
-		inspections atomic.Int32
+		requests atomic.Int32
 	}
 
 	quadletTestSystemd struct {
@@ -752,12 +750,12 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 }
 
 func (s *swarmTaskTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.requests.Add(1)
 	w := httptest.NewRecorder()
 	if dockerTestPath(r.URL.Path) == "/containers/json" {
 		_, _ = w.WriteString("[]")
 		return w.Result(), nil
 	}
-	s.inspections.Add(1)
 	id := strings.TrimSuffix(strings.TrimPrefix(dockerTestPath(r.URL.Path), "/containers/"), "/json")
 	project := "app"
 	switch id {
@@ -780,9 +778,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&projectInternal.Project{ID: "p1", Name: "app"}).Error)
-	var queries atomic.Int32
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_projects", func(*gorm.DB) { queries.Add(1) }))
+	require.NoError(t, db.Create(&database.Project{ID: "p1", Name: "app"}).Error)
 	svc := &ContainerService{db: db, dockerService: newSettingsDockerService(t, client)}
 	ps := authz.NewPermissionSet()
 	ps.AddResource("env", authz.ResourceTypeProject, "p1", authz.PermContainersRead)
@@ -791,8 +787,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	hostnames, err := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", "b", "a"})
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"a": "host-a", "b": "host-b"}, hostnames)
-	require.Equal(t, int32(2), transport.inspections.Load())
-	require.Equal(t, int32(1), queries.Load())
+	require.Equal(t, int32(3), transport.requests.Load(), "one access check and one inspection per container")
 
 	for _, id := range []string{"denied", "missing"} {
 		result, lookupErr := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", id})

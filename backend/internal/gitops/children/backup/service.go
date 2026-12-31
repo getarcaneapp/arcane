@@ -60,7 +60,7 @@ type (
 	}
 
 	backupCreateConfig struct {
-		project     *projectInternal.Project
+		project     *database.Project
 		directory   string
 		composeFile string
 		paths       []string
@@ -205,7 +205,7 @@ func (s *Service) prepareBackupCreate(ctx context.Context, tx *gorm.DB, req type
 			composeFile: path.Base(cmp.Or(strings.TrimSpace(req.ComposePath), projects.DefaultComposeFileName)),
 		}, nil
 	}
-	project, err := projectInternal.LockProjectForSync(tx, projectID)
+	project, err := projectInternal.LockProjectForSync(ctx, database.New(tx.Statement.ConnPool), projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +341,7 @@ func classifyBranchCheckError(ctx context.Context, branch string, err error) err
 	}
 }
 
-func (s *Service) loadBackupProject(ctx context.Context, localSync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*projectInternal.Project, error) {
+func (s *Service) loadBackupProject(ctx context.Context, localSync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*database.Project, error) {
 	if localSync.Repository == nil {
 		return nil, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureRepository, "Repository not found", errors.New("repository not found"), false)
 	}
@@ -429,7 +429,7 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 	)
 }
 
-func (s *Service) snapshotLiveProject(ctx context.Context, localSync *projectInternal.GitOpsSync, project *projectInternal.Project, tracked []string) (*backupSnapshot, error) {
+func (s *Service) snapshotLiveProject(ctx context.Context, localSync *projectInternal.GitOpsSync, project *database.Project, tracked []string) (*backupSnapshot, error) {
 	unlock, err := s.projectService.LockProject(ctx, "snapshot project for git push", project.ID)
 	for errors.Is(err, common.ErrProjectLocked) {
 		unlock, err = s.projectService.LockProject(ctx, "snapshot project for git push", project.ID)
@@ -664,7 +664,7 @@ func (
 ) commitBackup(
 	ctx context.Context,
 	localSync *projectInternal.GitOpsSync,
-	project *projectInternal.Project,
+	project *database.Project,
 	actor types.Actor,
 	result *types.GitOpsSyncResult,
 	authConfig git.AuthConfig,
@@ -999,7 +999,7 @@ func (s *Service) Preview(previewCtx context.Context, syncRecord *projectInterna
 	}, nil
 }
 
-func (s *Service) backupComposeFiles(ctx context.Context, project *projectInternal.Project) (string, []string, error) {
+func (s *Service) backupComposeFiles(ctx context.Context, project *database.Project) (string, []string, error) {
 	composePath, err := s.projectService.ResolveProjectComposeFile(ctx, project)
 	if err != nil {
 		return "", nil, err
@@ -1016,7 +1016,7 @@ func (s *Service) backupComposeFiles(ctx context.Context, project *projectIntern
 	return primary, overrides, nil
 }
 
-func (s *Service) backupSelection(ctx context.Context, localSync *projectInternal.GitOpsSync, project *projectInternal.Project) ([]string, []string, error) {
+func (s *Service) backupSelection(ctx context.Context, localSync *projectInternal.GitOpsSync, project *database.Project) ([]string, []string, error) {
 	primary, overrides, err := s.backupComposeFiles(ctx, project)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", err.Error(), git.ErrSelectionInvalid)
@@ -1039,7 +1039,7 @@ func (s *Service) backupSelection(ctx context.Context, localSync *projectInterna
 	return paths, overrides, nil
 }
 
-func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInternal.GitOpsSync, project *projectInternal.Project, tracked []string) (*backupSnapshot, error) {
+func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInternal.GitOpsSync, project *database.Project, tracked []string) (*backupSnapshot, error) {
 	selection, _, err := s.backupSelection(ctx, localSync, project)
 	if err != nil {
 		return nil, err

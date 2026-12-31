@@ -154,40 +154,6 @@ func (q *Queries) GetWebhookByTokenHash(ctx context.Context, tokenHash string) (
 	return i, err
 }
 
-const listWebhookProjects = `-- name: ListWebhookProjects :many
-SELECT id, name FROM projects
-WHERE (CAST($1 AS JSON) IS NULL OR id IN (SELECT key FROM json_each($1)))
-ORDER BY id
-`
-
-type ListWebhookProjectsRow struct {
-	ID   string
-	Name string
-}
-
-func (q *Queries) ListWebhookProjects(ctx context.Context, ids IDs) ([]ListWebhookProjectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWebhookProjects, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListWebhookProjectsRow
-	for rows.Next() {
-		var i ListWebhookProjectsRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listWebhookSyncs = `-- name: ListWebhookSyncs :many
 SELECT gitops_syncs.id, gitops_syncs.name, gitops_syncs.repository_id, gitops_syncs.branch, gitops_syncs.mode, gitops_syncs.auto_sync, gitops_syncs.project_id, gitops_syncs.parent_sync_id, git_repositories.enabled AS repository_enabled
 FROM gitops_syncs LEFT JOIN git_repositories ON git_repositories.id = gitops_syncs.repository_id AND CAST($1 AS BOOLEAN)
