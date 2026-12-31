@@ -16,15 +16,13 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jws"
 	"github.com/lestrrat-go/jwx/v4/jwt"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -114,26 +112,7 @@ func (i *federatedTestIssuer) token(t *testing.T, subject string, audience []str
 func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&FederatedCredential{},
-		&FederatedTokenReplay{},
-		&eventInternal.Event{},
-	))
-
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) (*FederatedCredentialService, *authInternal.AuthService, *database.DB) {

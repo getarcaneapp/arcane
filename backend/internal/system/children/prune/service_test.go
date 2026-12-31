@@ -27,6 +27,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
@@ -75,14 +76,7 @@ func TestPruneVolumesSkipsBackupVolume(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = dockerClient.Close() })
 
-	gormDB, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&eventInternal.Event{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 
 	dockerService := newSettingsDockerService(t, dockerClient)
 	volumeService := volumeInternal.NewVolumeService(volumeInternal.VolumeServiceParams{
@@ -156,14 +150,7 @@ func TestGetDiskUsageSumsReclaimableResources(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = dockerClient.Close() })
 
-	gormDB, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&eventInternal.Event{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 
 	dockerService := newSettingsDockerService(t, dockerClient)
 	volumeService := volumeInternal.NewVolumeService(volumeInternal.VolumeServiceParams{
@@ -350,14 +337,7 @@ func newVolumeFallbackService(t *testing.T) (*Service, func() []string) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = dockerClient.Close() })
 
-	gormDB, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&eventInternal.Event{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 
 	dockerService := newSettingsDockerService(t, dockerClient)
 	service := NewService(ServiceParams{

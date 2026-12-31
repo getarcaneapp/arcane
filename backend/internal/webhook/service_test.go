@@ -2,14 +2,11 @@ package webhook
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -17,9 +14,9 @@ import (
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
@@ -32,18 +29,7 @@ func setupWebhookServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 	initWebhookTokenCryptoForTests()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Webhook{}, &eventInternal.Event{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func initWebhookTokenCryptoForTests() {
@@ -297,8 +283,7 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 		EnvironmentService: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{DB: db, Ctx: ctx}),
 		EventService:       eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
-	require.NoError(t, db.AutoMigrate(&roleInternal.Role{}, &roleInternal.UserRoleAssignment{}, &groupInternal.GroupMember{}, &groupInternal.GroupRoleAssignment{}))
-	require.NoError(t, db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, disabled BOOLEAN NOT NULL); INSERT INTO users VALUES ('owner', FALSE)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO users (id, username, password_hash, disabled) VALUES ('owner', 'owner', '', FALSE)`).Error)
 
 	wh, token, err := svc.CreateWebhook(ctx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
 		types.LocalDockerEnvironmentID, types.Actor{ID: "owner"}, authz.SudoPermissionSet())
@@ -306,12 +291,14 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	require.NoError(t, svc.TriggerByToken(ctx, token))
 	svc.actions.Wait()
 
-	var event eventInternal.Event
-	require.NoError(t, db.Where("resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).First(&event).Error)
+	var event struct {
+		Severity    eventInternal.EventSeverity
+		Description string
+	}
+	require.NoError(t, db.Table("events").Where("resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).Take(&event).Error)
 	assert.Equal(t, eventInternal.EventSeverityError, event.Severity)
 	assert.Equal(t, ErrWebhookForbidden.Error(), event.Description)
 
-	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}))
 	env := &environmentInternal.Environment{ID: "remote", Enabled: true, AccessToken: new("original")}
 	require.NoError(t, db.Create(env).Error)
 	envCtx := context.WithValue(ctx, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex("original"))

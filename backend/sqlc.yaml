@@ -26,3 +26,19 @@ sql:
               import: time
               type: Time
               pointer: true
+          - db_type: text
+            nullable: true
+            go_type:
+              type: string
+              pointer: true
+          - db_type: json
+            nullable: true
+            go_type:
+              type: IDs
+          - db_type: pg_catalog.json
+            nullable: true
+            go_type:
+              type: IDs
+          - column: events.metadata
+            go_type:
+              type: JSON

@@ -8,6 +8,25 @@ import (
 	"time"
 )
 
+type Event struct {
+	ID               string
+	Type             string
+	Severity         string
+	Title            string
+	Description      *string
+	ResourceType     *string
+	ResourceID       *string
+	ResourceName     *string
+	UserID           *string
+	Username         *string
+	EnvironmentID    *string
+	Metadata         JSON
+	Timestamp        time.Time
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	DeduplicationKey *string
+}
+
 type KVEntry struct {
 	Key       string
 	Value     string

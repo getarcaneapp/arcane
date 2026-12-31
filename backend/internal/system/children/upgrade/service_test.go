@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
@@ -355,15 +356,7 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 
 func TestUpgradeJobFailedJobMarksUnfinishedResultsFailed(t *testing.T) {
 	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}))
+	db := databaseTesting.New(t)
 
 	svc := NewService(ServiceParams{
 		DB:           db,
@@ -491,15 +484,7 @@ func TestAgentAlreadyOnTarget(t *testing.T) {
 
 func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	versionSettings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,

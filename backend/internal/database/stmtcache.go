@@ -114,7 +114,7 @@ func (p *stmtCachePool) warm(ctx context.Context, query string) {
 }
 
 func (p *stmtCachePool) ExecContext(ctx context.Context, query string, args ...any) (_ sql.Result, err error) {
-	query, done := p.observe(ctx, query)
+	query, args, done := p.observe(ctx, query, args)
 	defer func() { done(err) }()
 	stmt, err := p.stmt(ctx, query)
 	if err != nil {
@@ -124,7 +124,7 @@ func (p *stmtCachePool) ExecContext(ctx context.Context, query string, args ...a
 }
 
 func (p *stmtCachePool) QueryContext(ctx context.Context, query string, args ...any) (_ *sql.Rows, err error) {
-	query, done := p.observe(ctx, query)
+	query, args, done := p.observe(ctx, query, args)
 	defer func() { done(err) }()
 	stmt, err := p.stmt(ctx, query)
 	if err != nil {
@@ -134,7 +134,7 @@ func (p *stmtCachePool) QueryContext(ctx context.Context, query string, args ...
 }
 
 func (p *stmtCachePool) QueryRowContext(ctx context.Context, query string, args ...any) (row *sql.Row) {
-	query, done := p.observe(ctx, query)
+	query, args, done := p.observe(ctx, query, args)
 	defer func() { done(row.Err()) }()
 	stmt, err := p.stmt(ctx, query)
 	if err != nil {
@@ -185,7 +185,7 @@ func (t *stmtCacheTx) forget(query string) {
 }
 
 func (t *stmtCacheTx) ExecContext(ctx context.Context, query string, args ...any) (_ sql.Result, err error) {
-	query, done := t.pool.observe(ctx, query)
+	query, args, done := t.pool.observe(ctx, query, args)
 	defer func() { done(err) }()
 	stmt, ok := t.stmt(ctx, query)
 	if !ok {
@@ -199,7 +199,7 @@ func (t *stmtCacheTx) ExecContext(ctx context.Context, query string, args ...any
 }
 
 func (t *stmtCacheTx) QueryContext(ctx context.Context, query string, args ...any) (_ *sql.Rows, err error) {
-	query, done := t.pool.observe(ctx, query)
+	query, args, done := t.pool.observe(ctx, query, args)
 	defer func() { done(err) }()
 	stmt, ok := t.stmt(ctx, query)
 	if !ok {
@@ -213,7 +213,7 @@ func (t *stmtCacheTx) QueryContext(ctx context.Context, query string, args ...an
 }
 
 func (t *stmtCacheTx) QueryRowContext(ctx context.Context, query string, args ...any) (row *sql.Row) {
-	query, done := t.pool.observe(ctx, query)
+	query, args, done := t.pool.observe(ctx, query, args)
 	defer func() { done(row.Err()) }()
 	stmt, ok := t.stmt(ctx, query)
 	if !ok {

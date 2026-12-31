@@ -1,33 +1,8 @@
 package event
 
-import (
-	"time"
-
-	"getarcane.dev/arcane/v3/internal/database"
-)
-
 type (
 	EventType     string
 	EventSeverity string
-
-	Event struct {
-		database.BaseModel
-
-		Timestamp time.Time `json:"timestamp" sortable:"true"`
-
-		DeduplicationKey *string       `json:"-" gorm:"uniqueIndex:idx_events_deduplication_key"`
-		ResourceType     *string       `json:"resourceType,omitempty" sortable:"true"`
-		ResourceID       *string       `json:"resourceId,omitempty" sortable:"true"`
-		ResourceName     *string       `json:"resourceName,omitempty" sortable:"true"`
-		UserID           *string       `json:"userId,omitempty" sortable:"true"`
-		Username         *string       `json:"username,omitempty" sortable:"true"`
-		EnvironmentID    *string       `json:"environmentId,omitempty"`
-		Metadata         database.JSON `json:"metadata,omitempty" gorm:"type:text"`
-		Type             EventType     `json:"type" sortable:"true"`
-		Severity         EventSeverity `json:"severity" sortable:"true"`
-		Title            string        `json:"title" sortable:"true"`
-		Description      string        `json:"description"`
-	}
 )
 
 const (
@@ -130,7 +105,3 @@ const (
 	EventSeverityError                    EventSeverity = "error"
 	EventSeveritySuccess                  EventSeverity = "success"
 )
-
-func (Event) TableName() string {
-	return "events"
-}

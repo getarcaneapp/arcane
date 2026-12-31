@@ -2,7 +2,6 @@ package event
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -11,8 +10,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyEvents "github.com/moby/moby/api/types/events"
 
@@ -20,6 +17,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -29,13 +27,7 @@ import (
 
 func setupEventServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&Event{}))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func TestEventService_CreateEvent_NormalizesActor(t *testing.T) {
@@ -154,13 +146,16 @@ func TestEventService_ListEventsPaginated_TypeCategoryFilter(t *testing.T) {
 	require.ElementsMatch(t, []string{"container.start", "container.stop", "image.pull"}, listWithTypeFilter("container,image.pull"))
 
 	tied := time.Unix(1700000000, 0).UTC()
-	require.NoError(t, db.Create(&[]Event{
-		{ID: "a", Timestamp: tied.Add(-time.Second), EnvironmentID: new("env-a"), Type: EventTypeContainerDie},
-		{ID: "c", Timestamp: tied, EnvironmentID: new("env-a"), Type: EventTypeContainerOOM},
-		{ID: "b", Timestamp: tied, EnvironmentID: new("env-a"), Type: EventTypeContainerDie},
-		{ID: "d", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-b"), Type: EventTypeContainerOOM},
-		{ID: "e", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-a"), Type: EventTypeContainerStart},
-	}).Error)
+	for _, event := range []database.CreateEventParams{
+		{ID: "a", Timestamp: tied.Add(-time.Second), EnvironmentID: new("env-a"), Type: string(EventTypeContainerDie)},
+		{ID: "c", Timestamp: tied, EnvironmentID: new("env-a"), Type: string(EventTypeContainerOOM)},
+		{ID: "b", Timestamp: tied, EnvironmentID: new("env-a"), Type: string(EventTypeContainerDie)},
+		{ID: "d", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-b"), Type: string(EventTypeContainerOOM)},
+		{ID: "e", Timestamp: tied.Add(time.Second), EnvironmentID: new("env-a"), Type: string(EventTypeContainerStart)},
+	} {
+		_, err := db.CreateEvent(ctx, event)
+		require.NoError(t, err)
+	}
 
 	recent, err := svc.ListRecentEnvironmentEvents(ctx, "env-a", []string{"container.oom,container.die,container.die"}, 2)
 	require.NoError(t, err)
@@ -193,8 +188,9 @@ func TestIngestAgentEventAuthenticatedEnvironment(t *testing.T) {
 			require.Equal(t, "System", *recorded.Username)
 			require.Equal(t, req.Metadata, recorded.Metadata)
 			require.False(t, svc.ShouldSuppressDaemonEvent("container", "container-id", "web", "demo"))
-			var persisted Event
-			require.NoError(t, db.First(&persisted).Error)
+			rows, err := db.ListEvents(t.Context(), database.ListEventsParams{PageSize: 1})
+			require.NoError(t, err)
+			persisted := rows[0]
 			require.Equal(t, "remote-environment", *persisted.EnvironmentID)
 			require.Equal(t, database.JSON{"source": "docker", "action": "start", "scope": "", "name": "web", "composeProject": "demo"}, persisted.Metadata)
 
@@ -399,8 +395,8 @@ func TestDaemonEventsPersistEveryOccurrence(t *testing.T) {
 	}
 	require.NoError(t, svc.Stop(t.Context()))
 	requireDaemonCount(t, db, 4)
-	var rows []Event
-	require.NoError(t, db.Find(&rows).Error)
+	rows, err := db.ListEvents(t.Context(), database.ListEventsParams{PageSize: 4})
+	require.NoError(t, err)
 	for _, row := range rows {
 		require.Equal(t, "System", *row.Username)
 		require.Equal(t, "0", *row.EnvironmentID)
@@ -418,10 +414,7 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 			svc.correlation = correlation.NewService(func() time.Time { return now })
 			msg := mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionStart, TimeNano: 123, Actor: mobyEvents.Actor{ID: "web"}}
 			if failure {
-				require.NoError(t, db.Callback().Create().Before("gorm:create").Register("daemon_failure", func(tx *gorm.DB) {
-					failureErr := errors.New("unavailable")
-					require.ErrorIs(t, tx.AddError(failureErr), failureErr)
-				}))
+				require.NoError(t, db.Exec("CREATE TRIGGER daemon_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'unavailable'); END").Error)
 			}
 			if !failure {
 				svc.MarkDockerExpectation("container", "web", "")
@@ -430,7 +423,7 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 			require.NoError(t, svc.Stop(t.Context()))
 			requireDaemonCount(t, db, 0)
 			if failure {
-				require.NoError(t, db.Callback().Create().Remove("daemon_failure"))
+				require.NoError(t, db.Exec("DROP TRIGGER daemon_failure").Error)
 			}
 			now = now.Add(time.Minute)
 			svc.RecordDockerEvent(t.Context(), msg)
@@ -442,7 +435,7 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 func requireDaemonCount(t *testing.T, db *database.DB, want int64) {
 	t.Helper()
 	var count int64
-	require.NoError(t, db.Model(&Event{}).Count(&count).Error)
+	require.NoError(t, db.Table("events").Count(&count).Error)
 	require.Equal(t, want, count)
 }
 

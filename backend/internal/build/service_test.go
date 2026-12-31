@@ -19,10 +19,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -180,8 +180,7 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			db, err := setupBuildHistoryTestDB()
-			require.NoError(t, err)
+			db := databaseTesting.New(t)
 
 			built := false
 			svc := &BuildService{
@@ -198,7 +197,7 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 				ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, tt.permissions)
 			}
 
-			_, err = svc.BuildImage(ctx, "0", types.BuildRequest{
+			_, err := svc.BuildImage(ctx, "0", types.BuildRequest{
 				ContextDir: "/builds/demo",
 				Dockerfile: "Dockerfile",
 				Tags:       []string{"registry.example.com/demo:test"},
@@ -232,8 +231,7 @@ func (b testBuildRecorder) BuildImage(_ context.Context, req api.BuildRequest, _
 }
 
 func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testing.T) {
-	db, err := setupBuildHistoryTestDB()
-	require.NoError(t, err)
+	db := databaseTesting.New(t)
 	require.NoError(t, db.WithContext(t.Context()).Create(&ImageBuild{
 		ID:            "git-build",
 		EnvironmentID: "0",
@@ -265,22 +263,6 @@ func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testi
 	assert.Equal(t, 2, queries)
 	assert.Equal(t, "tag", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
 	assert.Equal(t, 3, queries)
-}
-
-func setupBuildHistoryTestDB() (*database.DB, error) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		return nil, err
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, err
-	}
-	sqlDB.SetMaxOpenConns(1)
-	if autoMigrateErr := db.AutoMigrate(&ImageBuild{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}); autoMigrateErr != nil {
-		return nil, autoMigrateErr
-	}
-	return &database.DB{DB: db}, nil
 }
 
 func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositoryService {
