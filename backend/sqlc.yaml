@@ -219,6 +219,12 @@ sql:
           - column: vulnerability_risk_snapshots.risk_score
             go_type:
               type: int
+          - column: backup_policies.options
+            go_type:
+              type: BackupPolicyOptions
+          - column: backup_policies.retention_count
+            go_type:
+              type: int
           - column: api_keys.key_hash
             go_struct_tag: 'json:"-"'
           - column: apns_outbox.envelope

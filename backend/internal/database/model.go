@@ -41,6 +41,18 @@ type (
 
 	//nolint:recvcheck
 	UpgradeJobResults []types.UpgradeJobResult
+
+	//nolint:recvcheck
+	BackupPolicyOptions struct {
+		Volumes         []string                        `json:"volumes"`
+		SelectionMode   types.SystemVolumeSelectionMode `json:"selectionMode"`
+		EnvironmentIDs  []string                        `json:"environmentIds"`
+		ProjectIDs      []string                        `json:"projectIds"`
+		VolumeSelection types.SystemVolumeSelectionMode `json:"volumeSelectionMode"`
+		ProjectVolumes  []types.GlobalProjectVolume     `json:"projectVolumes"`
+		VolumeNames     []string                        `json:"volumeNames"`
+		IgnoreAnonymous bool                            `json:"ignoreAnonymous"`
+	}
 )
 
 func (m *BaseModel) BeforeCreate(_ *gorm.DB) (err error) {
@@ -170,6 +182,15 @@ func (p *UserPreferences) Scan(value any) error {
 		return nil
 	}
 	return jsonv1.Unmarshal([]byte(text.V), p)
+}
+
+func (o BackupPolicyOptions) Value() (driver.Value, error) {
+	out, err := jsonv1.Marshal(o)
+	return string(out), err
+}
+
+func (o *BackupPolicyOptions) Scan(value any) error {
+	return JSONScan(o, value)
 }
 
 func (r LegacyRoles) Value() (driver.Value, error) {

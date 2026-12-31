@@ -115,6 +115,32 @@ type AutoUpdateRecord struct {
 	UpdatedAt        *time.Time
 }
 
+type BackupPolicy struct {
+	ID              string
+	SubjectKind     string
+	SubjectID       string
+	Enabled         bool
+	Schedule        string
+	RetentionCount  int
+	StopContainers  bool
+	LocalEnabled    bool
+	S3Enabled       bool
+	S3DestinationID string
+	Options         BackupPolicyOptions
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+}
+
+type BackupRepositoryStat struct {
+	ID            string
+	SnapshotCount int64
+	StoredBytes   int64
+	RawBytes      int64
+	LogicalBytes  int64
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+}
+
 type ComposeTemplate struct {
 	ID                   string
 	Name                 string

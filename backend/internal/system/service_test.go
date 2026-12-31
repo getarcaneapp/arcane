@@ -160,11 +160,11 @@ func TestSystemBackupStoreExpiresRunsOfDeletedPolicies(t *testing.T) {
 	db, err := database.Initialize(t.Context(), "file:system-backup-unmanaged?mode=memory&cache=shared", database.MigrationOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	require.NoError(t, db.Create(&backupInternal.Policy{
-		BaseModel:   database.BaseModel{ID: "nightly"},
+	require.NoError(t, db.SaveBackupPolicy(t.Context(), database.SaveBackupPolicyParams{
+		ID:          "nightly",
 		SubjectKind: backupInternal.PolicySystem,
 		Schedule:    "0 2 * * *",
-	}).Error)
+	}))
 	now := time.Now()
 	old := now.Add(-30 * 24 * time.Hour)
 	for _, run := range []SystemBackupRun{

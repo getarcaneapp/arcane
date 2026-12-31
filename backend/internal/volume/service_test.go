@@ -93,7 +93,7 @@ func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	require.NoError(t, db.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
 	require.NoError(t, db.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
 
-	require.NoError(t, RenameBackupMetadata(db.WithContext(t.Context()), backupInternal.NewPolicies(db), "source-data", "renamed-data"))
+	require.NoError(t, RenameBackupMetadata(db.WithContext(t.Context()), "source-data", "renamed-data"))
 
 	var renamedPolicy string
 	require.NoError(t, db.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)

@@ -166,7 +166,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 	return err
 }
 
-func policyDTO(policy *backupInternal.Policy, s3DestinationName string, lastRun *types.SystemBackupRun) types.SystemVolumeBackupPolicy {
+func policyDTO(policy *database.BackupPolicy, s3DestinationName string, lastRun *types.SystemBackupRun) types.SystemVolumeBackupPolicy {
 	return types.SystemVolumeBackupPolicy{ //exhaustruct:enforce
 		LastRun:           lastRun,
 		ID:                policy.ID,
@@ -261,18 +261,20 @@ func (s *Service) UpdateConfig(ctx context.Context, updates []types.UpdateSystem
 		Fields: func(update types.UpdateSystemVolumeBackupPolicy) types.UpdateBackupPolicy {
 			return update.UpdateBackupPolicy
 		},
-		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateSystemVolumeBackupPolicy) error {
+		Build: func(ctx context.Context, policy *database.BackupPolicy, update types.UpdateSystemVolumeBackupPolicy) error {
 			normalized, normalizeErr := s.normalizeSystemVolumePolicyUpdate(ctx, update)
 			if normalizeErr != nil {
 				return normalizeErr
 			}
-			*policy = backupInternal.Policy{ //exhaustruct:enforce
-				BaseModel:       policy.BaseModel,
+			*policy = database.BackupPolicy{ //exhaustruct:enforce
+				ID:              policy.ID,
+				CreatedAt:       policy.CreatedAt,
+				UpdatedAt:       policy.UpdatedAt,
 				SubjectKind:     backupInternal.PolicyVolume,
 				SubjectID:       "",
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backupInternal.PolicyOptions{ //exhaustruct:enforce
+				Options: database.BackupPolicyOptions{ //exhaustruct:enforce
 					Volumes:         nil,
 					SelectionMode:   normalized.SelectionMode,
 					EnvironmentIDs:  nil,
@@ -665,7 +667,7 @@ func selectionOutcome(result *types.SystemVolumeBackupRunResult, remoteDisabled 
 	}
 }
 
-func (s *Service) rescheduleSystemVolumeBackup(ctx context.Context, policy *backupInternal.Policy) {
+func (s *Service) rescheduleSystemVolumeBackup(ctx context.Context, policy *database.BackupPolicy) {
 	if s.config.AgentEnabled {
 		return
 	}

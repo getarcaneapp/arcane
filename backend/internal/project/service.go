@@ -38,7 +38,6 @@ import (
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
-	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
@@ -109,7 +108,6 @@ type (
 		containerRegistryService *registryInternal.ContainerRegistryService
 		uploads                  *uploadInternal.UploadService
 		config                   *config.Config
-		policies                 *backupInternal.Policies
 		Deployments              *concurrency.Signal[types.NotificationDispatchDeployment]
 		FilesChanged             *concurrency.Signal[string]
 		Deleted                  *concurrency.Signal[string]
@@ -177,7 +175,6 @@ type (
 		Uploads                  *uploadInternal.UploadService
 		Config                   *config.Config
 		KVService                *kvInternal.KVService
-		Policies                 *backupInternal.Policies
 	}
 
 	// The pre-deploy script is trusted like the repo's compose.yaml; configuring its path is the trust event.
@@ -481,7 +478,7 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 							if !sourceExists {
 								continue
 							}
-							if renameErr := volumeInternal.RenameBackupMetadata(tx, p.Policies, volume.NewName, volume.OldName); renameErr != nil {
+							if renameErr := volumeInternal.RenameBackupMetadata(tx, volume.NewName, volume.OldName); renameErr != nil {
 								return renameErr
 							}
 						}
@@ -501,7 +498,6 @@ func NewProjectService(p ProjectServiceParams) *ProjectService {
 		containerRegistryService: p.ContainerRegistryService,
 		uploads:                  p.Uploads,
 		config:                   p.Config,
-		policies:                 p.Policies,
 		parsedCompose:            projects.NewComposeCache(2048, projects.CloneComposeProject),
 		metaCache:                projects.NewComposeCache[projects.ArcaneComposeMetadata](1024, nil),
 		composeIdentities:        projects.NewComposeCache[types.ComposeIdentity](2048, nil),
@@ -4492,7 +4488,7 @@ func (s *ProjectService) applyProjectUpdate(
 			}
 		}
 		for _, volume := range kit.FromPtr(renameJournal).Volumes {
-			if renameErr := volumeInternal.RenameBackupMetadata(tx, s.policies, volume.OldName, volume.NewName); renameErr != nil {
+			if renameErr := volumeInternal.RenameBackupMetadata(tx, volume.OldName, volume.NewName); renameErr != nil {
 				return renameErr
 			}
 		}

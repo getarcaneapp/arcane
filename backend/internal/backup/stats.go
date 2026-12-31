@@ -42,9 +42,9 @@ const statsRefreshDelay = 10 * time.Second
 
 var ErrRepositoryBusy = errors.New("the backup repository is busy")
 
-func (e *Engine) Stats(ctx context.Context) ([]RepositoryStats, error) {
-	var stats []RepositoryStats
-	if err := e.db.WithContext(ctx).Order("id").Find(&stats).Error; err != nil {
+func (e *Engine) Stats(ctx context.Context) ([]database.BackupRepositoryStat, error) {
+	stats, err := e.db.ListBackupRepositoryStats(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("failed to load backup repository stats: %w", err)
 	}
 	return stats, nil
@@ -58,7 +58,7 @@ func (e *Engine) RefreshStats(ctx context.Context, dockerClient *mobyClient.Clie
 	defer release()
 	info, err := e.runContainer(ctx, dockerClient, repository, access.Password, []string{"repoinfo", "--json"})
 	if err != nil && strings.Contains(err.Error(), rusticRepositoryMissingMessage) {
-		if deleteErr := e.db.WithContext(ctx).Where("id = ?", repository.ID).Delete(&RepositoryStats{}).Error; deleteErr != nil {
+		if deleteErr := e.db.DeleteBackupRepositoryStats(ctx, repository.ID); deleteErr != nil {
 			return fmt.Errorf("failed to clear backup repository stats: %w", deleteErr)
 		}
 		return ErrRepositoryMissing
@@ -88,13 +88,15 @@ func (e *Engine) RefreshStats(ctx context.Context, dockerClient *mobyClient.Clie
 		logical += snapshot.Summary.TotalBytesProcessed
 	}
 	now := time.Now().UTC()
-	if saveErr := e.db.WithContext(ctx).Save(&RepositoryStats{ //exhaustruct:enforce
-		BaseModel:     database.BaseModel{ID: repository.ID, CreatedAt: now, UpdatedAt: &now},
+	if saveErr := e.db.SaveBackupRepositoryStats(ctx, database.SaveBackupRepositoryStatsParams{ //exhaustruct:enforce
+		ID:            repository.ID,
 		SnapshotCount: int64(len(snapshots)),
 		StoredBytes:   stored,
 		RawBytes:      raw,
 		LogicalBytes:  logical,
-	}).Error; saveErr != nil {
+		CreatedAt:     now,
+		UpdatedAt:     &now,
+	}); saveErr != nil {
 		return fmt.Errorf("failed to save backup repository stats: %w", saveErr)
 	}
 	return nil
