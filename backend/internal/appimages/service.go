@@ -68,9 +68,10 @@ const (
 )
 
 var (
-	ErrImageSlotInvalid = common.Classify(common.ErrValidation, errors.New("image slot must be mark, full, favicon or pwa"))
-	ErrImageTooLarge    = common.Classify(common.ErrValidation, fmt.Errorf("image must be %d MB or smaller", ImageMaxBytes>>20))
-	ErrPWAIconInvalid   = common.Classify(common.ErrValidation, fmt.Errorf("PWA icon must be a square PNG between %[1]dx%[1]d and %[2]dx%[2]d pixels", pwaIconMinSize, pwaIconMaxSize))
+	ErrUIConfigurationDisabled = common.Classify(common.ErrValidation, errors.New("this cannot be changed because UI configuration is disabled"))
+	ErrImageSlotInvalid        = common.Classify(common.ErrValidation, errors.New("image slot must be mark, full, favicon or pwa"))
+	ErrImageTooLarge           = common.Classify(common.ErrValidation, fmt.Errorf("image must be %d MB or smaller", ImageMaxBytes>>20))
+	ErrPWAIconInvalid          = common.Classify(common.ErrValidation, fmt.Errorf("PWA icon must be a square PNG between %[1]dx%[1]d and %[2]dx%[2]d pixels", pwaIconMinSize, pwaIconMaxSize))
 
 	imageSlots = map[ImageSlot]imageSlotSpec{
 		ImageSlotMark: {
@@ -217,6 +218,9 @@ func (s *ApplicationImagesService) UploadImage(ctx context.Context, slot ImageSl
 	}
 
 	sum := sha256.Sum256(data)
+	if s.settingsService.SettingsSnapshot(settingsInternal.SettingVisibilityPublic).ReadOnly {
+		return ErrUIConfigurationDisabled
+	}
 	return s.settingsService.UpdateSettingWithChanges(ctx, spec.hashKey, hex.EncodeToString(sum[:8]), func(tx *database.Queries) error {
 		if deleteErr := tx.DeleteCustomImages(ctx, string(slot)); deleteErr != nil {
 			return fmt.Errorf("failed to replace custom image: %w", deleteErr)
@@ -234,6 +238,9 @@ func (s *ApplicationImagesService) DeleteImage(ctx context.Context, slot ImageSl
 	spec, ok := imageSlots[slot]
 	if !ok {
 		return ErrImageSlotInvalid
+	}
+	if s.settingsService.SettingsSnapshot(settingsInternal.SettingVisibilityPublic).ReadOnly {
+		return ErrUIConfigurationDisabled
 	}
 	return s.settingsService.UpdateSettingWithChanges(ctx, spec.hashKey, "", func(tx *database.Queries) error {
 		if err := tx.DeleteCustomImages(ctx, string(slot)); err != nil {

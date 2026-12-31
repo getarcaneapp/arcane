@@ -350,9 +350,6 @@ func (s *SettingsService) UpdateSetting(ctx context.Context, key, value string) 
 }
 
 func (s *SettingsService) UpdateSettingWithChanges(ctx context.Context, key, value string, changes func(tx *database.Queries) error) error {
-	if s.appConfig.UIConfigurationDisabled {
-		return common.Classify(common.ErrValidation, errors.New("this cannot be changed because UI configuration is disabled"))
-	}
 	_, byKey := settingsFields()
 	if err := validateValue(byKey[key], value); err != nil {
 		return err
