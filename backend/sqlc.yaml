@@ -54,3 +54,9 @@ sql:
           - column: compose_templates.meta_tags
             go_type:
               type: StringSlice
+          - column: notification_settings.id
+            go_type:
+              type: uint
+          - column: notification_settings.config
+            go_type:
+              type: JSON

@@ -84,6 +84,15 @@ type KVEntry struct {
 	UpdatedAt *time.Time
 }
 
+type NotificationSetting struct {
+	ID        uint
+	Provider  string
+	Enabled   *bool
+	Config    JSON
+	CreatedAt *time.Time
+	UpdatedAt *time.Time
+}
+
 type TemplateRegistry struct {
 	ID          string
 	Name        string

@@ -963,11 +963,12 @@ func newImageUpdateGenericWebhookProvider(t *testing.T, db *database.DB) *atomic
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(server.Close)
-	require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
-		Provider: notifications.NotificationProviderGeneric,
-		Enabled:  true,
+	_, err := db.SaveNotificationSetting(t.Context(), database.SaveNotificationSettingParams{
+		Provider: string(notifications.NotificationProviderGeneric),
+		Enabled:  new(true),
 		Config:   database.JSON{"webhookUrl": server.URL, "method": "POST", "contentType": "application/json"},
-	}).Error)
+	})
+	require.NoError(t, err)
 	return &calls
 }
 
@@ -1079,15 +1080,16 @@ func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *te
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
-		Provider: notifications.NotificationProviderGeneric,
-		Enabled:  true,
+	_, err := db.SaveNotificationSetting(t.Context(), database.SaveNotificationSettingParams{
+		Provider: string(notifications.NotificationProviderGeneric),
+		Enabled:  new(true),
 		Config: database.JSON{
 			"webhookUrl":  server.URL,
 			"method":      "POST",
 			"contentType": "application/json",
 		},
-	}).Error)
+	})
+	require.NoError(t, err)
 
 	notif := newTestNotificationService(t, db)
 	dockerService := newImageUpdateNotificationDockerService(t, nil)
@@ -1184,16 +1186,28 @@ func TestImageUpdateService_SendBatchNotifications_PartialFailureStillMarksNotif
 	}))
 	defer broken.Close()
 
-	for _, serverURL := range []string{healthy.URL, broken.URL} {
-		require.NoError(t, db.Create(&notificationInternal.NotificationSettings{
-			Provider: notifications.NotificationProviderGeneric,
-			Enabled:  true,
+	for _, setting := range []database.SaveNotificationSettingParams{
+		{
+			Provider: string(notifications.NotificationProviderGeneric),
+			Enabled:  new(true),
 			Config: database.JSON{
-				"webhookUrl":  serverURL,
+				"webhookUrl":  healthy.URL,
 				"method":      "POST",
 				"contentType": "application/json",
 			},
-		}).Error)
+		},
+		{
+			Provider: string(notifications.NotificationProviderGotify),
+			Enabled:  new(true),
+			Config: database.JSON{
+				"host":       strings.TrimPrefix(broken.URL, "http://"),
+				"token":      "A12345678901234",
+				"disableTls": true,
+			},
+		},
+	} {
+		_, err := db.SaveNotificationSetting(t.Context(), setting)
+		require.NoError(t, err)
 	}
 
 	notif := newTestNotificationService(t, db)
