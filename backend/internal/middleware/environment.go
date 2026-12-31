@@ -40,9 +40,10 @@ type (
 		registry      *agent.TunnelRegistry
 		matcher       *authz.PermissionMatcher
 		// checkOrigin is the local WebSocket Origin validator, so proxied upgrades cannot ride a cross-origin session.
-		checkOrigin func(*http.Request) bool
-		localID     string
-		paramName   string
+		checkOrigin         func(*http.Request) bool
+		followsAgentRollout func(ctx context.Context, envID string) bool
+		localID             string
+		paramName           string
 	}
 
 	proxyRoute struct {
@@ -60,8 +61,10 @@ type (
 		Matcher       *authz.PermissionMatcher
 		Registry      *agent.TunnelRegistry
 		CheckOrigin   func(*http.Request) bool
-		LocalID       string
-		ParamName     string
+		// FollowsAgentRollout reports whether the manager streams this agent's upgrade progress itself.
+		FollowsAgentRollout func(ctx context.Context, envID string) bool
+		LocalID             string
+		ParamName           string
 	}
 )
 
@@ -83,14 +86,15 @@ var managementEndpointSet = map[string]struct{}{
 
 func NewEnvironmentProxyMiddleware(cfg EnvironmentProxyConfig) echo.MiddlewareFunc {
 	m := &EnvironmentMiddleware{
-		localID:       cfg.LocalID,
-		paramName:     cfg.ParamName,
-		resolver:      cfg.Resolver,
-		authValidator: cfg.AuthValidator,
-		sessionCheck:  cfg.SessionCheck,
-		registry:      cfg.Registry,
-		matcher:       cfg.Matcher,
-		checkOrigin:   cfg.CheckOrigin,
+		localID:             cfg.LocalID,
+		paramName:           cfg.ParamName,
+		resolver:            cfg.Resolver,
+		authValidator:       cfg.AuthValidator,
+		sessionCheck:        cfg.SessionCheck,
+		registry:            cfg.Registry,
+		matcher:             cfg.Matcher,
+		checkOrigin:         cfg.CheckOrigin,
+		followsAgentRollout: cfg.FollowsAgentRollout,
 	}
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -155,6 +159,9 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	allowed, status, message := m.proxyPermitted(c, perms, envID, suffix)
 	if !allowed {
 		return writeProxyError(c, status, message)
+	}
+	if req.Method == http.MethodGet && suffix == "/system/upgrade/progress" && m.followsAgentRollout != nil && m.followsAgentRollout(ctx, envID) {
+		return next(c)
 	}
 
 	var lost *agent.AgentTunnel

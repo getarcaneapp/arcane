@@ -94,13 +94,15 @@ type (
 		cancelApp context.CancelCauseFunc
 		// swarmUpdates holds one update per job and Swarm service, shared by every agent in that service.
 		swarmUpdates sync.Map
-		resultMu     sync.Mutex
-		agentSlotsMu sync.Mutex
-		activeAgents int
-		upgrading    atomic.Bool
-		startingJob  atomic.Bool
-		keepUpgrader bool
-		agentEnabled bool
+		// agentRollouts holds the latest swarmUpdate this manager started for each agent, by environment ID.
+		agentRollouts sync.Map
+		resultMu      sync.Mutex
+		agentSlotsMu  sync.Mutex
+		activeAgents  int
+		upgrading     atomic.Bool
+		startingJob   atomic.Bool
+		keepUpgrader  bool
+		agentEnabled  bool
 	}
 
 	remoteAgent struct {
@@ -347,9 +349,11 @@ func (s *Service) TriggerAgentUpgrade(ctx context.Context, user types.Actor, env
 	if slices.Contains([]mobySwarm.UpdateState{mobySwarm.UpdateStateUpdating, mobySwarm.UpdateStateRollbackStarted}, kit.FromPtr(service.UpdateStatus).State) {
 		return false, common.Classify(common.ErrUpgradeInProgress, fmt.Errorf("swarm service %s is already being updated", service.Spec.Name))
 	}
-	if _, err = s.startAgentSwarmUpdate(ctx, service, managerNewest); err != nil {
+	update, err := s.startAgentSwarmUpdate(ctx, service, managerNewest)
+	if err != nil {
 		return false, err
 	}
+	s.agentRollouts.Store(env.ID, update)
 	if logErr := s.eventService.LogUserEvent(ctx, eventInternal.EventTypeSystemUpgrade, user.ID, user.Username, database.JSON{
 		"action":        "system_upgrade_swarm",
 		"method":        "swarm",
@@ -1430,6 +1434,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 				settle(UpgradeResultStatusFailed, updateErr.Error())
 				return nil, nil
 			}
+			s.agentRollouts.Store(remote.ID, update)
 			settle(s.confirmSwarmAgent(ctx, &progressSink{service: s, job: job, index: index}, update, info))
 			return nil, nil
 		}
@@ -2020,6 +2025,65 @@ func (s *Service) StreamProgress(ctx context.Context, deliver func(types.Upgrade
 			if !ok || !deliver(update) || update.Type == types.UpgradeProgressEventDone {
 				return
 			}
+		}
+	}
+}
+
+// FollowsAgentRollout reports whether this manager, not the agent, knows how the agent's latest upgrade is going.
+// Once Swarm completes the rollout, the agent's own answer is right again.
+func (s *Service) FollowsAgentRollout(ctx context.Context, environmentID string) bool {
+	update, ok := s.agentRollouts.Load(environmentID)
+	if !ok {
+		return false
+	}
+	service, err := s.inspectSwarmService(ctx, update.(swarmUpdate).serviceID)
+	if err != nil {
+		return !errdefs.IsNotFound(err)
+	}
+	status, _, _ := update.(swarmUpdate).check(service, "")
+	return status.State != mobySwarm.UpdateStateCompleted
+}
+
+// StreamAgentRollout follows Swarm instead of the agent, which is replaced meanwhile and cannot inspect services on a worker.
+// It ends without a done event when the outcome is still open; clients reconnect.
+func (s *Service) StreamAgentRollout(ctx context.Context, environmentID string, deliver func(types.UpgradeProgressEvent) bool) {
+	stored, ok := s.agentRollouts.Load(environmentID)
+	if !ok {
+		return
+	}
+	update := stored.(swarmUpdate)
+	ctx, cancel := context.WithTimeout(ctx, upgradeJobManagerWatchTimeout)
+	defer cancel()
+	var reported mobySwarm.UpdateStatus
+	for ctx.Err() == nil {
+		// Inspected first, so a completed rollout is never paired with the version from before it.
+		service, inspectErr := s.inspectSwarmService(ctx, update.serviceID)
+		var info types.VersionInfo
+		versionCtx, versionCancel := context.WithTimeout(ctx, upgradeJobAgentRequestTimeout)
+		versionErr := s.environments.ProxyJSONRequest(versionCtx, environmentID, http.MethodGet, "/api/app/version?releaseNotes=false", nil, &info)
+		versionCancel()
+		if inspectErr != nil {
+			slog.WarnContext(ctx, "Failed to check the Swarm service update", "serviceId", update.serviceID, "error", inspectErr)
+		} else {
+			status, upToDate, stopErr := update.check(service, info.CurrentDigest)
+			if status.State != "" && (status.State != reported.State || status.Message != reported.Message) {
+				reported = status
+				if !deliver(types.UpgradeProgressEvent{Type: types.UpgradeProgressEventLog, Message: swarmStatusLine(status), At: time.Now(), Percent: pullPercentCeiling}) {
+					return
+				}
+			}
+			switch {
+			case stopErr != nil:
+				deliver(types.UpgradeProgressEvent{Type: types.UpgradeProgressEventDone, Message: stopErr.Error(), At: time.Now(), Percent: pullPercentCeiling})
+				return
+			case versionErr == nil && (status.State == mobySwarm.UpdateStateCompleted || upToDate && status.State != mobySwarm.UpdateStateUpdating):
+				deliver(types.UpgradeProgressEvent{Type: types.UpgradeProgressEventDone, ToVersion: info.CurrentVersion, At: time.Now(), Percent: 100})
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(swarmServicePollInterval):
 		}
 	}
 }

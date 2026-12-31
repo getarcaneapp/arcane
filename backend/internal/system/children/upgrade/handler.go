@@ -189,7 +189,10 @@ func (h *Handler) GetCurrentUpgradeJob(ctx context.Context, input *types.Environ
 }
 
 func (h *Handler) StreamUpgradeProgress(ctx context.Context, input *types.EnvironmentInput, send sse.Sender) {
-	h.service.StreamProgress(ctx, func(event types.UpgradeProgressEvent) bool {
-		return send.Data(event) == nil
-	})
+	deliver := func(event types.UpgradeProgressEvent) bool { return send.Data(event) == nil }
+	if !h.cfg.AgentEnabled && input.EnvironmentID != environmentInternal.LocalEnvironmentID {
+		h.service.StreamAgentRollout(ctx, input.EnvironmentID, deliver)
+		return
+	}
+	h.service.StreamProgress(ctx, deliver)
 }

@@ -236,6 +236,10 @@ func (s *SystemService) TriggerUpgradeViaCLI(ctx context.Context, user types.Act
 	return s.upgrade.TriggerUpgradeViaCLI(ctx, user, target)
 }
 
+func (s *SystemService) FollowsAgentRollout(ctx context.Context, environmentID string) bool {
+	return s.upgrade.FollowsAgentRollout(ctx, environmentID)
+}
+
 func (s *SystemService) ResumeUpgradeJobOnStartup(ctx context.Context) {
 	s.upgrade.ResumeUpgradeJobOnStartup(ctx)
 }
