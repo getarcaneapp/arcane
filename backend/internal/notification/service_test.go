@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
@@ -18,6 +16,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -27,13 +26,7 @@ import (
 
 func setupNotificationTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&NotificationSettings{}, &settingsInternal.SettingVariable{}, &environmentInternal.Environment{}, &eventInternal.Event{}))
+	db := databaseTesting.New(t)
 
 	// Initialize crypto for tests (requires 32+ byte key)
 	testCfg := &config.Config{
@@ -45,7 +38,7 @@ func setupNotificationTestDB(t *testing.T) *database.DB {
 		Environment:   string(testCfg.Environment),
 	})
 
-	return &database.DB{DB: db}
+	return db
 }
 
 func setupNotificationTestService(t *testing.T) (*database.DB, *NotificationService) {
@@ -296,8 +289,12 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "notification errors: telegram: telegram bot token not configured")
 
-	var events []eventInternal.Event
-	require.NoError(t, db.WithContext(ctx).Where("type = ?", eventInternal.EventTypeNotificationSend).Order("title DESC").Find(&events).Error)
+	var events []struct {
+		Severity    eventInternal.EventSeverity
+		Title       string
+		Description string
+	}
+	require.NoError(t, db.WithContext(ctx).Table("events").Where("type = ?", eventInternal.EventTypeNotificationSend).Order("title DESC").Find(&events).Error)
 	require.Len(t, events, 2)
 	require.Equal(t, eventInternal.EventSeveritySuccess, events[0].Severity)
 	require.Equal(t, "Notification sent via generic", events[0].Title)

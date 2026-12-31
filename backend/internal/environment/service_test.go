@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -25,15 +24,13 @@ import (
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
-	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -46,29 +43,15 @@ type (
 	environmentTestScheduler struct{}
 
 	// Project imports environment, so these rows avoid an import cycle in tests.
-	testProjectRow struct {
-		database.BaseModel
-		GitOpsManagedBy *string `gorm:"column:gitops_managed_by"`
-		Name            string
-		Path            string
-		Status          string
-	}
-
-	testGitOpsSyncRow struct {
-		database.BaseModel
-		Name          string
-		EnvironmentID string
-		RepositoryID  string
-		ComposePath   string
-		ProjectName   string
-		SyncInterval  int
-	}
-
 	testFederatedCredentialRow struct {
 		database.BaseModel
 		EnvironmentID  *string `gorm:"column:environment_id"`
 		Name           string
 		IdentityUserID string `gorm:"column:identity_user_id"`
+		IssuerURL      string
+		Audiences      string
+		SubjectMatch   string
+		RoleID         string
 	}
 
 	testGlobalVariableRow struct {
@@ -85,6 +68,8 @@ type (
 	testProviderRow struct {
 		database.BaseModel
 		Name            string
+		Kind            string
+		Definition      string
 		AllEnvironments bool `gorm:"column:all_environments"`
 	}
 
@@ -114,44 +99,10 @@ func (s *environmentTestScheduler) HasJob(_ string) bool {
 	return false
 }
 
-func (testProjectRow) TableName() string { return "projects" }
-
-func (testGitOpsSyncRow) TableName() string { return "gitops_syncs" }
-
 func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&Environment{},
-		&enrollment.Token{},
-		&registryInternal.ContainerRegistry{},
-		&destinationInternal.RemoteDestination{},
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&apikeyInternal.ApiKey{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&roleInternal.ApiKeyPermission{},
-		&eventInternal.Event{},
-		&testProjectRow{},
-		&testGitOpsSyncRow{},
-		&testFederatedCredentialRow{},
-		&testGlobalVariableRow{},
-		&testGlobalVariableEnvironmentRow{},
-		&testProviderRow{},
-		&testProviderEnvironmentRow{},
-	))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
+	db := databaseTesting.New(t)
 
 	testCfg := &config.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
@@ -162,7 +113,7 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 		Environment:   string(testCfg.Environment),
 	})
 
-	return &database.DB{DB: db}
+	return db
 }
 
 func createTestEnvironmentServiceUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string) *userInternal.User {
@@ -270,9 +221,11 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 	createTestEnvironment(t, db, "env-delete-scoped", "http://scoped.example", nil)
 	createTestEnvironment(t, db, "env-keep", "http://keep.example", nil)
 	require.NoError(t, db.Create(&userInternal.User{ID: "federated-user", Username: "federated-user"}).Error)
+	require.NoError(t, db.Create(&roleInternal.Role{ID: "federated-role", Name: "federated-role", Permissions: database.StringSlice{}}).Error)
 	require.NoError(t, db.Create(&testFederatedCredentialRow{
 		ID:             "credential-scoped",
 		Name:           "scoped",
+		RoleID:         "federated-role",
 		IdentityUserID: "federated-user",
 		EnvironmentID:  new("env-delete-scoped"),
 	}).Error)
@@ -355,6 +308,7 @@ func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.False(t, svc.IsKnownAccessToken(strings.Repeat("x", maxAccessTokenLength+1)))
 
+	require.NoError(t, db.Create(&apikeyInternal.ApiKey{ID: "key-rotated"}).Error)
 	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "env-known", "key-rotated", "rotated-token", "env-known", AgentKeyParams{}))
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.True(t, svc.IsKnownAccessToken("rotated-token"))
@@ -725,6 +679,7 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, newToken)
 	require.Error(t, err)
 
+	require.NoError(t, db.Create(&apikeyInternal.ApiKey{ID: "key-rotated"}).Error)
 	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "agent-auth", "key-rotated", "agent-token-rotated", "agent-auth", AgentKeyParams{}))
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)

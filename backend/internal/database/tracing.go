@@ -46,16 +46,13 @@ func endStatementSpan(tx *gorm.DB) {
 	finishStatementSpan(span, tx.Name(), tx.Statement.SQL.String(), tx.Statement.Table, tx.Error)
 }
 
-func (p *stmtCachePool) observe(ctx context.Context, query string) (string, func(error)) {
+func (p *stmtCachePool) observe(ctx context.Context, query string, args []any) (string, []any, func(error)) {
 	if !strings.HasPrefix(query, generatedQueryPrefix) {
-		return query, func(error) {}
-	}
-	_, query, _ = strings.Cut(query, "\n")
-	if p.gorm.Name() == dbProviderSQLite {
-		query = strings.TrimSuffix(query, "FOR UPDATE\n")
+		return query, args, func(error) {}
 	}
 	start := time.Now()
-	return query, func(err error) {
+	query, args = expandQuery(p.gorm.Name(), query, args)
+	return query, args, func(err error) {
 		p.gorm.Logger.Trace(ctx, start, func() (string, int64) {
 			return query, -1
 		}, err)

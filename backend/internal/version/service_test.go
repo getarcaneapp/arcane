@@ -28,7 +28,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
@@ -176,7 +175,7 @@ func setupImageUpdateTestDB(t *testing.T) *database.DB {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &projectInternal.Project{}, &registryInternal.ContainerRegistry{}))
+	require.NoError(t, db.AutoMigrate(&imageupdateInternal.ImageUpdateRecord{}, &projectInternal.Project{}, &registryInternal.ContainerRegistry{}))
 	return &database.DB{DB: db}
 }
 

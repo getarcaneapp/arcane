@@ -48,10 +48,21 @@ func PaginateAndSortDB[M any](params QueryParams, query *gorm.DB, result *[]M) (
 		query = query.Clauses(clause.OrderBy{Columns: orderColumns})
 	}
 
-	if params.Limit == -1 {
-		return paginateDBAll(query, result)
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		if err := query.Count(&totalItems).Error; err != nil {
+			return Response{}, err
+		}
 	}
-	return paginateDB(params.Params, query, result)
+
+	offset, limit := params.OffsetLimit()
+	if err := query.Offset(offset).Limit(limit).Find(result).Error; err != nil {
+		return Response{}, err
+	}
+
+	var response Response
+	*result, response = Page(params.Params, *result, totalItems)
+	return response, nil
 }
 
 func orderedByID(query *gorm.DB) bool {
@@ -78,67 +89,4 @@ func orderedByID(query *gorm.DB) bool {
 		}
 	}
 	return false
-}
-
-func paginateDBAll[M any](query *gorm.DB, result *[]M) (Response, error) {
-	if err := query.Find(result).Error; err != nil {
-		return Response{}, err
-	}
-
-	totalItems := len(*result)
-	return Response{
-		TotalPages:   1,
-		TotalItems:   int64(totalItems),
-		CurrentPage:  1,
-		ItemsPerPage: totalItems,
-	}, nil
-}
-
-func paginateDB[M any](params Params, query *gorm.DB, result *[]M) (Response, error) {
-	offset := max(params.Start, 0)
-	pageSize := min(params.Limit, 100)
-	if pageSize <= 0 {
-		pageSize = 20
-	}
-
-	// CurrentPage is a display value derived from the offset; the query itself
-	// uses the exact offset, so an offset that does not land on a page boundary
-	// is honoured rather than rounded.
-	page := (offset / pageSize) + 1
-
-	totalItems := kit.FromPtr(params.KnownTotal)
-	if !params.SkipCount && params.KnownTotal == nil {
-		if err := query.Count(&totalItems).Error; err != nil {
-			return Response{}, err
-		}
-	}
-
-	if err := query.Offset(offset).Limit(pageSize + kit.Ternary(params.SkipCount, 1, 0)).Find(result).Error; err != nil {
-		return Response{}, err
-	}
-
-	if params.SkipCount {
-		hasNextPage := len(*result) > pageSize
-		*result = (*result)[:min(len(*result), pageSize)]
-		return Response{
-			TotalPages:   UnknownTotal,
-			TotalItems:   UnknownTotal,
-			CurrentPage:  page,
-			ItemsPerPage: pageSize,
-			HasNextPage:  hasNextPage,
-		}, nil
-	}
-
-	totalPages := (totalItems + int64(pageSize) - 1) / int64(pageSize)
-	if totalItems == 0 {
-		totalPages = 1
-	}
-
-	return Response{
-		TotalPages:   totalPages,
-		TotalItems:   totalItems,
-		CurrentPage:  page,
-		ItemsPerPage: pageSize,
-		HasNextPage:  int64(offset+len(*result)) < totalItems,
-	}, nil
 }

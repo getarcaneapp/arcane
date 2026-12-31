@@ -14,7 +14,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 
 	mobySwarm "github.com/moby/moby/api/types/swarm"
@@ -23,10 +22,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
-	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -45,17 +45,13 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 	t.Helper()
 
 	ctx := t.Context()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.GitOpsSync{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
-	arcaneDB := &database.DB{DB: db}
+	db := databaseTesting.New(t)
+	require.NoError(t, db.Create(&environmentInternal.Environment{ID: "0"}).Error)
+	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{ID: "repo-1"}).Error)
 
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
-		DB:     arcaneDB,
+		DB:     db,
 		Config: &config.Config{},
 		Env:    settingsInternal.Env{},
 	})
@@ -67,9 +63,9 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	eventService := eventInternal.NewEventService(arcaneDB, cfg, nil)
+	eventService := eventInternal.NewEventService(db, cfg, nil)
 	projectService := projectInternal.NewProjectService(projectInternal.ProjectServiceParams{
-		DB:              arcaneDB,
+		DB:              db,
 		SettingsService: settingsService,
 		EventService:    eventService,
 		DockerService:   testDockerService,
@@ -79,12 +75,12 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 	logError := func(context.Context, *projectInternal.GitOpsSync, types.Actor, string) {}
 	unregisterJob := func(context.Context, string) {}
 	return New(Params{
-		DB:             arcaneDB,
+		DB:             db,
 		ProjectService: projectService,
 		EventService:   eventService,
 		LogError:       logError,
 		UnregisterJob:  unregisterJob,
-	}), arcaneDB, projectsDir
+	}), db, projectsDir
 }
 
 func writeFile(t *testing.T, rootDir, relativePath string, content []byte) {
@@ -106,6 +102,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_RefusesDuplicateOnNameCollision(
 		ID:            "sync-dup-refuse",
 		Name:          "Dozzle",
 		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
 		ComposePath:   "Dozzle/docker-compose.yaml",
 		ProjectName:   "Dozzle",
 		SyncDirectory: true,
@@ -861,7 +858,9 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RecoversUniqueDirectoryCandid
 		ProjectID:     &missingProjectID,
 		SyncDirectory: true,
 	}
-	require.NoError(t, db.Create(sync).Error)
+	require.NoError(t, db.Connection(func(tx *gorm.DB) error {
+		return errors.Join(tx.Exec("PRAGMA foreign_keys = OFF").Error, tx.Create(sync).Error, tx.Exec("PRAGMA foreign_keys = ON").Error)
+	}))
 
 	recovered, err := svc.DirectoryProject(ctx, sync)
 	require.NoError(t, err)
@@ -1090,7 +1089,6 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 			t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", stackSourcesDir)
 
 			svc, db, projectsDir := setupSyncTestService(t)
-			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
 			if test.globalEnv != "" {
 				writeFile(t, projectsDir, ".env.global", []byte(test.globalEnv))
 			}
@@ -1146,6 +1144,7 @@ func TestGitOpsSyncService_SyncTarget_SwarmSingleFileOverrideMatchesRedeploy(t *
 				ID:            "sync-swarm-single-override",
 				Name:          "demo-swarm-sync",
 				EnvironmentID: "0",
+				RepositoryID:  "repo-1",
 				ComposePath:   "apps/demo/compose.yaml",
 				ProjectName:   "demo-stack",
 				TargetType:    "swarm_stack",
