@@ -345,10 +345,10 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 		if envID != environmentInternal.LocalEnvironmentID || !errors.Is(err, sql.ErrNoRows) {
 			return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", err)
 		}
-		name = new(environmentInternal.DisplayName(envID, ""))
+		name = environmentInternal.DisplayName(envID, "")
 	}
 	return types.EnvSummary{ //exhaustruct:enforce
-		Variables:   s.mergeVariableLayers(ctx, envID, kit.FromPtr(name), append(layers, global, explicitVariables(ctx, variables, envID))...),
+		Variables:   s.mergeVariableLayers(ctx, envID, name, append(layers, global, explicitVariables(ctx, variables, envID))...),
 		Unavailable: unavailable,
 	}, nil
 }
@@ -704,7 +704,7 @@ func (s *VariableService) SyncStatuses(ctx context.Context) []types.EnvironmentS
 	}
 	names := make(map[string]string, len(environments))
 	for _, environment := range environments {
-		names[environment.ID] = kit.FromPtr(environment.Name)
+		names[environment.ID] = environment.Name
 	}
 
 	s.statusMu.RLock()

@@ -14,7 +14,6 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/types/v3"
 )
 
@@ -76,16 +75,16 @@ type (
 		Drift            *types.GitOpsDrift                    `json:"drift,omitempty" gorm:"serializer:json;type:text"`
 		database.BaseModel
 
-		Environment    *environmentInternal.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
-		Repository     *database.GitRepository          `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
-		ProjectID      *string                          `json:"projectId,omitempty" sortable:"true"`
-		Project        *Project                         `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
-		ParentSyncID   *string                          `json:"parentSyncId,omitempty" gorm:"column:parent_sync_id;index:idx_gitops_syncs_parent_sync_id"`
-		SyncedFiles    *string                          `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
-		LastSyncAt     *time.Time                       `json:"lastSyncAt,omitempty" sortable:"true"`
-		LastSyncStatus *string                          `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
-		LastSyncError  *string                          `json:"lastSyncError,omitempty"`
-		LastSyncCommit *string                          `json:"lastSyncCommit,omitempty" search:"commit,hash,sha,revision"`
+		Environment    *database.Environment   `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
+		Repository     *database.GitRepository `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
+		ProjectID      *string                 `json:"projectId,omitempty" sortable:"true"`
+		Project        *Project                `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
+		ParentSyncID   *string                 `json:"parentSyncId,omitempty" gorm:"column:parent_sync_id;index:idx_gitops_syncs_parent_sync_id"`
+		SyncedFiles    *string                 `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
+		LastSyncAt     *time.Time              `json:"lastSyncAt,omitempty" sortable:"true"`
+		LastSyncStatus *string                 `json:"lastSyncStatus,omitempty" search:"status,success,failed,pending,error"`
+		LastSyncError  *string                 `json:"lastSyncError,omitempty"`
+		LastSyncCommit *string                 `json:"lastSyncCommit,omitempty" search:"commit,hash,sha,revision"`
 
 		PreDeployScriptPath    *string    `json:"preDeployScriptPath,omitempty" gorm:"column:pre_deploy_script_path" search:"lifecycle,hook,pre-deploy,script,path"`
 		PreDeployRunnerImage   *string    `json:"preDeployRunnerImage,omitempty" gorm:"column:pre_deploy_runner_image"`

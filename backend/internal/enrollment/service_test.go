@@ -128,14 +128,12 @@ func newEnrollmentTestHarness(t *testing.T) enrollmentTestHarness {
 func (h enrollmentTestHarness) createAgentEnvironment(t *testing.T, id, name, token string) {
 	t.Helper()
 	now := time.Now()
-	require.NoError(t, h.db.Create(&environmentInternal.Environment{
-		BaseModel: database.BaseModel{
-			ID:        id,
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
+	require.NoError(t, h.db.Create(&database.Environment{
+		ID:          id,
+		CreatedAt:   now,
+		UpdatedAt:   &now,
 		Name:        name,
-		ApiUrl:      "agent://" + id,
+		ApiURL:      "agent://" + id,
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: new(token),
@@ -249,7 +247,7 @@ func TestEnrollmentService_BoundTokenEnrollsIntoItsEnvironment(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
 	agentCfg := agent.NewMTLS(agent.MTLSConfig{AppURL: "https://arcane.example.com"})
-	env, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{
+	env, err := h.environment.CreateEnvironment(ctx, &database.Environment{
 		Name:    "Production",
 		Status:  string(environmentInternal.EnvironmentStatusPending),
 		Enabled: true,
@@ -402,8 +400,8 @@ func TestEnrollmentService_RequestIDDoesNotCrossBoundTokens(t *testing.T) {
 	ctx := t.Context()
 	h := newEnrollmentTestHarness(t)
 	agentCfg := agent.NewMTLS(agent.MTLSConfig{AppURL: "https://arcane.example.com"})
-	mint := func(name string) (*environmentInternal.Environment, *environmentInternal.DeploymentSnippets) {
-		env, err := h.environment.CreateEnvironment(ctx, &environmentInternal.Environment{
+	mint := func(name string) (*database.Environment, *environmentInternal.DeploymentSnippets) {
+		env, err := h.environment.CreateEnvironment(ctx, &database.Environment{
 			Name:    name,
 			Status:  string(environmentInternal.EnvironmentStatusPending),
 			Enabled: true,

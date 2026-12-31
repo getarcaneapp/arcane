@@ -295,28 +295,28 @@ func (h *EnvironmentHandler) RunStreamProducer(ctx context.Context, ps *authz.Pe
 
 func (h *EnvironmentHandler) RunRemoteChangePollers(ctx context.Context, ps *authz.PermissionSet) {
 	accessible := ps.AccessibleEnvironmentIDs()
-	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[Environment]{
-		List: func(ctx context.Context) ([]Environment, error) {
+	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[database.Environment]{
+		List: func(ctx context.Context) ([]database.Environment, error) {
 			environments, err := h.environmentService.ListActiveRemoteEnvironments(ctx)
 			if err != nil {
 				return nil, err
 			}
 			if _, removeErr := h.changeCursors.RemoveWhere(ctx, "environment change cursor", func(environmentID string, _ types.EnvironmentChanges) bool {
-				return !slices.ContainsFunc(environments, func(environment Environment) bool {
+				return !slices.ContainsFunc(environments, func(environment database.Environment) bool {
 					return environment.ID == environmentID
 				})
 			}); removeErr != nil {
 				return nil, removeErr
 			}
-			return slices.DeleteFunc(environments, func(environment Environment) bool {
+			return slices.DeleteFunc(environments, func(environment database.Environment) bool {
 				return accessible != nil && !slices.Contains(accessible, environment.ID)
 			}), nil
 		},
-		Key: func(environment Environment) string {
+		Key: func(environment database.Environment) string {
 			return environment.ID
 		},
 		Version: ConnectionKey,
-		Run: func(pollCtx context.Context, environment Environment) {
+		Run: func(pollCtx context.Context, environment database.Environment) {
 			h.changeHub.Subscribe(pollCtx, ConnectionKey(environment),
 				func(runCtx context.Context, _ func(struct{})) {
 					h.runRemoteChangePoller(runCtx, environment)
@@ -330,16 +330,16 @@ func (h *EnvironmentHandler) RunRemoteChangePollers(ctx context.Context, ps *aut
 	})
 }
 
-func ConnectionKey(environment Environment) string {
+func ConnectionKey(environment database.Environment) string {
 	return strings.Join([]string{
 		environment.ID,
-		environment.ApiUrl,
+		environment.ApiURL,
 		kit.SHA256Hex(kit.FromPtr(environment.AccessToken)),
 		strconv.FormatBool(environment.Enabled),
 	}, "|")
 }
 
-func (h *EnvironmentHandler) runRemoteChangePoller(ctx context.Context, environment Environment) {
+func (h *EnvironmentHandler) runRemoteChangePoller(ctx context.Context, environment database.Environment) {
 	var delay time.Duration
 	for {
 		if delay > 0 {
@@ -400,7 +400,7 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 		return nil, huma.Error400BadRequest("Invalid agent body")
 	}
 
-	created, err := h.environmentService.CreateEnvironment(ctx, &Environment{
+	created, err := h.environmentService.CreateEnvironment(ctx, &database.Environment{
 		Name:    input.Body.Name,
 		Status:  string(EnvironmentStatusPending),
 		Enabled: !submitted["enabled"] || input.Body.Enabled,
@@ -410,7 +410,7 @@ func (h *EnvironmentHandler) CreateEnvironment(ctx context.Context, input *Creat
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	out := h.environmentService.ApplyRuntimeState(created.toDTO())
+	out := h.environmentService.ApplyRuntimeState(toDTO(created))
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
@@ -425,7 +425,7 @@ func (h *EnvironmentHandler) GetEnvironment(ctx context.Context, input *GetEnvir
 		return nil, huma.Error404NotFound("Agent not found")
 	}
 
-	out := h.environmentService.ApplyRuntimeState(env.toDTO())
+	out := h.environmentService.ApplyRuntimeState(toDTO(env))
 	if env.ID != LocalEnvironmentID {
 		out.AgentMTLSCertificate = func() *types.AgentMTLSCertificate { // keep: optional field on a 22-field mapped DTO
 			cert, certErr := h.mtls.ClientCertificate(ctx, env.ID)
@@ -458,21 +458,17 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 	if err != nil {
 		return nil, huma.Error400BadRequest("Invalid agent update body")
 	}
-	remote := input.ID != LocalEnvironmentID
-	writable := map[string]bool{
-		"name":    submitted["name"],
-		"enabled": remote && submitted["enabled"],
+	var enabled *bool
+	if input.ID != LocalEnvironmentID && submitted["enabled"] {
+		enabled = &input.Body.Enabled
 	}
-	updates := map[string]any{
-		"name":    input.Body.Name,
-		"enabled": input.Body.Enabled,
-	}
-	maps.DeleteFunc(updates, func(column string, _ any) bool {
-		return !writable[column]
-	})
 
 	userID, username := currentUserRefs(ctx)
-	updated, updateErr := h.environmentService.UpdateEnvironment(ctx, input.ID, updates, userID, username)
+	updated, updateErr := h.environmentService.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{
+		ID:      input.ID,
+		Name:    kit.Ternary(submitted["name"], &input.Body.Name, nil),
+		Enabled: enabled,
+	}, userID, username)
 	if updateErr != nil {
 		apiErr := common.ToAPIError(updateErr)
 		if apiErr.HTTPStatus() == http.StatusInternalServerError {
@@ -491,7 +487,7 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 		}(context.WithoutCancel(ctx), input.ID, updated.Name)
 	}
 
-	out := h.environmentService.ApplyRuntimeState(updated.toDTO())
+	out := h.environmentService.ApplyRuntimeState(toDTO(updated))
 	return &handlerutil.Out[types.Environment]{
 		Body: types.ApiResponse[types.Environment]{
 			Success: true,
@@ -608,10 +604,10 @@ func (h *EnvironmentHandler) PairEnvironment(ctx context.Context, input *PairEnv
 		return nil, huma.Error400BadRequest("Agent is not in pending status")
 	}
 
-	updates := map[string]any{
-		"status": string(EnvironmentStatusOnline),
-	}
-	_, err = h.environmentService.UpdateEnvironment(ctx, *envID, updates, nil, nil)
+	_, err = h.environmentService.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{
+		ID:     *envID,
+		Status: new(string(EnvironmentStatusOnline)),
+	}, nil, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to update environment status", "environmentId", *envID, "error", err.Error())
 		return nil, huma.Error500InternalServerError("Failed to complete pairing")
@@ -848,7 +844,7 @@ func (h *EnvironmentHandler) DownloadEnvironmentMTLSFile(ctx context.Context, in
 		database.JSON{"fileName": file.Name, "kind": "file"}), nil
 }
 
-func (h *EnvironmentHandler) loadEnvironmentMTLSFiles(ctx context.Context, environmentID string) (*Environment, []types.DeploymentSnippetFile, error) {
+func (h *EnvironmentHandler) loadEnvironmentMTLSFiles(ctx context.Context, environmentID string) (*database.Environment, []types.DeploymentSnippetFile, error) {
 	env, err := h.environmentService.GetEnvironmentByID(ctx, environmentID)
 	if err != nil {
 		return nil, nil, huma.Error404NotFound("Agent not found")
@@ -873,7 +869,7 @@ func (h *EnvironmentHandler) loadEnvironmentMTLSFiles(ctx context.Context, envir
 	return env, snippets.MTLS.Files, nil
 }
 
-func (h *EnvironmentHandler) mtlsDownloadResponse(env *Environment, contentType, fileName string, content []byte, title, description string, metadata database.JSON) *huma.StreamResponse {
+func (h *EnvironmentHandler) mtlsDownloadResponse(env *database.Environment, contentType, fileName string, content []byte, title, description string, metadata database.JSON) *huma.StreamResponse {
 	return &huma.StreamResponse{
 		Body: func(humaCtx huma.Context) { //nolint:contextcheck // context is obtained from humaCtx.Context()
 			ctx := humaCtx.Context()
@@ -909,7 +905,7 @@ func (h *EnvironmentHandler) mtlsDownloadResponse(env *Environment, contentType,
 	}
 }
 
-func environmentMTLSDownloadBaseName(env *Environment) string {
+func environmentMTLSDownloadBaseName(env *database.Environment) string {
 	baseName := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
@@ -921,7 +917,7 @@ func environmentMTLSDownloadBaseName(env *Environment) string {
 	return cmp.Or(strings.Trim(baseName, "-"), "environment") + "-" + env.ID
 }
 
-func environmentMTLSAssetDownloadName(env *Environment, fileName string) string {
+func environmentMTLSAssetDownloadName(env *database.Environment, fileName string) string {
 	if fileName == "agent.crt" {
 		return environmentMTLSDownloadBaseName(env) + ".pem"
 	}

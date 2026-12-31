@@ -147,6 +147,39 @@ type CustomImage struct {
 	UpdatedAt *time.Time
 }
 
+type EnrollmentToken struct {
+	ID             string
+	Name           string
+	TokenHash      string `json:"-"`
+	TokenEncrypted string `json:"-"`
+	EnvironmentID  *string
+	MaxUses        *int
+	UseCount       int
+	LastUsedAt     *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      *time.Time
+}
+
+type Environment struct {
+	ID                    string
+	ApiURL                string
+	Status                string
+	Enabled               bool
+	LastSeen              *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             *time.Time
+	AccessToken           *string `json:"-"`
+	Name                  string
+	ApiKeyID              *string
+	Hidden                bool
+	ParentEnvironmentID   *string
+	SwarmNodeID           *string
+	LastAgentTransport    *string
+	EnrollmentRequestHash *string `json:"-"`
+	SwarmManagerNodeID    *string
+	PairedSwarmManagerID  *string
+}
+
 type Event struct {
 	ID               string
 	Type             string

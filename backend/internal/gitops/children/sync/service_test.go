@@ -24,7 +24,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
@@ -46,7 +45,7 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 
 	ctx := t.Context()
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Create(&environmentInternal.Environment{ID: "0"}).Error)
+	require.NoError(t, db.Create(&database.Environment{ID: "0"}).Error)
 	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{ID: "repo-1"}))
 
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{

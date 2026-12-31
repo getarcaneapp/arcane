@@ -13,8 +13,8 @@ import (
 
 	"kit.getarcane.app/sys/crypto"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
@@ -40,10 +40,10 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 		Environment:   "test",
 	})
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	require.NoError(t, db.Create(&database.Environment{
 		ID:      "1",
 		Name:    "one",
-		ApiUrl:  "http://one",
+		ApiURL:  "http://one",
 		Enabled: true,
 	}).Error)
 	server := httptest.NewServer(http.HandlerFunc(serveSecrets))

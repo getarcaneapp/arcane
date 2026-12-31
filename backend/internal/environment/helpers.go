@@ -7,6 +7,8 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
+
+	"getarcane.dev/arcane/v3/internal/database"
 )
 
 type (
@@ -23,7 +25,7 @@ type (
 	}
 
 	remoteEnvSnapshotCache struct {
-		envs     map[string]Environment
+		envs     map[string]database.Environment
 		revision uint64
 		mu       sync.RWMutex
 		seeded   bool
@@ -98,7 +100,7 @@ func (i *accessTokenIndex) sync(envID, token string) {
 	}
 }
 
-func (c *remoteEnvSnapshotCache) put(env Environment) {
+func (c *remoteEnvSnapshotCache) put(env database.Environment) {
 	if env.ID == "" {
 		return
 	}

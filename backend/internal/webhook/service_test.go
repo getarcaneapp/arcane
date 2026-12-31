@@ -293,7 +293,7 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	assert.Equal(t, eventInternal.EventSeverityError, event.Severity)
 	assert.Equal(t, ErrWebhookForbidden.Error(), event.Description)
 
-	env := &environmentInternal.Environment{ID: "remote", Enabled: true, AccessToken: new("original")}
+	env := &database.Environment{ID: "remote", Enabled: true, AccessToken: new("original")}
 	require.NoError(t, db.Create(env).Error)
 	envCtx := context.WithValue(ctx, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex("original"))
 	envHook, _, err := svc.CreateWebhook(envCtx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},

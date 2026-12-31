@@ -928,7 +928,7 @@ func updateGlobalPolicyForEnvironment(policy backupInternal.Policy, envID string
 	}
 }
 
-func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote environmentInternal.Environment, all []backupInternal.Policy) {
+func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote database.Environment, all []backupInternal.Policy) {
 	updates := make([]types.UpdateGlobalProjectBackupPolicy, 0, len(all))
 	for _, policy := range all {
 		updates = append(updates, updateGlobalPolicyForEnvironment(policy, remote.ID))
@@ -1029,7 +1029,7 @@ func (s *Service) backUpGlobal(ctx context.Context, input globalRun, previous ty
 	}
 	// Preserve the manager's policy before local S3 checks run so remote agents keep their own S3 decision.
 	remotePolicy := *policy
-	var remotes []environmentInternal.Environment
+	var remotes []database.Environment
 	if !s.deps.Config.AgentEnabled {
 		var remotesErr error
 		if remotes, remotesErr = s.deps.Environments.ListActiveRemoteEnvironments(ctx); remotesErr != nil {
@@ -1119,7 +1119,7 @@ func (s *Service) resumeGlobalTargets(
 }
 
 func (s *Service) backUpRemoteEnvironments(
-	ctx context.Context, requester *types.BackupRequester, policy backupInternal.Policy, remotes []environmentInternal.Environment, previous types.SchedulerRun, finished map[string]types.TargetOutcome,
+	ctx context.Context, requester *types.BackupRequester, policy backupInternal.Policy, remotes []database.Environment, previous types.SchedulerRun, finished map[string]types.TargetOutcome,
 ) {
 	allPolicies, listPoliciesErr := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if listPoliciesErr != nil {
@@ -1167,7 +1167,7 @@ func (s *Service) backUpRemoteEnvironments(
 func (s *Service) backUpRemoteEnvironment(
 	ctx context.Context,
 	requester *types.BackupRequester,
-	remote environmentInternal.Environment,
+	remote database.Environment,
 	policyID string,
 	scoped types.GlobalProjectBackupPolicy,
 	existing types.TargetOutcome,
@@ -1237,7 +1237,7 @@ func (s *Service) backUpRemoteEnvironment(
 	}
 }
 
-func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environmentInternal.Environment, policyID string, scoped types.GlobalProjectBackupPolicy) (string, error) {
+func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote database.Environment, policyID string, scoped types.GlobalProjectBackupPolicy) (string, error) {
 	body, err := json.Marshal(types.RunGlobalProjectBackupsRequest{
 		PolicyID: policyID,
 		Policy:   &scoped,
@@ -1252,7 +1252,7 @@ func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environmen
 	return accepted.Data.ActivityID, nil
 }
 
-func (s *Service) cancelRemoteActivity(ctx context.Context, remote environmentInternal.Environment, activityID string) {
+func (s *Service) cancelRemoteActivity(ctx context.Context, remote database.Environment, activityID string) {
 	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	cancelPath := fmt.Sprintf("/api/agents/0/activities/%s?action=cancel", url.PathEscape(activityID))
@@ -1261,7 +1261,7 @@ func (s *Service) cancelRemoteActivity(ctx context.Context, remote environmentIn
 	}
 }
 
-func (s *Service) waitForRemoteActivity(ctx context.Context, remote environmentInternal.Environment, activityID string) (bool, error) {
+func (s *Service) waitForRemoteActivity(ctx context.Context, remote database.Environment, activityID string) (bool, error) {
 	pollInterval := cmp.Or(s.remotePollInterval, defaultRemotePollInterval)
 	activityPath := fmt.Sprintf("/api/agents/0/activities/%s?limit=1", url.PathEscape(activityID))
 	for {

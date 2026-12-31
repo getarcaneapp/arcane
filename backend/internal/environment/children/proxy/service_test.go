@@ -38,10 +38,10 @@ func setupProxyTestService(t *testing.T, rows []testEnvironmentRow) *Service {
 func TestListEnabledRemoteEnvironmentIDs(t *testing.T) {
 	service := setupProxyTestService(t, []testEnvironmentRow{
 		{ID: "0", Name: "Local", Enabled: true, AccessToken: new("local-token")},
-		{ID: "remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
-		{ID: "disabled", Name: "Disabled", Enabled: false, AccessToken: new("disabled-token")},
-		{ID: "tokenless", Name: "Tokenless", Enabled: true},
-		{ID: "blank-token", Name: "Blank", Enabled: true, AccessToken: new("  ")},
+		{ID: "remote", ApiUrl: "agent://remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
+		{ID: "disabled", ApiUrl: "agent://disabled", Name: "Disabled", Enabled: false, AccessToken: new("disabled-token")},
+		{ID: "tokenless", ApiUrl: "agent://tokenless", Name: "Tokenless", Enabled: true},
+		{ID: "blank-token", ApiUrl: "agent://blank-token", Name: "Blank", Enabled: true, AccessToken: new("  ")},
 	})
 
 	ids, err := service.ListEnabledRemoteEnvironmentIDs(t.Context())
@@ -53,7 +53,7 @@ func TestListEnabledRemoteEnvironmentIDs(t *testing.T) {
 func TestTargetByID(t *testing.T) {
 	service := setupProxyTestService(t, []testEnvironmentRow{
 		{ID: "0", Name: "Local", Enabled: true},
-		{ID: "remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
+		{ID: "remote", ApiUrl: "agent://remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
 	})
 
 	target, err := service.TargetByID(t.Context(), "remote")

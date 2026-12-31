@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,8 +11,6 @@ import (
 	"net/http"
 	"slices"
 	"time"
-
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -76,19 +75,11 @@ func NewTarget(id, name string, accessToken *string) (*Target, error) {
 }
 
 func (s *Service) TargetByID(ctx context.Context, envID string) (*Target, error) {
-	var row struct {
-		AccessToken *string
-		ID          string
-		Name        string
+	row, err := s.db.GetEnvironmentTarget(ctx, envID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("failed to get agent: %w", common.Classify(common.ErrNotFound, errors.New("agent not found")))
 	}
-	if err := s.db.WithContext(ctx).
-		Table("environments").
-		Select("id", "name", "access_token").
-		Where("id = ?", envID).
-		Take(&row).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, fmt.Errorf("failed to get agent: %w", common.Classify(common.ErrNotFound, errors.New("agent not found")))
-		}
+	if err != nil {
 		return nil, fmt.Errorf("failed to get environment: %w", err)
 	}
 
@@ -133,13 +124,8 @@ func (s *Service) ForgetSyncState(envID string) {
 }
 
 func (s *Service) ListEnabledRemoteEnvironmentIDs(ctx context.Context) ([]string, error) {
-	var ids []string
-	if err := s.db.WithContext(ctx).
-		Table("environments").
-		Where("enabled = ?", true).
-		Where("id <> ?", "0").
-		Where("access_token IS NOT NULL AND TRIM(access_token) <> ''").
-		Pluck("id", &ids).Error; err != nil {
+	ids, err := s.db.ListEnabledRemoteEnvironmentIDs(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("failed to list enabled remote environments: %w", err)
 	}
 	return ids, nil
