@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/url"
 	"os"
 	"path"
@@ -17,10 +19,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/containerd/errdefs"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
@@ -112,8 +114,10 @@ type (
 )
 
 const (
+	ImageBuildStatusSuccess = "success"
+	ImageBuildStatusFailed  = "failed"
+
 	buildHistoryOutputLimitBytes = 2 * 1024 * 1024
-	deleteBuildsBatchSize        = 500
 	gatedImagesCapacity          = 256
 	// gatedImageTTL covers an update handing its gated image on without trusting an old scan.
 	gatedImageTTL = time.Hour
@@ -192,10 +196,9 @@ func (
 
 	buildRecordID := ""
 	if strings.TrimSpace(environmentID) != "" {
-		if record, err := s.createBuildRecord(ctx, environmentID, req, user); err != nil {
+		var err error
+		if buildRecordID, err = s.createBuildRecord(ctx, environmentID, req, user); err != nil {
 			slog.WarnContext(ctx, "failed to create build history record", "error", err)
-		} else {
-			buildRecordID = record.ID
 		}
 	}
 
@@ -224,25 +227,28 @@ func (
 	}
 
 	if buildRecordID != "" {
-		output := logCapture.String()
+		validText := func(text string) string {
+			return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "")
+		}
+		output := validText(logCapture.String())
 		digest := kit.FromPtr(result).Digest
 		var errMsg *string
 		if err != nil {
-			errMsg = new(err.Error())
+			errMsg = new(validText(err.Error()))
 		}
 
-		if updateErr := s.completeBuildRecord(
-			ctx,
-			buildRecordID,
-			kit.Ternary(err != nil, ImageBuildStatusFailed, ImageBuildStatusSuccess),
-			kit.Ternary(output != "", &output, nil),
-			logCapture.Truncated(),
-			errMsg,
-			kit.Ternary(digest != "", &digest, nil),
-			cmp.Or(kit.FromPtr(result).Provider, s.effectiveBuildProvider(req.Provider)),
-			completedAt,
-			new(completedAt.Sub(startedAt).Milliseconds()),
-		); updateErr != nil {
+		if updateErr := s.completeBuildRecord(ctx, database.CompleteImageBuildParams{ //exhaustruct:enforce
+			ID:              buildRecordID,
+			Status:          kit.Ternary(err != nil, ImageBuildStatusFailed, ImageBuildStatusSuccess),
+			Output:          kit.Ternary(output != "", &output, nil),
+			OutputTruncated: logCapture.Truncated(),
+			ErrorMessage:    errMsg,
+			Digest:          kit.Ternary(digest != "", &digest, nil),
+			Provider:        new(cmp.Or(kit.FromPtr(result).Provider, s.effectiveBuildProvider(req.Provider))),
+			CompletedAt:     &completedAt,
+			DurationMs:      new(completedAt.Sub(startedAt).Milliseconds()),
+			UpdatedAt:       new(time.Now().UTC()),
+		}); updateErr != nil {
 			slog.WarnContext(ctx, "failed to update build history record", "error", updateErr)
 		}
 	}
@@ -442,8 +448,11 @@ func WithSourceBuildCache(ctx context.Context) context.Context {
 
 func (s *BuildService) loadSourceBuild(ctx context.Context, buildID string) (sourceBuild, bool, error) {
 	load := func(id string) (sourceBuild, bool, error) {
-		var build ImageBuild
-		if err := s.db.WithContext(ctx).Select("context_dir", "tags").Where("id = ? AND status = ?", id, ImageBuildStatusSuccess).Limit(1).Find(&build).Error; err != nil {
+		build, err := s.db.GetImageBuildSource(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return sourceBuild{}, false, nil
+		}
+		if err != nil {
 			return sourceBuild{}, false, fmt.Errorf("failed to load source build: %w", err)
 		}
 		source, isGit, err := contextsource.ParseGitBuildContextSource(build.ContextDir)
@@ -572,8 +581,8 @@ func (s *BuildService) RebuildFromSource(
 		return true, err
 	}
 
-	var build ImageBuild
-	if err = s.db.WithContext(ctx).Omit("output").First(&build, "id = ?", labels[imageref.SourceBuildLabel]).Error; err != nil {
+	build, err := s.db.GetImageBuildRequest(ctx, labels[imageref.SourceBuildLabel])
+	if err != nil {
 		return true, fmt.Errorf("failed to load source build: %w", err)
 	}
 	// Tags of the original build that were since moved to another image are left alone.
@@ -588,20 +597,20 @@ func (s *BuildService) RebuildFromSource(
 		BuildArgs:        build.BuildArgs.ToStringMap(),
 		Labels:           build.Labels.ToStringMap(),
 		Ulimits:          build.Ulimits.ToStringMap(),
-		Network:          build.BuildNetwork,
-		Dockerfile:       build.Dockerfile,
+		Network:          kit.FromPtr(build.BuildNetwork),
+		Dockerfile:       kit.FromPtr(build.Dockerfile),
 		DockerfileInline: "",
-		Provider:         build.Provider,
-		Target:           build.Target,
+		Provider:         kit.FromPtr(build.Provider),
+		Target:           kit.FromPtr(build.Target),
 		ContextDir:       build.ContextDir,
-		Isolation:        build.Isolation,
+		Isolation:        kit.FromPtr(build.Isolation),
 		Entitlements:     build.Entitlements,
 		CacheTo:          build.CacheTo,
 		CacheFrom:        build.CacheFrom,
 		ExtraHosts:       build.ExtraHosts,
 		Platforms:        build.Platforms,
 		Tags:             tags,
-		ShmSize:          build.ShmSize,
+		ShmSize:          kit.FromPtr(build.ShmSize),
 		Pull:             build.Pull,
 		NoCache:          build.NoCache,
 		Privileged:       build.Privileged,
@@ -764,32 +773,46 @@ func writeBuildProgressStatus(ctx context.Context, progressWriter io.Writer, ser
 }
 
 func (s *BuildService) ListImageBuildsByEnvironmentPaginated(ctx context.Context, environmentID string, params pagination.QueryParams) ([]types.ImageBuildRecord, pagination.Response, error) {
-	var builds []ImageBuild
-	// The list DTO never includes the build output (buildToRecord with
-	// includeOutput=false), so skip reading the up-to-2-MiB output column.
-	q := s.db.WithContext(ctx).Model(&ImageBuild{}).Omit("output").Where("environment_id = ?", environmentID)
-
+	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
-		searchPattern := "%" + term + "%"
-		q = q.Where(
-			"context_dir LIKE ? OR COALESCE(dockerfile, '') LIKE ? OR COALESCE(username, '') LIKE ? OR COALESCE(provider, '') LIKE ? OR COALESCE(error_message, '') LIKE ?",
-			searchPattern, searchPattern, searchPattern, searchPattern, searchPattern,
-		)
+		search = new("%" + term + "%")
+	}
+	statuses := pagination.FilterValues(params.Filters["status"])
+	providers := pagination.FilterValues(params.Filters["provider"])
+
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		var err error
+		if totalItems, err = s.db.CountImageBuilds(ctx, database.CountImageBuildsParams{
+			EnvironmentID: environmentID,
+			Search:        search,
+			Statuses:      statuses,
+			Providers:     providers,
+		}); err != nil {
+			return nil, pagination.Response{}, fmt.Errorf("failed to paginate builds: %w", err)
+		}
 	}
 
-	q = pagination.ApplyFilter(q, "status", params.Filters["status"])
-	q = pagination.ApplyFilter(q, "provider", params.Filters["provider"])
-
-	params.Sort = cmp.Or(params.Sort, "createdAt")
-
-	paginationResp, err := pagination.PaginateAndSortDB(params, q, &builds)
+	sort := cmp.Or(params.Sort, "createdAt")
+	offset, limit := params.OffsetLimit()
+	builds, err := s.db.ListImageBuilds(ctx, database.ListImageBuildsParams{
+		EnvironmentID: environmentID,
+		Search:        search,
+		Statuses:      statuses,
+		Providers:     providers,
+		SortDesc:      kit.Ternary(params.Order == pagination.SortDesc, sort, ""),
+		SortAsc:       kit.Ternary(params.Order == pagination.SortDesc, "", sort),
+		PageSize:      kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
+		PageStart:     int64(offset),
+	})
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate builds: %w", err)
 	}
+	builds, paginationResp := pagination.Page(params.Params, builds, totalItems)
 
 	records := make([]types.ImageBuildRecord, 0, len(builds))
 	for _, build := range builds {
-		records = append(records, buildToRecord(build, false))
+		records = append(records, buildToRecord(build, nil))
 	}
 
 	return records, paginationResp, nil
@@ -817,19 +840,47 @@ func (s *BuildService) AggregateImageBuilds(ctx context.Context, params paginati
 }
 
 func (s *BuildService) GetImageBuildByID(ctx context.Context, environmentID, buildID string) (*types.ImageBuildRecord, error) {
-	var build ImageBuild
-	if err := s.db.WithContext(ctx).First(&build, "id = ? AND environment_id = ?", buildID, environmentID).Error; err != nil {
+	build, err := s.db.GetImageBuild(ctx, database.GetImageBuildParams{ID: buildID, EnvironmentID: environmentID})
+	if err != nil {
 		return nil, err
 	}
-
-	return new(buildToRecord(build, true)), nil
+	return new(buildToRecord(database.ListImageBuildsRow{ //exhaustruct:enforce
+		ID:              build.ID,
+		EnvironmentID:   build.EnvironmentID,
+		UserID:          build.UserID,
+		Username:        build.Username,
+		Status:          build.Status,
+		Provider:        build.Provider,
+		ContextDir:      build.ContextDir,
+		Dockerfile:      build.Dockerfile,
+		Target:          build.Target,
+		Tags:            build.Tags,
+		Platforms:       build.Platforms,
+		BuildArgs:       build.BuildArgs,
+		Labels:          build.Labels,
+		CacheFrom:       build.CacheFrom,
+		CacheTo:         build.CacheTo,
+		NoCache:         build.NoCache,
+		Pull:            build.Pull,
+		BuildNetwork:    build.BuildNetwork,
+		Isolation:       build.Isolation,
+		ShmSize:         build.ShmSize,
+		Ulimits:         build.Ulimits,
+		Entitlements:    build.Entitlements,
+		Privileged:      build.Privileged,
+		ExtraHosts:      build.ExtraHosts,
+		Push:            build.Push,
+		Load:            build.Load,
+		Digest:          build.Digest,
+		ErrorMessage:    build.ErrorMessage,
+		OutputTruncated: build.OutputTruncated,
+		CompletedAt:     build.CompletedAt,
+		DurationMs:      build.DurationMs,
+		CreatedAt:       build.CreatedAt,
+	}, build.Output)), nil
 }
 
-func (s *BuildService) createBuildRecord(ctx context.Context, environmentID string, req types.BuildRequest, user *types.Actor) (*ImageBuild, error) {
-	buildArgs := database.JSONFromMap(req.BuildArgs)
-	labels := database.JSONFromMap(req.Labels)
-	ulimits := database.JSONFromMap(req.Ulimits)
-
+func (s *BuildService) createBuildRecord(ctx context.Context, environmentID string, req types.BuildRequest, user *types.Actor) (string, error) {
 	var userID *string
 	var username *string
 	if user != nil {
@@ -837,75 +888,63 @@ func (s *BuildService) createBuildRecord(ctx context.Context, environmentID stri
 		username = &user.Username
 	}
 
-	record := &ImageBuild{
+	id := uuid.New().String()
+	if err := s.db.CreateImageBuild(ctx, database.CreateImageBuildParams{ //exhaustruct:enforce
+		ID:            id,
 		EnvironmentID: environmentID,
 		UserID:        userID,
 		Username:      username,
-		Status:        ImageBuildStatusRunning,
-		Provider:      req.Provider,
+		Provider:      &req.Provider,
 		ContextDir:    req.ContextDir,
-		Dockerfile:    req.Dockerfile,
-		Target:        req.Target,
-		Tags:          database.StringSlice(req.Tags),
-		Platforms:     database.StringSlice(req.Platforms),
-		BuildArgs:     buildArgs,
-		Labels:        labels,
-		CacheFrom:     database.StringSlice(req.CacheFrom),
-		CacheTo:       database.StringSlice(req.CacheTo),
+		Dockerfile:    &req.Dockerfile,
+		Target:        &req.Target,
+		Tags:          req.Tags,
+		Platforms:     req.Platforms,
+		BuildArgs:     database.JSONFromMap(req.BuildArgs),
+		Labels:        database.JSONFromMap(req.Labels),
+		CacheFrom:     req.CacheFrom,
+		CacheTo:       req.CacheTo,
 		NoCache:       req.NoCache,
 		Pull:          req.Pull,
-		BuildNetwork:  req.Network,
-		Isolation:     req.Isolation,
-		ShmSize:       req.ShmSize,
-		Ulimits:       ulimits,
-		Entitlements:  database.StringSlice(req.Entitlements),
+		BuildNetwork:  &req.Network,
+		Isolation:     &req.Isolation,
+		ShmSize:       &req.ShmSize,
+		Ulimits:       database.JSONFromMap(req.Ulimits),
+		Entitlements:  req.Entitlements,
 		Privileged:    req.Privileged,
-		ExtraHosts:    database.StringSlice(req.ExtraHosts),
+		ExtraHosts:    req.ExtraHosts,
 		Push:          req.Push,
 		Load:          req.Load,
 		CreatedAt:     time.Now(),
+		UpdatedAt:     new(time.Now().UTC()),
+	}); err != nil {
+		return "", fmt.Errorf("failed to create build record: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Create(record).Error; err != nil {
-		return nil, fmt.Errorf("failed to create build record: %w", err)
-	}
-	return record, nil
+	return id, nil
 }
 
-func (s *BuildService) completeBuildRecord(
-	ctx context.Context,
-	buildID string,
-	status ImageBuildStatus,
-	output *string,
-	outputTruncated bool,
-	errMsg *string,
-	digest *string,
-	provider string,
-	completedAt time.Time,
-	durationMs *int64,
-) error {
-	updates := map[string]any{
-		"status":           status,
-		"completed_at":     completedAt,
-		"duration_ms":      durationMs,
-		"output":           output,
-		"output_truncated": outputTruncated,
-		"error_message":    errMsg,
-		"digest":           digest,
-		"provider":         provider,
-	}
-
+func (s *BuildService) completeBuildRecord(ctx context.Context, build database.CompleteImageBuildParams) error {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return s.db.WithContext(writeCtx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&ImageBuild{}).Where("id = ?", buildID).Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to update build record: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return errors.New("build record not found")
-		}
-		return nil
-	})
+	updated, err := s.db.CompleteImageBuild(writeCtx, build)
+	if err != nil {
+		return fmt.Errorf("failed to update build record: %w", err)
+	}
+	if updated == 0 {
+		return errors.New("build record not found")
+	}
+	return nil
+}
+
+func (s *BuildService) FailInterruptedBuilds(ctx context.Context) error {
+	if err := s.db.FailRunningImageBuilds(ctx, database.FailRunningImageBuildsParams{
+		CompletedAt:  new(time.Now()),
+		ErrorMessage: new("Arcane stopped before the build finished"),
+		UpdatedAt:    new(time.Now().UTC()),
+	}); err != nil {
+		return fmt.Errorf("failed to update interrupted builds: %w", err)
+	}
+	return nil
 }
 
 func (s *BuildService) PruneHistory(ctx context.Context, retentionDays int) (int64, error) {
@@ -919,53 +958,33 @@ func (s *BuildService) PruneHistory(ctx context.Context, retentionDays int) (int
 	if err != nil {
 		return 0, fmt.Errorf("failed to list images built from source: %w", err)
 	}
-	expired := s.db.WithContext(ctx).Model(&ImageBuild{}).
-		Where("status IN ?", []ImageBuildStatus{ImageBuildStatusSuccess, ImageBuildStatusFailed}).
-		Where("COALESCE(completed_at, updated_at, created_at) < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour))
-	var buildIDs []string
-	if err = expired.Pluck("id", &buildIDs).Error; err != nil {
-		return 0, fmt.Errorf("failed to find builds older than retention window: %w", err)
-	}
-	if len(buildIDs) == 0 {
-		return 0, nil
-	}
-
-	protected := make(map[string]struct{}, len(stamped.Items))
+	var protected database.IDs
 	for _, image := range stamped.Items {
 		if len(image.RepoTags) > 0 {
-			protected[image.Labels[imageref.SourceBuildLabel]] = struct{}{}
+			protected = append(protected, image.Labels[imageref.SourceBuildLabel])
 		}
 	}
-	buildIDs = slices.DeleteFunc(buildIDs, func(id string) bool {
-		_, keep := protected[id]
-		return keep
+	deleted, err := s.db.DeleteFinishedImageBuildsBefore(ctx, database.DeleteFinishedImageBuildsBeforeParams{
+		Cutoff:    new(time.Now().Add(-time.Duration(retentionDays) * 24 * time.Hour)),
+		Protected: protected,
 	})
-
-	var deleted int64
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for batch := range slices.Chunk(buildIDs, deleteBuildsBatchSize) {
-			result := tx.Where("id IN ?", batch).Delete(&ImageBuild{})
-			if result.Error != nil {
-				return fmt.Errorf("failed to delete builds: %w", result.Error)
-			}
-			deleted += result.RowsAffected
-		}
-		return nil
-	})
-	return deleted, err
+	if err != nil {
+		return 0, fmt.Errorf("failed to delete builds: %w", err)
+	}
+	return deleted, nil
 }
 
-func buildToRecord(build ImageBuild, includeOutput bool) types.ImageBuildRecord {
+func buildToRecord(build database.ListImageBuildsRow, output *string) types.ImageBuildRecord {
 	return types.ImageBuildRecord{
 		ID:              build.ID,
 		EnvironmentID:   build.EnvironmentID,
 		UserID:          build.UserID,
 		Username:        build.Username,
-		Status:          string(build.Status),
-		Provider:        build.Provider,
+		Status:          build.Status,
+		Provider:        kit.FromPtr(build.Provider),
 		ContextDir:      build.ContextDir,
-		Dockerfile:      build.Dockerfile,
-		Target:          build.Target,
+		Dockerfile:      kit.FromPtr(build.Dockerfile),
+		Target:          kit.FromPtr(build.Target),
 		Tags:            build.Tags,
 		Platforms:       build.Platforms,
 		BuildArgs:       build.BuildArgs.ToStringMap(),
@@ -974,9 +993,9 @@ func buildToRecord(build ImageBuild, includeOutput bool) types.ImageBuildRecord 
 		CacheTo:         build.CacheTo,
 		NoCache:         build.NoCache,
 		Pull:            build.Pull,
-		Network:         build.BuildNetwork,
-		Isolation:       build.Isolation,
-		ShmSize:         build.ShmSize,
+		Network:         kit.FromPtr(build.BuildNetwork),
+		Isolation:       kit.FromPtr(build.Isolation),
+		ShmSize:         kit.FromPtr(build.ShmSize),
 		Ulimits:         build.Ulimits.ToStringMap(),
 		Entitlements:    build.Entitlements,
 		Privileged:      build.Privileged,
@@ -985,7 +1004,7 @@ func buildToRecord(build ImageBuild, includeOutput bool) types.ImageBuildRecord 
 		Load:            build.Load,
 		Digest:          build.Digest,
 		ErrorMessage:    build.ErrorMessage,
-		Output:          kit.Ternary(includeOutput, build.Output, nil),
+		Output:          output,
 		OutputTruncated: build.OutputTruncated,
 		CompletedAt:     build.CompletedAt,
 		DurationMs:      build.DurationMs,

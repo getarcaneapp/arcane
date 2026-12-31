@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/builds/api"
 	"kit.getarcane.app/sys/crypto"
@@ -225,37 +224,32 @@ func (b testBuildRecorder) BuildImage(_ context.Context, req api.BuildRequest, _
 
 func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testing.T) {
 	db := databaseTesting.New(t)
-	require.NoError(t, db.WithContext(t.Context()).Create(&ImageBuild{
-		ID:            "git-build",
-		EnvironmentID: "0",
-		Status:        ImageBuildStatusSuccess,
-		ContextDir:    "https://github.com/getarcaneapp/example.git#main",
-		Tags:          database.StringSlice{"app:1.2.3"},
-	}).Error)
 	svc := &BuildService{db: db}
+	buildID, err := svc.createBuildRecord(t.Context(), "0", types.BuildRequest{
+		ContextDir: "https://github.com/getarcaneapp/example.git#main",
+		Tags:       []string{"app:1.2.3"},
+	}, nil)
+	require.NoError(t, err)
+	require.NoError(t, svc.completeBuildRecord(t.Context(), database.CompleteImageBuildParams{ID: buildID, Status: ImageBuildStatusSuccess}))
 	stamped := map[string]string{
 		labels.LabelUpdateStrategy:   "tag",
-		imageref.SourceBuildLabel:    "git-build",
+		imageref.SourceBuildLabel:    buildID,
 		imageref.SourceRevisionLabel: "0123456789abcdef",
 	}
 
-	queries := 0
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_source_builds", func(*gorm.DB) {
-		queries++
-	}))
 	ctx := WithSourceBuildCache(t.Context())
 	assert.Equal(t, "digest", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	require.NoError(t, svc.completeBuildRecord(t.Context(), database.CompleteImageBuildParams{ID: buildID, Status: ImageBuildStatusFailed}))
 	// An image built from the stamped base inherits its labels but is not a tag of its build.
 	assert.Equal(t, "tag", svc.TagPolicy(ctx, "registry.example.com/derived:2.0.0", stamped).Strategy)
 	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(ctx), "app:1.2.3", stamped).Strategy)
-	assert.Equal(t, 1, queries)
+	ctx = WithSourceBuildCache(t.Context())
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	require.NoError(t, svc.completeBuildRecord(t.Context(), database.CompleteImageBuildParams{ID: buildID, Status: ImageBuildStatusSuccess}))
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
 	stamped[imageref.SourceBuildLabel] = "other-environment-build"
-	for range 2 {
-		assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
-	}
-	assert.Equal(t, 2, queries)
-	assert.Equal(t, "tag", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
-	assert.Equal(t, 3, queries)
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
 }
 
 func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositoryService {

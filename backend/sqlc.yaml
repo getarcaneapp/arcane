@@ -46,6 +46,11 @@ sql:
             nullable: true
             go_type:
               type: IDs
+          - db_type: pg_catalog.int8
+            nullable: true
+            go_type:
+              type: int64
+              pointer: true
           - column: events.metadata
             go_type:
               type: JSON
@@ -59,5 +64,32 @@ sql:
             go_type:
               type: uint
           - column: notification_settings.config
+            go_type:
+              type: JSON
+          - column: image_builds.tags
+            go_type:
+              type: StringSlice
+          - column: image_builds.platforms
+            go_type:
+              type: StringSlice
+          - column: image_builds.cache_from
+            go_type:
+              type: StringSlice
+          - column: image_builds.cache_to
+            go_type:
+              type: StringSlice
+          - column: image_builds.entitlements
+            go_type:
+              type: StringSlice
+          - column: image_builds.extra_hosts
+            go_type:
+              type: StringSlice
+          - column: image_builds.build_args
+            go_type:
+              type: JSON
+          - column: image_builds.labels
+            go_type:
+              type: JSON
+          - column: image_builds.ulimits
             go_type:
               type: JSON

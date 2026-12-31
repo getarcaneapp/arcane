@@ -1,6 +1,10 @@
 package pagination
 
-import kit "kit.getarcane.app"
+import (
+	"strings"
+
+	kit "kit.getarcane.app"
+)
 
 type (
 	Params struct {
@@ -79,6 +83,17 @@ func Page[T any](params Params, items []T, totalItems int64) ([]T, Response) {
 		CurrentPage:  page,
 		ItemsPerPage: pageSize,
 		HasNextPage:  int64(offset+len(items)) < totalItems,
+	}
+}
+
+func FilterValues(value string) []string {
+	switch {
+	case value == "":
+		return nil
+	case strings.Contains(value, ","):
+		return kit.TrimNonEmpty(strings.Split(value, ","))
+	default:
+		return []string{value}
 	}
 }
 

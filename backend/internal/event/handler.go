@@ -10,7 +10,6 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -127,8 +126,9 @@ func (h *EventHandler) GetEventsByEnvironment(ctx context.Context, input *GetEve
 	if input.Type != "" {
 		params.Filters["type"] = input.Type
 	}
+	params.Filters["environmentId"] = input.EnvironmentID
 
-	events, paginationResp, err := h.eventService.paginateEvents(ctx, database.IDs{input.EnvironmentID}, params)
+	events, paginationResp, err := h.eventService.ListEventsPaginated(ctx, params)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list events: " + err.Error())
 	}
