@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -17,10 +18,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/containerd/errdefs"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -52,7 +53,7 @@ type (
 	remoteWebhookTarget struct {
 		ProjectID    *string              `json:"projectId,omitempty"`
 		ParentSyncID *string              `json:"parentSyncId,omitempty"`
-		Repository   *types.GitRepository `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
+		Repository   *types.GitRepository `json:"repository,omitempty"`
 		RepositoryID string               `json:"repositoryId,omitempty"`
 		Branch       string               `json:"branch,omitempty"`
 		Mode         string               `json:"mode,omitempty"`
@@ -123,6 +124,9 @@ const (
 	webhookTokenPrefixLen = 8  // chars of the hex portion used as lookup prefix
 	// hex length of a generated token's ciphertext: GCM nonce (12) + encrypted secretHex + GCM tag (16)
 	webhookTokenHexLen = 2 * (12 + webhookTokenLength*2 + 16)
+
+	webhookUpdateAttempts = 3
+	webhookEventTimeout   = 30 * time.Second
 )
 
 var (
@@ -207,6 +211,7 @@ var (
 	ErrWebhookMissingName        = common.Classify(common.ErrValidation, errors.New("webhook name is required"))
 	ErrWebhookMissingTarget      = common.Classify(common.ErrValidation, errors.New("target ID is required for container, project, gitops, and provider webhook types"))
 	ErrWebhookProviderLocal      = common.Classify(common.ErrValidation, errors.New("provider webhooks run on the manager; create them on the local agent"))
+	errWebhookChanged            = common.Classify(common.ErrConflict, errors.New("webhook was changed in the meantime: reload it and try again"))
 	ErrWebhookForbidden          = common.Classify(common.ErrForbidden, errors.New("you do not have permission to run this webhook action"))
 	remoteWebhookTargetListPaths = map[string]string{
 		WebhookTargetTypeProject: "/api/agents/" + types.LocalDockerEnvironmentID + "/projects/references",
@@ -307,21 +312,20 @@ func generateWebhookToken() (raw, hash, prefix string, err error) {
 	return raw, hash, prefix, nil
 }
 
-func parseWebhookPrefix(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	hexPart, ok := strings.CutPrefix(raw, webhookTokenPrefix)
-	if !ok || len(hexPart) < webhookTokenPrefixLen {
-		return "", ErrWebhookInvalid
+func decodeWebhook(row database.Webhook) (*Webhook, error) {
+	wh := &Webhook{Webhook: row}
+	if err := json.Unmarshal([]byte(row.Targets), &wh.Targets); err != nil {
+		return nil, fmt.Errorf("decode webhook targets: %w", err)
 	}
-	return webhookTokenPrefix + hexPart[:webhookTokenPrefixLen], nil
+	return wh, nil
 }
 
 func (s *WebhookService) LoadTokenHashes(ctx context.Context) error {
 	s.tokenWriteMu.Lock()
 	defer s.tokenWriteMu.Unlock()
 
-	var hashes []string
-	if err := s.db.WithContext(ctx).Model(&Webhook{}).Pluck("token_hash", &hashes).Error; err != nil {
+	hashes, err := s.db.ListWebhookTokenHashes(ctx)
+	if err != nil {
 		return fmt.Errorf("failed to load webhook token hashes: %w", err)
 	}
 	s.tokenMu.Lock()
@@ -420,7 +424,13 @@ func (s *WebhookService) CreateWebhook(
 	if authErr := s.authorizeTargets(
 		ctx,
 		callerPerms,
-		&Webhook{TargetType: targetType, ActionType: resolvedActionType, TargetID: targetID, Targets: targets, EnvironmentID: environmentID},
+		&Webhook{
+			TargetType:    targetType,
+			ActionType:    resolvedActionType,
+			TargetID:      targetID,
+			EnvironmentID: environmentID,
+			Targets:       targets,
+		},
 	); authErr != nil {
 		return nil, "", authErr
 	}
@@ -448,10 +458,16 @@ func (s *WebhookService) CreateWebhook(
 		return nil, "", err
 	}
 
-	wh := &Webhook{
-		Targets:       targets,
-		UserID:        actor.ID,
-		APIKeyID:      webhookCredentialID(ctx),
+	encodedTargets, err := json.Marshal(targets, json.FormatNilSliceAsNull(true))
+	if err != nil {
+		return nil, "", fmt.Errorf("encode webhook targets: %w", err)
+	}
+
+	s.tokenWriteMu.Lock()
+	defer s.tokenWriteMu.Unlock()
+	now := time.Now()
+	row := database.Webhook{
+		ID:            uuid.New().String(),
 		Name:          input.Name,
 		TokenHash:     hash,
 		TokenPrefix:   prefix,
@@ -461,11 +477,14 @@ func (s *WebhookService) CreateWebhook(
 		TargetRef:     targetRef,
 		EnvironmentID: environmentID,
 		Enabled:       true,
+		CreatedAt:     now,
+		UpdatedAt:     new(now.UTC()),
+		Targets:       string(encodedTargets),
+		UserID:        actor.ID,
+		ApiKeyID:      webhookCredentialID(ctx),
 	}
-
-	s.tokenWriteMu.Lock()
-	defer s.tokenWriteMu.Unlock()
-	if createWebhookErr := s.db.WithContext(ctx).Create(wh).Error; createWebhookErr != nil {
+	wh := &Webhook{Webhook: row, Targets: targets}
+	if createWebhookErr := s.db.CreateWebhook(ctx, database.CreateWebhookParams(row)); createWebhookErr != nil {
 		return nil, "", fmt.Errorf("failed to create webhook: %w", createWebhookErr)
 	}
 
@@ -473,7 +492,9 @@ func (s *WebhookService) CreateWebhook(
 	s.tokenHashes[hash] = struct{}{}
 	s.tokenMu.Unlock()
 
-	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+	eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookEventTimeout)
+	defer cancel()
+	_, _ = s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
 		Type:          eventInternal.EventTypeWebhookCreate,
 		Severity:      eventInternal.EventSeveritySuccess,
 		Title:         "Webhook created: " + wh.Name,
@@ -490,12 +511,17 @@ func (s *WebhookService) CreateWebhook(
 }
 
 func (s *WebhookService) ListWebhooks(ctx context.Context, environmentID string) ([]Webhook, error) {
-	var webhooks []Webhook
-	if err := s.db.WithContext(ctx).
-		Where("environment_id = ?", environmentID).
-		Order("created_at DESC").
-		Find(&webhooks).Error; err != nil {
+	rows, err := s.db.ListWebhooks(ctx, environmentID)
+	if err != nil {
 		return nil, fmt.Errorf("failed to list webhooks: %w", err)
+	}
+	webhooks := make([]Webhook, len(rows))
+	for i, row := range rows {
+		wh, decodeErr := decodeWebhook(row)
+		if decodeErr != nil {
+			return nil, fmt.Errorf("failed to list webhooks: %w", decodeErr)
+		}
+		webhooks[i] = *wh
 	}
 	return webhooks, nil
 }
@@ -577,78 +603,67 @@ func (s *WebhookService) resolveWebhookTargetName(ctx context.Context, wh *Webho
 	}
 }
 
-func (s *WebhookService) GetWebhookByID(ctx context.Context, id, environmentID string) (*Webhook, error) {
-	var wh Webhook
-	err := s.db.WithContext(ctx).
-		Where("id = ? AND environment_id = ?", id, environmentID).
-		First(&wh).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+func getWebhook(ctx context.Context, q *database.Queries, id, environmentID string) (*Webhook, error) {
+	row, err := q.GetWebhook(ctx, database.GetWebhookParams{ID: id, EnvironmentID: environmentID})
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrWebhookNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get webhook: %w", err)
 	}
-	return &wh, nil
+	return decodeWebhook(row)
 }
 
 func (s *WebhookService) CountProjectWebhooks(ctx context.Context, environmentID, projectID string) (int64, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).
-		Model(&Webhook{}).
-		Where("target_type = ? AND environment_id = ? AND target_id = ?", WebhookTargetTypeProject, environmentID, projectID).
-		Count(&count).Error; err != nil {
+	count, err := s.db.CountProjectWebhooks(ctx, database.CountProjectWebhooksParams{EnvironmentID: environmentID, TargetID: projectID})
+	if err != nil {
 		return 0, fmt.Errorf("failed to count project webhooks: %w", err)
 	}
 	return count, nil
 }
 
 func (s *WebhookService) RetargetProjectWebhooks(ctx context.Context, retarget types.ProjectWebhookRetarget) (int64, error) {
-	result := s.db.WithContext(ctx).
-		Model(&Webhook{}).
-		Where("target_type = ? AND environment_id = ? AND target_id = ?", WebhookTargetTypeProject, retarget.SourceEnvironmentID, retarget.SourceProjectID).
-		Updates(map[string]any{
-			"environment_id": retarget.TargetEnvironmentID,
-			"target_id":      retarget.TargetProjectID,
-		})
-	if result.Error != nil {
-		return 0, fmt.Errorf("failed to retarget project webhooks: %w", result.Error)
+	retargeted, err := s.db.RetargetProjectWebhooks(ctx, database.RetargetProjectWebhooksParams{ //exhaustruct:enforce
+		TargetEnvironmentID: retarget.TargetEnvironmentID,
+		TargetProjectID:     retarget.TargetProjectID,
+		UpdatedAt:           new(time.Now().UTC()),
+		SourceEnvironmentID: retarget.SourceEnvironmentID,
+		SourceProjectID:     retarget.SourceProjectID,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to retarget project webhooks: %w", err)
 	}
-	return result.RowsAffected, nil
+	return retargeted, nil
 }
 
 func (s *WebhookService) DeleteWebhook(ctx context.Context, id, environmentID string, actor types.Actor) error {
-	wh, err := s.GetWebhookByID(ctx, id, environmentID)
-	if err != nil {
-		return err
-	}
-
 	s.tokenWriteMu.Lock()
 	defer s.tokenWriteMu.Unlock()
-	result := s.db.WithContext(ctx).
-		Where("id = ? AND environment_id = ?", id, environmentID).
-		Delete(&Webhook{})
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete webhook: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
+	wh, err := s.db.DeleteWebhook(ctx, database.DeleteWebhookParams{ID: id, EnvironmentID: environmentID})
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrWebhookNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to delete webhook: %w", err)
 	}
 
 	s.tokenMu.Lock()
 	delete(s.tokenHashes, wh.TokenHash)
 	s.tokenMu.Unlock()
 
-	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
+	eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookEventTimeout)
+	defer cancel()
+	_, _ = s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
 		Type:          eventInternal.EventTypeWebhookDelete,
 		Severity:      eventInternal.EventSeverityInfo,
 		Title:         "Webhook deleted: " + wh.Name,
 		Description:   fmt.Sprintf("Deleted webhook '%s'", wh.Name),
 		ResourceType:  new("webhook"),
-		ResourceID:    &wh.ID,
+		ResourceID:    &id,
 		ResourceName:  &wh.Name,
 		UserID:        &actor.ID,
 		Username:      &actor.Username,
-		EnvironmentID: &wh.EnvironmentID,
+		EnvironmentID: &environmentID,
 	})
 
 	return nil
@@ -662,20 +677,83 @@ func (s *WebhookService) UpdateWebhook(
 	actor types.Actor,
 	callerPerms *authz.PermissionSet,
 ) (*Webhook, error) {
-	wh, err := s.GetWebhookByID(ctx, id, environmentID)
+	wh, err := getWebhook(ctx, s.db.Queries, id, environmentID)
+	for attempt := 1; err == nil; attempt++ {
+		checked := wh.Webhook
+		if applyErr := s.applyUpdate(ctx, wh, update, submitted, actor, callerPerms); applyErr != nil {
+			return nil, applyErr
+		}
+		updated, updateWebhookErr := s.db.UpdateWebhook(ctx, database.UpdateWebhookParams{ //exhaustruct:enforce
+			ID:              id,
+			EnvironmentID:   environmentID,
+			Enabled:         wh.Enabled,
+			Targets:         wh.Webhook.Targets,
+			TargetID:        wh.TargetID,
+			UserID:          wh.UserID,
+			ApiKeyID:        wh.ApiKeyID,
+			UpdatedAt:       wh.UpdatedAt,
+			CheckedEnabled:  checked.Enabled,
+			CheckedTargets:  checked.Targets,
+			CheckedTargetID: checked.TargetID,
+			CheckedUserID:   checked.UserID,
+			CheckedApiKeyID: checked.ApiKeyID,
+		})
+		if updateWebhookErr != nil {
+			return nil, fmt.Errorf("failed to update webhook: %w", updateWebhookErr)
+		}
+		if updated > 0 {
+			break
+		}
+		if attempt == webhookUpdateAttempts {
+			return nil, errWebhookChanged
+		}
+		err = s.db.InTx(ctx, func(tx *database.Queries) error {
+			var readErr error
+			wh, readErr = getWebhook(ctx, tx, id, environmentID)
+			return readErr
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
+
+	eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), webhookEventTimeout)
+	defer cancel()
+	_, _ = s.eventService.CreateEvent(eventCtx, eventInternal.CreateEventRequest{
+		Type:          eventInternal.EventTypeWebhookUpdate,
+		Severity:      eventInternal.EventSeveritySuccess,
+		Title:         "Webhook updated: " + wh.Name,
+		Description:   fmt.Sprintf("Updated webhook '%s' enabled=%v", wh.Name, wh.Enabled),
+		ResourceType:  new("webhook"),
+		ResourceID:    &wh.ID,
+		ResourceName:  &wh.Name,
+		UserID:        &actor.ID,
+		Username:      &actor.Username,
+		EnvironmentID: &wh.EnvironmentID,
+	})
+
+	return wh, nil
+}
+
+func (s *WebhookService) applyUpdate(
+	ctx context.Context,
+	wh *Webhook,
+	update types.Webhook,
+	submitted map[string]bool,
+	actor types.Actor,
+	callerPerms *authz.PermissionSet,
+) error {
 	enabled := kit.Ternary(submitted["enabled"], update.Enabled, wh.Enabled)
+	var err error
 	wh.ActionType, err = resolveWebhookActionType(wh.TargetType, wh.ActionType)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	changed := submitted["targetMode"] || submitted["resourceIds"] || submitted["repositoryId"] || submitted["branch"] ||
 		submitted["skipDisabled"] || submitted["changedFilesOnly"] || update.TargetID != ""
 	if changed {
 		if wh.TargetType != WebhookTargetTypeGitOps && wh.TargetType != WebhookTargetTypeProject {
-			return nil, errTargetScope
+			return errTargetScope
 		}
 		current := wh.targetConfig()
 		mode := kit.Ternary(submitted["targetMode"], update.TargetMode, current.TargetMode)
@@ -691,10 +769,10 @@ func (s *WebhookService) UpdateWebhook(
 			},
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		wh.UserID = actor.ID
-		wh.APIKeyID = webhookCredentialID(ctx)
+		wh.ApiKeyID = webhookCredentialID(ctx)
 	}
 	if !changed && !enabled && wh.TargetType == WebhookTargetTypeGitOps {
 		err = authorizeWebhookAction(callerPerms, wh.TargetType, wh.ActionType, wh.EnvironmentID)
@@ -702,53 +780,34 @@ func (s *WebhookService) UpdateWebhook(
 		err = s.authorizeTargets(ctx, callerPerms, wh)
 	}
 	if err != nil {
-		return nil, err
+		return err
+	}
+	encodedTargets, err := json.Marshal(wh.Targets, json.FormatNilSliceAsNull(true))
+	if err != nil {
+		return fmt.Errorf("encode webhook targets: %w", err)
 	}
 	wh.Enabled = enabled
-	if updateWebhookErr := s.db.WithContext(ctx).Model(wh).Select("Enabled", "Targets", "TargetID", "UserID", "APIKeyID").Updates(wh).Error; updateWebhookErr != nil {
-		return nil, fmt.Errorf("failed to update webhook: %w", updateWebhookErr)
-	}
-
-	_, _ = s.eventService.CreateEvent(ctx, eventInternal.CreateEventRequest{
-		Type:          eventInternal.EventTypeWebhookUpdate,
-		Severity:      eventInternal.EventSeveritySuccess,
-		Title:         "Webhook updated: " + wh.Name,
-		Description:   fmt.Sprintf("Updated webhook '%s' enabled=%v", wh.Name, enabled),
-		ResourceType:  new("webhook"),
-		ResourceID:    &wh.ID,
-		ResourceName:  &wh.Name,
-		UserID:        &actor.ID,
-		Username:      &actor.Username,
-		EnvironmentID: &wh.EnvironmentID,
-	})
-
-	return wh, nil
+	wh.Webhook.Targets = string(encodedTargets)
+	wh.UpdatedAt = new(time.Now().UTC())
+	return nil
 }
 
 func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) error {
-	prefix, err := parseWebhookPrefix(rawToken)
-	if err != nil {
+	tokenHex, ok := strings.CutPrefix(strings.TrimSpace(rawToken), webhookTokenPrefix)
+	if !ok || len(tokenHex) < webhookTokenPrefixLen {
 		return ErrWebhookInvalid
 	}
 
-	// Narrow by prefix first (indexed), then verify hash
-	var candidates []Webhook
-	if findWebhookErr := s.db.WithContext(ctx).
-		Where("token_prefix = ?", prefix).
-		Find(&candidates).Error; findWebhookErr != nil {
-		return fmt.Errorf("failed to look up webhook: %w", findWebhookErr)
-	}
-
-	hash := kit.SHA256Hex(rawToken)
-	var wh *Webhook
-	for i := range candidates {
-		if candidates[i].TokenHash == hash {
-			wh = &candidates[i]
-			break
-		}
-	}
-	if wh == nil {
+	row, err := s.db.GetWebhookByTokenHash(ctx, kit.SHA256Hex(rawToken))
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrWebhookNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to look up webhook: %w", err)
+	}
+	wh, err := decodeWebhook(row)
+	if err != nil {
+		return fmt.Errorf("failed to look up webhook: %w", err)
 	}
 	if !wh.Enabled {
 		return ErrWebhookDisabled
@@ -773,7 +832,11 @@ func (s *WebhookService) TriggerByToken(ctx context.Context, rawToken string) er
 
 	// Record trigger time on accept — best-effort, do not fail the request if this update fails.
 	now := time.Now()
-	_ = s.db.WithContext(ctx).Model(wh).Update("last_triggered_at", now).Error
+	_ = s.db.SetWebhookTriggered(ctx, database.SetWebhookTriggeredParams{ //exhaustruct:enforce
+		ID:              wh.ID,
+		LastTriggeredAt: &now,
+		UpdatedAt:       new(now.UTC()),
+	})
 
 	if wh.Targets.TargetMode != "" {
 		return nil
@@ -1122,20 +1185,20 @@ func (s *WebhookService) resolveContainerWebhookTargetID(ctx context.Context, wh
 }
 
 func (s *WebhookService) syncWebhookContainerTarget(ctx context.Context, wh *Webhook, containerID, containerName string) {
-	updates := map[string]any{}
-	if containerID != "" && containerID != wh.TargetID {
-		updates["target_id"] = containerID
-		wh.TargetID = containerID
-	}
-	if containerName != "" && containerName != wh.TargetRef {
-		updates["target_ref"] = containerName
-		wh.TargetRef = containerName
-	}
-	if len(updates) == 0 {
+	targetID, targetRef := cmp.Or(containerID, wh.TargetID), cmp.Or(containerName, wh.TargetRef)
+	if targetID == wh.TargetID && targetRef == wh.TargetRef {
 		return
 	}
 
-	_ = s.db.WithContext(ctx).Model(wh).Updates(updates).Error
+	_ = s.db.SetWebhookContainer(ctx, database.SetWebhookContainerParams{ //exhaustruct:enforce
+		ID:               wh.ID,
+		TargetID:         targetID,
+		TargetRef:        targetRef,
+		UpdatedAt:        new(time.Now().UTC()),
+		CheckedTargetID:  wh.TargetID,
+		CheckedTargetRef: wh.TargetRef,
+	})
+	wh.TargetID, wh.TargetRef = targetID, targetRef
 }
 
 func (s *WebhookService) executeProjectWebhookAction(ctx context.Context, wh *Webhook, actionType string) (*types.UpdaterResult, error) {

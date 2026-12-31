@@ -48,13 +48,6 @@ func newTestWebhookService(db *database.DB) *WebhookService {
 	})
 }
 
-func fetchWebhook(t *testing.T, db *database.DB, id string) Webhook {
-	t.Helper()
-	var wh Webhook
-	require.NoError(t, db.WithContext(t.Context()).Where("id = ?", id).First(&wh).Error)
-	return wh
-}
-
 func TestIsKnownToken_StoredIdentity(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
@@ -92,7 +85,8 @@ func TestCreateWebhook_TokenNotStoredInPlaintext(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, rawToken)
 
-	stored := fetchWebhook(t, db, wh.ID)
+	stored, err := getWebhook(ctx, svc.db.Queries, wh.ID, "env-1")
+	require.NoError(t, err)
 	assert.NotEqual(t, rawToken, stored.TokenHash, "raw token must not be stored as-is")
 	assert.Equal(t, kit.SHA256Hex(rawToken), stored.TokenHash, "stored hash must match SHA-256 of raw token")
 }
@@ -124,7 +118,7 @@ func TestListWebhookSummaries_DefaultsLegacyActionType(t *testing.T) {
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
 
-	legacyWebhook := &Webhook{
+	require.NoError(t, db.CreateWebhook(ctx, database.CreateWebhookParams{
 		Name:          "legacy-hook",
 		TokenHash:     "hash",
 		TokenPrefix:   "arc_wh_deadbeef",
@@ -133,8 +127,8 @@ func TestListWebhookSummaries_DefaultsLegacyActionType(t *testing.T) {
 		TargetID:      "project-1",
 		EnvironmentID: types.LocalDockerEnvironmentID,
 		Enabled:       true,
-	}
-	require.NoError(t, db.WithContext(ctx).Create(legacyWebhook).Error)
+		Targets:       "{}",
+	}))
 
 	summaries, _, err := svc.ListWebhookSummaries(ctx, types.LocalDockerEnvironmentID, pagination.QueryParams{})
 	require.NoError(t, err)
@@ -142,7 +136,7 @@ func TestListWebhookSummaries_DefaultsLegacyActionType(t *testing.T) {
 	assert.Equal(t, WebhookActionTypeUpdate, summaries[0].ActionType)
 }
 
-func TestGetWebhookByID_NotFoundForWrongEnvironment(t *testing.T) {
+func TestGetWebhook_NotFoundForWrongEnvironment(t *testing.T) {
 	ctx := t.Context()
 	db := setupWebhookServiceTestDB(t)
 	svc := newTestWebhookService(db)
@@ -150,7 +144,7 @@ func TestGetWebhookByID_NotFoundForWrongEnvironment(t *testing.T) {
 	created, _, err := svc.CreateWebhook(ctx, types.Webhook{Name: "env-scoped", TargetType: WebhookTargetTypeProject, TargetID: "p1"}, "env-1", types.Actor{}, authz.SudoPermissionSet())
 	require.NoError(t, err)
 
-	_, err = svc.GetWebhookByID(ctx, created.ID, "env-2")
+	_, err = getWebhook(ctx, svc.db.Queries, created.ID, "env-2")
 	assert.ErrorIs(t, err, ErrWebhookNotFound)
 }
 
@@ -305,12 +299,13 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	envHook, _, err := svc.CreateWebhook(envCtx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
 		env.ID, types.Actor{ID: "environment:remote"}, authz.EnvironmentPermissionSet(env.ID))
 	require.NoError(t, err)
-	stored := fetchWebhook(t, db, envHook.ID)
-	require.NoError(t, svc.authorizeExecution(ctx, &stored, remoteWebhookTarget{}))
+	stored, err := getWebhook(ctx, svc.db.Queries, envHook.ID, env.ID)
+	require.NoError(t, err)
+	require.NoError(t, svc.authorizeExecution(ctx, stored, remoteWebhookTarget{}))
 	require.NoError(t, db.Model(env).Update("enabled", false).Error)
-	require.ErrorIs(t, svc.authorizeExecution(ctx, &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
+	require.ErrorIs(t, svc.authorizeExecution(ctx, stored, remoteWebhookTarget{}), ErrWebhookForbidden)
 	require.NoError(t, db.Model(env).Updates(map[string]any{"enabled": true, "access_token": "rotated"}).Error)
-	require.ErrorIs(t, svc.authorizeExecution(ctx, &stored, remoteWebhookTarget{}), ErrWebhookForbidden)
+	require.ErrorIs(t, svc.authorizeExecution(ctx, stored, remoteWebhookTarget{}), ErrWebhookForbidden)
 }
 
 func TestRemoteWebhookRequest(t *testing.T) {
