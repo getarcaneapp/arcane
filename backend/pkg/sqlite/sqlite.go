@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"uuid"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
@@ -29,6 +30,11 @@ func init() {
 				return nil, errors.New("casefold requires text")
 			}
 			return fold.String(value), nil
+		},
+	)
+	sqlite.MustRegisterScalarFunction("gen_random_uuid", 0,
+		func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+			return uuid.New().String(), nil
 		},
 	)
 }
