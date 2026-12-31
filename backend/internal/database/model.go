@@ -35,6 +35,9 @@ type (
 	BoolMap map[string]bool
 
 	//nolint:recvcheck
+	StringMap map[string]string
+
+	//nolint:recvcheck
 	UserPreferences types.UserPreferences
 
 	LegacyRoles string
@@ -147,6 +150,18 @@ func (m BoolMap) Value() (driver.Value, error) {
 }
 
 func (m *BoolMap) Scan(value any) error {
+	return JSONScan(m, value)
+}
+
+func (m StringMap) Value() (driver.Value, error) {
+	if m == nil {
+		return nil, nil
+	}
+	out, err := jsonv1.Marshal(m)
+	return string(out), err
+}
+
+func (m *StringMap) Scan(value any) error {
 	return JSONScan(m, value)
 }
 

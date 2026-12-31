@@ -140,7 +140,7 @@ DELETE FROM projects WHERE id = @id;
 UPDATE projects SET gitops_managed_by = @sync_id, updated_at = @updated_at
 WHERE id = @id AND (gitops_managed_by IS NULL OR gitops_managed_by = '' OR gitops_managed_by = @sync_id);
 
--- name: SetGitOpsSyncProject :exec
+-- name: SetGitOpsSyncProject :execrows
 UPDATE gitops_syncs SET project_id = @project_id, updated_at = @updated_at WHERE id = @id;
 
 -- name: UnlinkGitOpsSyncProject :exec

@@ -118,12 +118,12 @@ func (s *GitRepositoryService) GetRepositoriesPaginated(ctx context.Context, par
 
 	out := make([]types.GitRepository, len(repositories))
 	for i := range repositories {
-		out[i] = toAPIRepository(&repositories[i])
+		out[i] = ToAPIRepository(&repositories[i])
 	}
 	return out, paginationResp, nil
 }
 
-func toAPIRepository(repository *database.GitRepository) types.GitRepository {
+func ToAPIRepository(repository *database.GitRepository) types.GitRepository {
 	return types.GitRepository{
 		ID:                     repository.ID,
 		Name:                   repository.Name,

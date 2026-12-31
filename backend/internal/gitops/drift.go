@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -12,8 +13,10 @@ import (
 	"strings"
 	"time"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/types/v3"
 )
@@ -21,13 +24,7 @@ import (
 func (s *GitOpsSyncService) checkDrift(ctx context.Context, record *projectInternal.GitOpsSync) (*types.GitOpsDrift, error) {
 	// A discovery sync owns no files itself.
 	if record.Mode == types.GitOpsSyncModeDiscover {
-		var children []projectInternal.GitOpsSync
-		err := s.db.WithContext(ctx).Preload("Project").Where("parent_sync_id = ?", record.ID).Find(&children).Error
-		for i := range children {
-			_, childErr := s.checkDrift(ctx, &children[i])
-			err = errors.Join(err, childErr)
-		}
-		return nil, err
+		return nil, s.checkDiscoveredDrift(ctx, record.ID)
 	}
 	var files, runtime []string
 	var filesKnown, runtimeKnown bool
@@ -62,13 +59,49 @@ func (s *GitOpsSyncService) checkDrift(ctx context.Context, record *projectInter
 	drift := &types.GitOpsDrift{ //exhaustruct:enforce
 		Status: status, Configuration: files, Runtime: runtime, CheckedAt: time.Now().UTC(),
 	}
-	err := s.db.WithContext(ctx).
-		Model(&projectInternal.GitOpsSync{}).
-		Where("id = ? AND updated_at = ?", record.ID, record.UpdatedAt).
-		Select("Drift").
-		UpdateColumns(projectInternal.GitOpsSync{Drift: drift}).
-		Error
-	return drift, err
+	encoded, err := json.Marshal(drift)
+	if err != nil {
+		return drift, err
+	}
+	return drift, s.db.SetGitOpsDrift(ctx, database.SetGitOpsDriftParams{ //exhaustruct:enforce
+		Drift:            new(string(encoded)),
+		ID:               record.ID,
+		CheckedUpdatedAt: record.UpdatedAt,
+	})
+}
+
+func (s *GitOpsSyncService) checkDiscoveredDrift(ctx context.Context, parentID string) error {
+	rows, err := s.db.ListDiscoveredGitOpsSyncs(ctx, &parentID)
+	if err != nil {
+		return err
+	}
+	projectIDs := make(database.IDs, 0, len(rows))
+	for _, row := range rows {
+		if row.ProjectID != nil {
+			projectIDs = append(projectIDs, *row.ProjectID)
+		}
+	}
+	projectsByID := make(map[string]*database.Project, len(projectIDs))
+	if len(projectIDs) > 0 {
+		records, projectsErr := s.db.ListAllProjects(ctx, projectIDs)
+		if projectsErr != nil {
+			return projectsErr
+		}
+		for i := range records {
+			projectsByID[records[i].ID] = &records[i]
+		}
+	}
+	for _, row := range rows {
+		child, loadErr := projectInternal.LoadGitOpsSync(row)
+		if loadErr != nil {
+			err = errors.Join(err, loadErr)
+			continue
+		}
+		child.Project = projectsByID[kit.FromPtr(row.ProjectID)]
+		_, childErr := s.checkDrift(ctx, child)
+		err = errors.Join(err, childErr)
+	}
+	return err
 }
 
 func stackRuntimeChanges(expected *projectInternal.GitOpsDeployment, services map[string]types.SwarmServiceSummary) []string {

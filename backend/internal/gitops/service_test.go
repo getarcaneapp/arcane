@@ -3,8 +3,8 @@ package gitops
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,7 +16,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	mobyClient "github.com/moby/moby/client"
 
@@ -163,52 +162,58 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 	ctx := t.Context()
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{})
 
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:   "env-live",
 		Name: "Live",
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	orphanSyncID := "sync-orphan"
 	liveSyncID := "sync-live"
-	require.NoError(t, db.Connection(func(tx *gorm.DB) error {
-		return errors.Join(tx.Exec("PRAGMA foreign_keys = OFF").Error, tx.Create(&projectInternal.GitOpsSync{
-			ID:            orphanSyncID,
-			Name:          "orphan",
-			EnvironmentID: "env-missing",
-			RepositoryID:  "repo-1",
-			ComposePath:   "compose.yml",
-			ProjectName:   "orphan",
-			SyncInterval:  15,
-		}).Error, tx.Exec("PRAGMA foreign_keys = ON").Error)
+	sqlDB, err := db.DB.DB()
+	require.NoError(t, err)
+	conn, err := sqlDB.Conn(ctx)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
+	require.NoError(t, err)
+	require.NoError(t, database.New(conn).CreateGitOpsSync(ctx, database.CreateGitOpsSyncParams{
+		ID:            orphanSyncID,
+		Name:          "orphan",
+		EnvironmentID: "env-missing",
+		RepositoryID:  "repo-1",
+		ComposePath:   "compose.yml",
+		ProjectName:   "orphan",
+		SyncInterval:  15,
 	}))
-	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
+	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
+	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{ID: "repo-1"}))
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams{
 		ID:            liveSyncID,
 		Name:          "live",
 		EnvironmentID: "env-live",
-		Repository:    &database.GitRepository{ID: "repo-1"},
+		RepositoryID:  "repo-1",
 		ComposePath:   "compose.yml",
 		ProjectName:   "live",
 		SyncInterval:  15,
-	}).Error)
-	require.NoError(t, db.Create(&database.Project{
+	}))
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{
 		ID:              "project-orphan",
 		Name:            "orphan",
 		Path:            "/tmp/orphan",
 		Status:          projectInternal.ProjectStatusStopped,
 		GitOpsManagedBy: &orphanSyncID,
-	}).Error)
+	}))
 
 	require.NoError(t, svc.CleanupOrphanedSyncsOnStartup(ctx))
 
-	var orphanCount int64
-	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", orphanSyncID).Count(&orphanCount).Error)
-	require.Zero(t, orphanCount)
+	_, err = db.GetGitOpsSync(ctx, orphanSyncID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = db.GetGitOpsSync(ctx, liveSyncID)
+	require.NoError(t, err)
 
-	var liveCount int64
-	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", liveSyncID).Count(&liveCount).Error)
-	require.EqualValues(t, 1, liveCount)
-
-	var project database.Project
-	require.NoError(t, db.First(&project, "id = ?", "project-orphan").Error)
+	project, err := db.GetProject(t.Context(), "project-orphan")
+	require.NoError(t, err)
 	require.Nil(t, project.GitOpsManagedBy)
 }
 
@@ -217,34 +222,43 @@ func TestGitOpsSyncService_RegisterAutoSyncJobsOnStartup_SkipsOrphans(t *testing
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler)
 
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:   "env-live",
 		Name: "Live",
-	}).Error)
-	require.NoError(t, db.Connection(func(tx *gorm.DB) error {
-		return errors.Join(tx.Exec("PRAGMA foreign_keys = OFF").Error, tx.Create(&projectInternal.GitOpsSync{
-			ID:            "sync-orphan",
-			Name:          "orphan",
-			EnvironmentID: "env-missing",
-			RepositoryID:  "repo-1",
-			ComposePath:   "compose.yml",
-			ProjectName:   "orphan",
-			AutoSync:      true,
-			SyncInterval:  15,
-		}).Error, tx.Exec("PRAGMA foreign_keys = ON").Error)
+	})
+	require.NoError(t, environmentErr)
+	sqlDB, err := db.DB.DB()
+	require.NoError(t, err)
+	conn, err := sqlDB.Conn(ctx)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
+	require.NoError(t, err)
+	require.NoError(t, database.New(conn).CreateGitOpsSync(ctx, database.CreateGitOpsSyncParams{
+		ID:            "sync-orphan",
+		Name:          "orphan",
+		EnvironmentID: "env-missing",
+		RepositoryID:  "repo-1",
+		ComposePath:   "compose.yml",
+		ProjectName:   "orphan",
+		AutoSync:      true,
+		SyncInterval:  15,
 	}))
+	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
 	now := time.Now()
-	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
+	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{ID: "repo-1"}))
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams{
 		ID:            "sync-live",
 		Name:          "live",
 		EnvironmentID: "env-live",
-		Repository:    &database.GitRepository{ID: "repo-1"},
+		RepositoryID:  "repo-1",
 		ComposePath:   "compose.yml",
 		ProjectName:   "live",
 		AutoSync:      true,
 		SyncInterval:  15,
 		LastSyncAt:    &now,
-	}).Error)
+	}))
 
 	svc.RegisterAutoSyncJobsOnStartup(ctx)
 
@@ -256,39 +270,46 @@ func TestGitOpsSyncService_DeleteSync_SucceedsWhenEnvironmentMismatched(t *testi
 	ctx := t.Context()
 	scheduler := &gitOpsSyncTestScheduler{}
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, scheduler)
+	svc.jobs = newTestJobs(t, scheduler)
 
 	syncRecord := &projectInternal.GitOpsSync{
-		ID:           "sync-env-mismatch",
-		Name:         "corrupt-sync",
-		Environment:  &database.Environment{ID: "5"},
-		Repository:   &database.GitRepository{ID: "repo-1"},
-		ProjectName:  "demo-project",
-		SyncInterval: 60,
+		ID:            "sync-env-mismatch",
+		Name:          "corrupt-sync",
+		EnvironmentID: "5",
+		RepositoryID:  "repo-1",
+		ProjectName:   "demo-project",
+		SyncInterval:  60,
 	}
-	require.NoError(t, db.Create(syncRecord).Error)
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "5"})
+	require.NoError(t, environmentErr)
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(syncRecord.GitOpsSync)))
 
 	require.NoError(t, svc.DeleteSync(ctx, "0", syncRecord.ID, SyncDelete{}))
 
-	var count int64
-	require.NoError(t, db.Model(&projectInternal.GitOpsSync{}).Where("id = ?", syncRecord.ID).Count(&count).Error)
-	assert.Zero(t, count)
+	_, err := db.GetGitOpsSync(ctx, syncRecord.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 	assert.Contains(t, scheduler.removed, entityjobs.GitOpsSyncJobPrefix+syncRecord.ID)
 }
 
 func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 	ctx := t.Context()
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{})
+	svc.jobs = newTestJobs(t, &gitOpsSyncTestScheduler{})
 
 	syncID := "sync-orphan-flag"
 	syncRecord := &projectInternal.GitOpsSync{
-		ID:           syncID,
-		Name:         "demo-sync",
-		Environment:  &database.Environment{ID: "0"},
-		Repository:   &database.GitRepository{ID: "repo-1"},
-		ProjectName:  "demo-project",
-		SyncInterval: 60,
+		ID:            syncID,
+		Name:          "demo-sync",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		ProjectName:   "demo-project",
+		SyncInterval:  60,
 	}
-	require.NoError(t, db.Create(syncRecord).Error)
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, environmentErr)
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(syncRecord.GitOpsSync)))
 
 	managed := &database.Project{
 		ID:              "proj-managed",
@@ -296,12 +317,12 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 		Path:            filepath.Join(t.TempDir(), "managed"),
 		GitOpsManagedBy: &syncID,
 	}
-	require.NoError(t, db.Create(managed).Error)
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams(*managed)))
 
 	require.NoError(t, svc.DeleteSync(ctx, "0", syncID, SyncDelete{}))
 
-	var got database.Project
-	require.NoError(t, db.Where("id = ?", managed.ID).First(&got).Error)
+	got, err := db.GetProject(t.Context(), managed.ID)
+	require.NoError(t, err)
 	assert.Nil(t, got.GitOpsManagedBy)
 }
 
@@ -380,18 +401,25 @@ func TestGitOpsSyncService_ReconcileDirectorySyncProjectsOnStartup_SkipsAmbiguou
 		ProjectID:     &missingProjectID,
 		SyncDirectory: true,
 	}
-	require.NoError(t, db.Connection(func(tx *gorm.DB) error {
-		return errors.Join(tx.Exec("PRAGMA foreign_keys = OFF").Error, tx.Create(syncRecord).Error, tx.Exec("PRAGMA foreign_keys = ON").Error)
-	}))
+	sqlDB, err := db.DB.DB()
+	require.NoError(t, err)
+	conn, err := sqlDB.Conn(ctx)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
+	require.NoError(t, err)
+	require.NoError(t, database.New(conn).CreateGitOpsSync(ctx, database.CreateGitOpsSyncParams(syncRecord.GitOpsSync)))
+	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = ON")
+	require.NoError(t, err)
+	require.NoError(t, conn.Close())
 
 	require.NoError(t, svc.ReconcileDirectorySyncProjectsOnStartup(ctx))
 
-	var projectsCount int64
-	require.NoError(t, db.Model(&database.Project{}).Count(&projectsCount).Error)
+	projectsCount, err := db.CountProjects(ctx, database.CountProjectsParams{})
+	require.NoError(t, err)
 	assert.Zero(t, projectsCount)
 
-	var storedSync projectInternal.GitOpsSync
-	require.NoError(t, db.First(&storedSync, "id = ?", syncRecord.ID).Error)
+	storedSync, err := db.GetGitOpsSync(t.Context(), syncRecord.ID)
+	require.NoError(t, err)
 	require.NotNil(t, storedSync.ProjectID)
 	assert.Equal(t, "missing-project", *storedSync.ProjectID)
 }
@@ -415,7 +443,7 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 			MaxSyncBinarySize: 0,
 		}
 
-		maxFiles, maxTotalSize, maxBinarySize := svc.getEffectiveSyncLimits(ctx, syncRecord)
+		maxFiles, maxTotalSize, maxBinarySize := svc.getEffectiveSyncLimits(ctx, syncRecord.GitOpsSync)
 
 		require.Equal(t, 0, maxFiles)
 		require.Equal(t, int64(0), maxTotalSize)
@@ -426,11 +454,11 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 			"gitSyncMaxTotalSizeMb":  "50",
 			"gitSyncMaxBinarySizeMb": "10",
 		}))
-		maxFiles, maxTotalSize, maxBinarySize = svc.getEffectiveSyncLimits(ctx, syncRecord)
+		maxFiles, maxTotalSize, maxBinarySize = svc.getEffectiveSyncLimits(ctx, syncRecord.GitOpsSync)
 		require.Equal(t, 500, maxFiles)
 		require.Equal(t, int64(50<<20), maxTotalSize)
 		require.Equal(t, int64(10<<20), maxBinarySize)
-		_, _, binary := svc.getEffectiveSyncLimits(ctx, &projectInternal.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
+		_, _, binary := svc.getEffectiveSyncLimits(ctx, database.GitOpsSync{Mode: types.GitOpsSyncModeBidirectional})
 		require.Zero(t, binary)
 	})
 
@@ -448,7 +476,7 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 			MaxSyncBinarySize: 10 * 1024 * 1024,
 		}
 
-		maxFiles, maxTotalSize, maxBinarySize := svcEnv.getEffectiveSyncLimits(ctx, syncRecord)
+		maxFiles, maxTotalSize, maxBinarySize := svcEnv.getEffectiveSyncLimits(ctx, syncRecord.GitOpsSync)
 
 		require.Equal(t, 10000, maxFiles)
 		require.Equal(t, int64(1024*1024*1024), maxTotalSize)
@@ -469,7 +497,7 @@ func TestGitOpsSyncService_GetEffectiveSyncLimits(t *testing.T) {
 			MaxSyncBinarySize: 2 * 1024 * 1024,
 		}
 
-		maxFiles, maxTotalSize, maxBinarySize := svcEnv.getEffectiveSyncLimits(ctx, syncRecord)
+		maxFiles, maxTotalSize, maxBinarySize := svcEnv.getEffectiveSyncLimits(ctx, syncRecord.GitOpsSync)
 
 		require.Equal(t, 0, maxFiles)
 		require.Equal(t, int64(0), maxTotalSize)
@@ -580,7 +608,8 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		Scheduler:       &gitOpsSyncTestScheduler{},
 	})
 
-	require.NoError(t, db.Create(&database.Environment{ID: "0"}).Error)
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, environmentErr)
 	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{
 		ID:       "repo-backup",
 		Name:     "backup-remote",
@@ -600,7 +629,7 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 		Path:    projectPath,
 		Status:  projectInternal.ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams(*project)))
 
 	return &backupTestEnv{
 		service:     service,
@@ -620,9 +649,9 @@ func writeBackupProjectFile(t *testing.T, root, relative, content string) {
 
 func (e *backupTestEnv) reload(t *testing.T, id string) *projectInternal.GitOpsSync {
 	t.Helper()
-	var syncRecord projectInternal.GitOpsSync
-	require.NoError(t, e.db.Where("id = ?", id).First(&syncRecord).Error)
-	return &syncRecord
+	row, err := e.db.GetGitOpsSync(t.Context(), id)
+	require.NoError(t, err)
+	return &projectInternal.GitOpsSync{GitOpsSync: row}
 }
 
 func TestGitOpsBackup_CreateValidation(t *testing.T) {
@@ -636,8 +665,8 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 			name: "project deployed from git",
 			mutate: func(t *testing.T, env *backupTestEnv) {
 				t.Helper()
-				require.NoError(t, env.db.Model(&database.Project{}).Where("id = ?", env.project.ID).
-					Update("gitops_managed_by", "sync-deploy").Error)
+				_, err := env.db.LinkProjectToGitOps(t.Context(), database.LinkProjectToGitOpsParams{SyncID: new("sync-deploy"), ID: env.project.ID})
+				require.NoError(t, err)
 			},
 			wantErr: common.ErrConflict,
 		},
@@ -645,7 +674,7 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 			name: "second backup for the same project",
 			mutate: func(t *testing.T, env *backupTestEnv) {
 				t.Helper()
-				require.NoError(t, env.db.Create(&projectInternal.GitOpsSync{
+				require.NoError(t, env.db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams{
 					ID:              "sync-backup",
 					EnvironmentID:   "0",
 					RepositoryID:    "repo-backup",
@@ -653,7 +682,7 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 					Mode:            types.GitOpsSyncModeBackup,
 					ProjectID:       &env.project.ID,
 					BackupDirectory: "backups/demo",
-				}).Error)
+				}))
 			},
 			request: types.GitOpsSync{Name: "second", BackupDirectory: "backups/other"},
 			wantErr: common.ErrConflict,
@@ -670,8 +699,8 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 					Status:  projectInternal.ProjectStatusStopped,
 				}
 				writeBackupProjectFile(t, other.Path, "compose.yaml", "services: {}\n")
-				require.NoError(t, env.db.Create(other).Error)
-				require.NoError(t, env.db.Create(&projectInternal.GitOpsSync{
+				require.NoError(t, env.db.CreateProject(t.Context(), database.CreateProjectParams(*other)))
+				require.NoError(t, env.db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams{
 					ID:              "sync-backup",
 					EnvironmentID:   "0",
 					RepositoryID:    "repo-backup",
@@ -679,7 +708,7 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 					Mode:            types.GitOpsSyncModeBackup,
 					ProjectID:       &env.project.ID,
 					BackupDirectory: "backups/demo",
-				}).Error)
+				}))
 				env.project = other
 			},
 			request: types.GitOpsSync{Name: "nested", BackupDirectory: "backups/demo/nested"},
@@ -737,7 +766,7 @@ func TestGitOpsBackup_ReconcileInterruptedBackupsOnStartup(t *testing.T) {
 		ProjectID:      &env.project.ID,
 		LastSyncStatus: new(backup.BackupStatusRunning),
 	}
-	require.NoError(t, env.db.Create(syncRecord).Error)
+	require.NoError(t, env.db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(syncRecord.GitOpsSync)))
 
 	require.NoError(t, env.service.ReconcileInterruptedBackupsOnStartup(t.Context()))
 
@@ -865,6 +894,7 @@ func setupGitOpsDeleteSwarmStackTest(t *testing.T) (*GitOpsSyncService, *databas
 	t.Helper()
 	t.Setenv("ARCANE_SWARM_STACK_SOURCES_DIRECTORY", t.TempDir())
 	svc, db, _ := setupGitOpsSyncDirectoryTestService(t, &gitOpsSyncTestScheduler{})
+	svc.jobs = newTestJobs(t, &gitOpsSyncTestScheduler{})
 
 	var mu sync.Mutex
 	var removed []string
@@ -899,16 +929,19 @@ func setupGitOpsDeleteSwarmStackTest(t *testing.T) (*GitOpsSyncService, *databas
 		SettingsService: settingsService,
 	})
 
-	require.NoError(t, db.Create(&projectInternal.GitOpsSync{
-		ID:           "sync-swarm-stack",
-		Name:         "demo-sync",
-		Environment:  &database.Environment{ID: "0"},
-		Repository:   &database.GitRepository{ID: "repo-1"},
-		ComposePath:  "stack.yaml",
-		ProjectName:  "demo-stack",
-		TargetType:   "swarm_stack",
-		SyncInterval: 60,
-	}).Error)
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, environmentErr)
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams{
+		ID:            "sync-swarm-stack",
+		Name:          "demo-sync",
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
+		ComposePath:   "stack.yaml",
+		ProjectName:   "demo-stack",
+		TargetType:    "swarm_stack",
+		SyncInterval:  60,
+	}))
 
 	return svc, db, &removed
 }

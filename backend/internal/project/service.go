@@ -24,7 +24,6 @@ import (
 	composeapi "github.com/docker/compose/v5/pkg/api"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 
@@ -159,6 +158,7 @@ type (
 	GitOpsProjectRequest struct {
 		Sync      *GitOpsSync
 		Project   *database.Project
+		Promote   func(context.Context) error
 		Actor     types.Actor
 		SkipEvent bool
 	}
@@ -240,94 +240,8 @@ func (s *ProjectService) EnsureGitOpsProjectLinked(ctx context.Context, gitOpsSy
 			return err
 		}
 	}
-	s.setGitOpsProjectLinked(gitOpsSync, project)
+	gitOpsSync.ProjectID = &project.ID
 	return nil
-}
-
-func (s *ProjectService) setGitOpsProjectLinked(gitOpsSync *GitOpsSync, project *database.Project) {
-	*gitOpsSync = GitOpsSync{ //exhaustruct:enforce
-		ManagedHashes:          gitOpsSync.ManagedHashes,
-		DeployedServices:       gitOpsSync.DeployedServices,
-		Drift:                  gitOpsSync.Drift,
-		Deployment:             gitOpsSync.Deployment,
-		ChangedFilesOnly:       gitOpsSync.ChangedFilesOnly,
-		ClonePath:              gitOpsSync.ClonePath,
-		Attempt:                gitOpsSync.Attempt,
-		BaseModel:              gitOpsSync.BaseModel,
-		Environment:            gitOpsSync.Environment,
-		Repository:             gitOpsSync.Repository,
-		ProjectID:              &project.ID,
-		Project:                gitOpsSync.Project,
-		SyncedFiles:            gitOpsSync.SyncedFiles,
-		LastSyncAt:             gitOpsSync.LastSyncAt,
-		LastSyncStatus:         gitOpsSync.LastSyncStatus,
-		LastSyncError:          gitOpsSync.LastSyncError,
-		LastSyncCommit:         gitOpsSync.LastSyncCommit,
-		PendingRedeploy:        gitOpsSync.PendingRedeploy,
-		PreDeployScriptPath:    gitOpsSync.PreDeployScriptPath,
-		PreDeployRunnerImage:   gitOpsSync.PreDeployRunnerImage,
-		PreDeployEnv:           gitOpsSync.PreDeployEnv,
-		PreDeployExtraMounts:   gitOpsSync.PreDeployExtraMounts,
-		EnvContent:             gitOpsSync.EnvContent,
-		AppliedEnvContent:      gitOpsSync.AppliedEnvContent,
-		PreDeployLastRunAt:     gitOpsSync.PreDeployLastRunAt,
-		PreDeployLastRunStatus: gitOpsSync.PreDeployLastRunStatus,
-		PreDeployLastRunOutput: gitOpsSync.PreDeployLastRunOutput,
-		Name:                   gitOpsSync.Name,
-		EnvironmentID:          gitOpsSync.EnvironmentID,
-		RepositoryID:           gitOpsSync.RepositoryID,
-		Branch:                 gitOpsSync.Branch,
-		ComposePath:            gitOpsSync.ComposePath,
-		ComposeOverridePath:    gitOpsSync.ComposeOverridePath,
-		TargetType:             gitOpsSync.TargetType,
-		ProjectName:            gitOpsSync.ProjectName,
-		PreDeployNetworkMode:   gitOpsSync.PreDeployNetworkMode,
-		SyncInterval:           gitOpsSync.SyncInterval,
-		MaxSyncFiles:           gitOpsSync.MaxSyncFiles,
-		MaxSyncTotalSize:       gitOpsSync.MaxSyncTotalSize,
-		MaxSyncBinarySize:      gitOpsSync.MaxSyncBinarySize,
-		PreDeployTimeoutSec:    gitOpsSync.PreDeployTimeoutSec,
-		AutoSync:               gitOpsSync.AutoSync,
-		SyncDirectory:          gitOpsSync.SyncDirectory,
-		PullImageAfterSync:     gitOpsSync.PullImageAfterSync,
-		RedeployAfterSync:      gitOpsSync.RedeployAfterSync,
-		RedeployPolicy:         gitOpsSync.RedeployPolicy,
-		Mode:                   gitOpsSync.Mode,
-		BackupDirectory:        gitOpsSync.BackupDirectory,
-		CommitMessage:          gitOpsSync.CommitMessage,
-		BackupPaths:            gitOpsSync.BackupPaths,
-		BackupOnSave:           gitOpsSync.BackupOnSave,
-		BackupPending:          gitOpsSync.BackupPending,
-		BackupPendingSince:     gitOpsSync.BackupPendingSince,
-		BackupConflict:         gitOpsSync.BackupConflict,
-		BackupFailureReason:    gitOpsSync.BackupFailureReason,
-		LastBackupAt:           gitOpsSync.LastBackupAt,
-		LastBackupSnapshot:     gitOpsSync.LastBackupSnapshot,
-		ParentSyncID:           gitOpsSync.ParentSyncID,
-		DiscoverPath:           gitOpsSync.DiscoverPath,
-		DiscoverInclude:        gitOpsSync.DiscoverInclude,
-		DiscoverExclude:        gitOpsSync.DiscoverExclude,
-		DiscoverPrune:          gitOpsSync.DiscoverPrune,
-	}
-	*project = database.Project{ //exhaustruct:enforce
-		ID:                 project.ID,
-		CreatedAt:          project.CreatedAt,
-		UpdatedAt:          project.UpdatedAt,
-		Name:               project.Name,
-		DirName:            project.DirName,
-		Path:               project.Path,
-		Status:             project.Status,
-		StatusReason:       project.StatusReason,
-		ServiceCount:       project.ServiceCount,
-		RunningCount:       project.RunningCount,
-		GitOpsManagedBy:    &gitOpsSync.ID,
-		ComposeProjectName: project.ComposeProjectName,
-		ImageRefsJSON:      project.ImageRefsJSON,
-		BuildImageRefsJSON: project.BuildImageRefsJSON,
-		IsArchived:         project.IsArchived,
-		ArchivedAt:         project.ArchivedAt,
-	}
-	s.composeNames.put(projects.NormalizeProjectName(project.Name), project.ID)
 }
 
 func (s *ProjectService) ValidateComposeDirectory(ctx context.Context, projectName, projectPath, composeFileName string) (int, error) {
@@ -359,7 +273,14 @@ func (s *ProjectService) CreateGitOpsManagedProject(ctx context.Context, req Git
 	}); err != nil {
 		return fmt.Errorf("failed to create project: %w", err)
 	}
-	s.setGitOpsProjectLinked(req.Sync, req.Project)
+	if req.Promote != nil {
+		if err := req.Promote(commitCtx); err != nil {
+			return errors.Join(err, s.db.InTx(commitCtx, func(tx *database.Queries) error {
+				return deleteCreatedProject(commitCtx, tx, req.Sync, req.Project.ID)
+			}))
+		}
+	}
+	req.Sync.ProjectID = &req.Project.ID
 	if err := s.reconcileComposeTagsForProject(ctx, req.Project, types.ComposeIdentity{}, nil); err != nil {
 		slog.WarnContext(ctx, "failed to reconcile Compose project tags during GitOps project creation", "projectId", req.Project.ID, "error", err)
 	}
@@ -382,7 +303,7 @@ func (s *ProjectService) newProjectMetadataEnv(ctx context.Context, projectsList
 		projectsDirectoryErr: projectsDirectoryErr,
 		projectsDirectory:    projectsDirectory,
 		autoInjectEnv:        s.settingsService.GetBoolSetting(ctx, "autoInjectEnv"),
-		gitOpsSyncs:          make(map[string]GitOpsSync),
+		gitOpsSyncs:          make(map[string]database.ListGitOpsSyncSourcesRow),
 		pathMapper:           sync.OnceValue(func() *projects.PathMapper { return s.projectPathMapper(ctx) }),
 		projectsRoots: sync.OnceValue(func() []types.ProjectsDirectoryStatus {
 			roots, rootsErr := s.projectsRoots(ctx)
@@ -407,14 +328,14 @@ func (s *ProjectService) preloadGitOpsSyncs(ctx context.Context, env *projectMet
 	if len(syncIDs) == 0 {
 		return
 	}
-	var syncRecords []GitOpsSync
-	if err := s.db.WithContext(ctx).Select("id", "compose_path", "mode", "last_sync_commit").Where("id IN ?", syncIDs).Find(&syncRecords).Error; err != nil {
+	syncRecords, err := s.db.ListGitOpsSyncSources(ctx, syncIDs)
+	if err != nil {
 		// Unloaded IDs fall back to a per-project lookup that surfaces the failure.
 		slog.WarnContext(ctx, "failed to batch resolve GitOps compose paths", "error", err)
 		return
 	}
 	for _, id := range syncIDs {
-		env.gitOpsSyncs[id] = GitOpsSync{}
+		env.gitOpsSyncs[id] = database.ListGitOpsSyncSourcesRow{}
 	}
 	for _, record := range syncRecords {
 		env.gitOpsSyncs[record.ID] = record
@@ -998,7 +919,7 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *da
 		return "", errors.New("project is nil")
 	}
 	return env.composeFile(proj.ID, func() (string, error) {
-		projectsDirectory, preloadedSyncs := func() (string, map[string]GitOpsSync) {
+		projectsDirectory, preloadedSyncs := func() (string, map[string]database.ListGitOpsSyncSourcesRow) {
 			if env != nil {
 				return env.projectsDirectory, env.gitOpsSyncs
 			}
@@ -1023,14 +944,11 @@ func (s *ProjectService) resolveProjectComposeFile(ctx context.Context, proj *da
 			if preloaded, ok := preloadedSyncs[strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy))]; ok {
 				return preloaded.ComposePath, nil
 			}
-			var syncRecord GitOpsSync
-			if err := s.db.WithContext(ctx).
-				Select("compose_path").
-				Where("id = ?", strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy))).
-				First(&syncRecord).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			composePath, err := s.db.GetGitOpsComposePath(ctx, strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return "", fmt.Errorf("failed to resolve GitOps compose path for project %s: %w", proj.ID, err)
 			}
-			return syncRecord.ComposePath, nil
+			return composePath, nil
 		}()
 		if err != nil {
 			return "", err
@@ -1189,11 +1107,11 @@ func (s *LifecycleService) runPreDeploy(ctx context.Context, project *database.P
 		return nil
 	}
 
-	var syncRecord GitOpsSync
-	switch err := s.db.WithContext(ctx).Where("project_id = ?", project.ID).First(&syncRecord).Error; {
-	case errors.Is(err, gorm.ErrRecordNotFound):
+	syncRecord, err := s.db.GetProjectGitOpsSync(ctx, &project.ID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
-	case err != nil:
+	}
+	if err != nil {
 		return fmt.Errorf("failed to load gitops sync for lifecycle hook: %w", err)
 	}
 	if strings.TrimSpace(kit.FromPtr(syncRecord.PreDeployScriptPath)) == "" {
@@ -1248,11 +1166,13 @@ func (s *LifecycleService) runPreDeploy(ctx context.Context, project *database.P
 	}()
 
 	// Each stream is already bounded; cutting the combined output again could split a UTF-8 codepoint.
-	if persistErr := s.db.WithContext(context.WithoutCancel(ctx)).Model(&GitOpsSync{}).Where("id = ?", syncRecord.ID).Updates(map[string]any{
-		"pre_deploy_last_run_at":     start,
-		"pre_deploy_last_run_status": status,
-		"pre_deploy_last_run_output": lifecycle.CombineLifecycleOutput(stdoutContent, stderrContent),
-	}).Error; persistErr != nil {
+	if persistErr := s.db.RecordPreDeployRun(context.WithoutCancel(ctx), database.RecordPreDeployRunParams{ //exhaustruct:enforce
+		PreDeployLastRunAt:     new(start.UTC()),
+		PreDeployLastRunStatus: &status,
+		PreDeployLastRunOutput: new(lifecycle.CombineLifecycleOutput(stdoutContent, stderrContent)),
+		UpdatedAt:              new(time.Now().UTC()),
+		ID:                     syncRecord.ID,
+	}); persistErr != nil {
 		slog.WarnContext(ctx, "failed to persist lifecycle last-run state", "syncId", syncRecord.ID, "error", persistErr)
 	}
 
@@ -1944,7 +1864,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, opts CreateProjectOp
 		))
 	}
 	if opts.GitOpsSync != nil {
-		s.setGitOpsProjectLinked(opts.GitOpsSync, proj)
+		opts.GitOpsSync.ProjectID = &proj.ID
 	}
 
 	s.logProjectEvent(
@@ -2947,9 +2867,9 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 	}()
 	composeServices := slices.Collect(maps.Values(kit.FromPtr(composeProj).Services))
 
-	var syncRecord GitOpsSync
-	if strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) != "" {
-		_ = s.db.WithContext(ctx).Preload("Repository").Where("id = ?", strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy))).First(&syncRecord).Error
+	var syncRecord database.GetProjectGitSourceRow
+	if syncID := strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)); syncID != "" {
+		syncRecord, _ = s.db.GetProjectGitSource(ctx, syncID)
 	}
 
 	// Runtime status/counts refresh even without the full runtime service array; DB values are only a fallback.
@@ -3005,8 +2925,8 @@ func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string
 		OverrideFileName:      overrideFileName,
 		EnvFileExists:         envFileExists,
 		Name:                  proj.Name,
-		GitRepositoryURL:      kit.FromPtr(syncRecord.Repository).URL,
-		GitRepositoryProvider: kit.FromPtr(syncRecord.Repository).Provider,
+		GitRepositoryURL:      kit.FromPtr(syncRecord.URL),
+		GitRepositoryProvider: kit.FromPtr(syncRecord.Provider),
 		GitOpsSyncMode:        syncRecord.Mode,
 		IconLightURL:          icon.IconLightURL,
 		RelativePath:          listing.RelativePath(projectRoot, proj.Path),
@@ -4223,9 +4143,9 @@ func (s *ProjectService) DropRemovedSyncEnv(ctx context.Context, gitOpsSync *Git
 	if _, statErr := (acfs.Host{}).Stat(ctx, filepath.Join(proj.Path, projects.EffectiveEnvFileName), acfs.StatOptions{}); statErr == nil && !state.HasEffective {
 		return nil
 	}
-	var stored GitOpsSync
-	if loadErr := s.db.WithContext(ctx).Select("env_content", "applied_env_content").Where("id = ?", gitOpsSync.ID).First(&stored).Error; loadErr != nil {
-		return fmt.Errorf("failed to load sync variables: %w", loadErr)
+	stored, err := s.db.GetGitOpsSyncEnv(ctx, gitOpsSync.ID)
+	if err != nil {
+		return fmt.Errorf("failed to load sync variables: %w", err)
 	}
 	storedSyncEnv := kit.FromPtr(stored.EnvContent)
 	if dropErr := state.DropRemovedSyncEnv(stored.EnvContent, stored.AppliedEnvContent, state.DirectContent); dropErr != nil {
@@ -4233,35 +4153,38 @@ func (s *ProjectService) DropRemovedSyncEnv(ctx context.Context, gitOpsSync *Git
 	}
 	if remaining := kit.FromPtr(stored.EnvContent); remaining != storedSyncEnv {
 		ctx = context.WithoutCancel(ctx)
-		if saveErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if updateErr := tx.Model(&GitOpsSync{}).Where("id = ? AND env_content = ?", gitOpsSync.ID, storedSyncEnv).Update("env_content", remaining).Error; updateErr != nil {
-				return updateErr
-			}
+		backup, cleanupBackup, backupErr := projects.BackupProjectDirectory(ctx, projectRoot, proj.Path, ".project-update-backup-*", projects.ProjectUpdateBackupScope{
+			Paths: []string{projects.OverrideEnvFileName, projects.GitSourceEnvFileName},
+		})
+		if backupErr != nil {
+			return backupErr
+		}
+		defer cleanupBackup()
+		if saveErr := func() error {
 			if writeErr := projects.WriteManagedEnvFile(ctx, projectRoot, proj.Path, projects.OverrideEnvFileName, state.OverrideUnreadable, state.OverrideContent); writeErr != nil {
 				return writeErr
 			}
-			return projects.WriteManagedEnvFile(ctx, projectRoot, proj.Path, projects.GitSourceEnvFileName, state.GitSourceUnreadable, state.GitContent)
-		}); saveErr != nil {
+			if writeErr := projects.WriteManagedEnvFile(ctx, projectRoot, proj.Path, projects.GitSourceEnvFileName, state.GitSourceUnreadable, state.GitContent); writeErr != nil {
+				return writeErr
+			}
+			replaced, updateErr := s.db.ReplaceGitOpsSyncEnv(ctx, database.ReplaceGitOpsSyncEnvParams{ //exhaustruct:enforce
+				EnvContent:         &remaining,
+				UpdatedAt:          new(time.Now().UTC()),
+				ID:                 gitOpsSync.ID,
+				PreviousEnvContent: &storedSyncEnv,
+			})
+			if updateErr == nil && replaced == 0 {
+				return common.Classify(common.ErrConflict, errors.New("the sync variables changed while the sync was running; sync again"))
+			}
+			return updateErr
+		}(); saveErr != nil {
+			if restoreErr := projects.RestoreProjectDirectoryBackup(ctx, projectRoot, proj.Path, backup); restoreErr != nil {
+				saveErr = errors.Join(saveErr, common.Classify(common.ErrProjectRollbackFailed, fmt.Errorf("restore env files: %w", restoreErr)))
+			}
 			return fmt.Errorf("failed to update sync variables: %w", saveErr)
 		}
 	}
 	gitOpsSync.EnvContent = stored.EnvContent
-	return nil
-}
-
-func (s *ProjectService) RecordAppliedSyncEnv(ctx context.Context, gitOpsSync *GitOpsSync) error {
-	if gitOpsSync == nil || gitOpsSync.EnvContent == nil {
-		return nil
-	}
-	recorded := s.db.WithContext(ctx).Model(&GitOpsSync{}).
-		Where("id = ? AND env_content = ?", gitOpsSync.ID, *gitOpsSync.EnvContent).
-		Update("applied_env_content", *gitOpsSync.EnvContent)
-	if recorded.Error != nil {
-		return fmt.Errorf("failed to record applied sync variables: %w", recorded.Error)
-	}
-	if recorded.RowsAffected == 0 {
-		return common.Classify(common.ErrConflict, errors.New("the sync variables changed while the sync was running; sync again"))
-	}
 	return nil
 }
 
@@ -4590,13 +4513,10 @@ func (s *ProjectService) applyProjectUpdate(
 			ArchivedAt:         proj.ArchivedAt,
 		}
 	}
-	var gitSync GitOpsSync
-	if kit.FromPtr(proj.GitOpsManagedBy) != "" {
-		if lookupErr := s.db.WithContext(ctx).
-			Select("compose_path", "env_content", "applied_env_content").
-			Where("id = ?", kit.FromPtr(proj.GitOpsManagedBy)).
-			First(&gitSync).Error; lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("failed to resolve GitOps sync for project %s: %w", proj.ID, lookupErr)
+	var gitSync database.GetGitOpsSyncEnvRow
+	if syncID := kit.FromPtr(proj.GitOpsManagedBy); syncID != "" {
+		if gitSync, err = s.db.GetGitOpsSyncEnv(ctx, syncID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("failed to resolve GitOps sync for project %s: %w", proj.ID, err)
 		}
 	}
 	storedSyncEnv := kit.FromPtr(gitSync.EnvContent)
@@ -4618,11 +4538,11 @@ func (s *ProjectService) applyProjectUpdate(
 		return persistFilesErr
 	}
 	commitCtx := context.WithoutCancel(ctx)
-	if saveErr := s.db.WithContext(commitCtx).Transaction(func(tx *gorm.DB) error {
-		queries, now := database.New(tx.Statement.ConnPool), time.Now().UTC()
+	if saveErr := s.db.InTx(commitCtx, func(tx *database.Queries) error {
+		now := time.Now().UTC()
 		var updateErr error
 		if renamed {
-			updateErr = queries.RenameProject(commitCtx, database.RenameProjectParams{ //exhaustruct:enforce
+			updateErr = tx.RenameProject(commitCtx, database.RenameProjectParams{ //exhaustruct:enforce
 				Name:         proj.Name,
 				DirName:      proj.DirName,
 				Path:         proj.Path,
@@ -4634,18 +4554,27 @@ func (s *ProjectService) applyProjectUpdate(
 				ID:           proj.ID,
 			})
 		} else {
-			updateErr = queries.SetProjectUpdated(commitCtx, database.SetProjectUpdatedParams{UpdatedAt: &now, ID: proj.ID})
+			updateErr = tx.SetProjectUpdated(commitCtx, database.SetProjectUpdatedParams{UpdatedAt: &now, ID: proj.ID})
 		}
 		if updateErr != nil {
 			return updateErr
 		}
 		if remaining := kit.FromPtr(gitSync.EnvContent); remaining != storedSyncEnv {
-			if syncErr := tx.Model(&GitOpsSync{}).Where("id = ? AND env_content = ?", kit.FromPtr(proj.GitOpsManagedBy), storedSyncEnv).Update("env_content", remaining).Error; syncErr != nil {
+			replaced, syncErr := tx.ReplaceGitOpsSyncEnv(commitCtx, database.ReplaceGitOpsSyncEnvParams{ //exhaustruct:enforce
+				EnvContent:         &remaining,
+				UpdatedAt:          &now,
+				ID:                 kit.FromPtr(proj.GitOpsManagedBy),
+				PreviousEnvContent: &storedSyncEnv,
+			})
+			if syncErr != nil {
 				return syncErr
+			}
+			if replaced == 0 {
+				return common.Classify(common.ErrConflict, errors.New("the sync variables changed while the project was being saved; try again"))
 			}
 		}
 		for _, volume := range kit.FromPtr(renameJournal).Volumes {
-			if renameErr := volumeInternal.RenameBackupMetadata(commitCtx, s.db, queries, volume.OldName, volume.NewName); renameErr != nil {
+			if renameErr := volumeInternal.RenameBackupMetadata(commitCtx, s.db, tx, volume.OldName, volume.NewName); renameErr != nil {
 				return renameErr
 			}
 		}
@@ -4740,7 +4669,7 @@ func (s *ProjectService) ApplyGitSyncProjectFiles(
 		if saveErr := s.db.SetProjectUpdated(ctx, database.SetProjectUpdatedParams{UpdatedAt: new(time.Now().UTC()), ID: proj.ID}); saveErr != nil {
 			return fmt.Errorf("failed to update project: %w", saveErr)
 		}
-		return s.RecordAppliedSyncEnv(ctx, gitOpsSync)
+		return RecordAppliedSyncEnv(ctx, s.db.Queries, gitOpsSync)
 	}(); applyErr != nil {
 		if restoreErr := projects.RestoreProjectDirectoryBackup(context.WithoutCancel(ctx), projectRoot, proj.Path, backup); restoreErr != nil {
 			return nil, false, errors.Join(applyErr, common.Classify(common.ErrProjectRollbackFailed, fmt.Errorf("failed to restore project files after update failure: %w", restoreErr)))
@@ -5254,13 +5183,13 @@ func (s *ProjectService) workspaceComposeFileName(ctx context.Context, proj *dat
 
 // gitOwnedProjectSync returns the live GitOps sync when Git owns the project files,
 // or nil without one (including a stale gitops_managed_by marker or a bidirectional sync).
-func (s *ProjectService) gitOwnedProjectSync(ctx context.Context, proj *database.Project) (*GitOpsSync, error) {
+func (s *ProjectService) gitOwnedProjectSync(ctx context.Context, proj *database.Project) (*database.GitOpsSync, error) {
 	if strings.TrimSpace(kit.FromPtr(proj.GitOpsManagedBy)) == "" {
 		return nil, nil
 	}
-	var syncRecord GitOpsSync
-	switch err := s.db.WithContext(ctx).Where("project_id = ?", proj.ID).First(&syncRecord).Error; {
-	case errors.Is(err, gorm.ErrRecordNotFound):
+	syncRecord, err := s.db.GetProjectGitOpsSync(ctx, &proj.ID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
 	case err != nil:
 		return nil, fmt.Errorf("load gitops sync for project: %w", err)
