@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -157,14 +158,17 @@ func validatePasswordPair(password, confirmation string, policy validation.Passw
 
 func passwordPolicyFromDB(ctx context.Context, db *database.DB) validation.PasswordPolicy {
 	cfg := settingsInternal.DefaultSettingsConfig()
-	var stored []settingsInternal.SettingVariable
-	if err := db.WithContext(ctx).Find(&stored, "key IN ?", passwordPolicySettingKeys).Error; err != nil {
+	stored, err := db.ListSettings(ctx)
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to read password policy settings; using defaults", "error", err)
 		return cfg.PasswordPolicy()
 	}
 	for _, setting := range stored {
-		if err := cfg.UpdateField(setting.Key, strings.TrimSpace(setting.Value), true); err != nil {
-			slog.WarnContext(ctx, "Ignoring password policy setting", "key", setting.Key, "error", err)
+		if !slices.Contains(passwordPolicySettingKeys, setting.Key) {
+			continue
+		}
+		if updateErr := cfg.UpdateField(setting.Key, strings.TrimSpace(setting.Value), true); updateErr != nil {
+			slog.WarnContext(ctx, "Ignoring password policy setting", "key", setting.Key, "error", updateErr)
 		}
 	}
 	return cfg.PasswordPolicy()
