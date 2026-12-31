@@ -1403,7 +1403,11 @@ func TestFilterImageSummariesKeepsInstallExcludedContainersMonitored(t *testing.
 
 	server := newImageUpdateDiscoveryServer(t, images, containers)
 	t.Cleanup(server.Close)
-	svc := &ImageUpdateService{db: setupImageUpdateTestDB(t), dockerService: newImageUpdateTestDockerService(t, server)}
+	svc := &ImageUpdateService{
+		db:              setupImageUpdateTestDB(t),
+		settingsService: newImageUpdateDefaultSettingsService(t),
+		dockerService:   newImageUpdateTestDockerService(t, server),
+	}
 	usage, err := svc.loadImageUsage(t.Context())
 	require.NoError(t, err)
 	got, err := svc.monitoredImageRefs(t.Context(), usage)

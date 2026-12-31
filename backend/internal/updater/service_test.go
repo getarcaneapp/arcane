@@ -300,6 +300,7 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
+		SettingsService:     newTestSettingsService(t, db),
 		DockerService:       dockerSvc,
 		NotificationService: notif,
 	})

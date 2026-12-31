@@ -148,6 +148,7 @@ type (
 		byContainer map[string]bool
 		configured  map[string]string
 		pinnedIDs   map[string]bool
+		unused      map[string]bool
 		containers  []mobyContainer.Summary
 		incomplete  bool
 	}
@@ -771,6 +772,7 @@ func (s *ImageUpdateService) loadImageUsage(ctx context.Context) (imageUsage, er
 		byContainer: make(map[string]bool, len(containers)),
 		configured:  configuredImages,
 		pinnedIDs:   map[string]bool{},
+		unused:      map[string]bool{},
 		containers:  containers,
 		incomplete:  usageErr != nil,
 	}
@@ -791,19 +793,42 @@ func (s *ImageUpdateService) loadImageUsage(ctx context.Context) (imageUsage, er
 			usage.byRef[name] = usage.byRef[name] || eligible
 		}
 	}
+	pinnedDigests := map[string]bool{}
 	for _, service := range services.Items {
 		spec := kit.FromPtr(service.Spec.TaskTemplate.ContainerSpec)
+		_, pinned, _ := strings.Cut(spec.Image, "@")
+		pinnedDigests[pinned] = true
 		if name := refs.NormalizeImageUpdateRef(swarm.TagOnlyImage(spec.Image)); name != "" {
 			usage.byRef[name] = usage.byRef[name] || !imageref.IsUpdateCheckDisabled(spec.Labels)
 		}
 	}
 	for _, raw := range slices.Concat(projectRefs, buildRefs) {
 		for _, imageRef := range imageref.ParseImageRefsJSON(raw) {
+			_, pinned, _ := strings.Cut(imageRef, "@")
+			pinnedDigests[pinned] = true
 			name := refs.NormalizeImageUpdateRef(swarm.TagOnlyImage(imageRef))
 			if _, used := usage.byRef[name]; !used && name != "" {
 				usage.byRef[name] = true
 			}
 		}
+	}
+	if !s.settingsService.GetBoolSetting(ctx, "checkUnusedImages") {
+		return usage, nil
+	}
+	images, err := s.dockerService.ListImages(ctx)
+	if err != nil {
+		return imageUsage{}, fmt.Errorf("list images for update-check eligibility: %w", err)
+	}
+	for _, image := range images {
+		usage.unused[image.ID] = !slices.ContainsFunc(containers, func(summary mobyContainer.Summary) bool {
+			return summary.ImageID == image.ID
+		}) && !slices.ContainsFunc(image.RepoTags, func(repoTag string) bool {
+			_, used := usage.byRef[refs.NormalizeImageUpdateRef(repoTag)]
+			return used
+		}) && !slices.ContainsFunc(image.RepoDigests, func(repoDigest string) bool {
+			_, pinned, _ := strings.Cut(repoDigest, "@")
+			return pinnedDigests[pinned]
+		})
 	}
 	return usage, nil
 }
@@ -811,13 +836,13 @@ func (s *ImageUpdateService) loadImageUsage(ctx context.Context) (imageUsage, er
 func (u imageUsage) imageEligible(imageID, normalizedRef string) bool {
 	eligibleByID, usedByID := u.byImageID[imageID]
 	eligibleRef, usedByRef := u.byRef[normalizedRef]
-	return eligibleByID || eligibleRef || u.incomplete && !usedByID && !usedByRef
+	return eligibleByID || eligibleRef || u.unused[imageID] || u.incomplete && !usedByID && !usedByRef
 }
 
 func (u imageUsage) imageUsed(imageID, normalizedRef string) bool {
 	_, usedByID := u.byImageID[imageID]
 	_, usedByRef := u.byRef[normalizedRef]
-	return usedByID || usedByRef || u.incomplete
+	return usedByID || usedByRef || u.unused[imageID] || u.incomplete
 }
 
 func (s *ImageUpdateService) monitoredImageRefs(ctx context.Context, usage imageUsage) ([]string, error) {

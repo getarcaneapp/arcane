@@ -5251,6 +5251,7 @@ export type Settings = {
 	pollingInterval: string;
 	githubToken: string;
 	imageEventWatcherEnabled: boolean;
+	checkUnusedImages: boolean;
 	dockerClientRefreshInterval: string;
 	eventCleanupInterval: string;
 	expiredSessionsCleanupInterval: string;
