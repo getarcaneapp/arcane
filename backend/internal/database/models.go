@@ -184,6 +184,17 @@ type GitRepository struct {
 	CredentialID           *string
 }
 
+type GlobalVariable struct {
+	ID                   string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	Key                  string
+	Value                string
+	IsSecret             bool
+	AllEnvironments      bool
+	InjectIntoContainers bool
+}
+
 type Group struct {
 	ID             string
 	Name           string
@@ -324,6 +335,29 @@ type PasskeyCeremony struct {
 	ConsumedAt        *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         *time.Time
+}
+
+type Provider struct {
+	ID                   string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	Name                 string
+	Kind                 string
+	PresetID             string
+	Definition           string
+	Inputs               string
+	Credentials          string
+	Path                 string
+	KeyPrefix            string
+	AllEnvironments      bool
+	InjectIntoContainers bool
+	Enabled              bool
+	LastFetchedAt        *time.Time
+	LastError            string
+	LastKeys             string
+	LastKeyCount         int
+	LastSkippedKeyCount  int
+	RefreshInterval      string
 }
 
 type RemoteDestination struct {
