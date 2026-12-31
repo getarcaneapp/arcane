@@ -363,19 +363,19 @@ func (s *UserService) checkTargetPrivilege(ctx context.Context, tx *gorm.DB, act
 		return nil
 	}
 	if revalidateActor {
-		currentActorPerms, err := s.roleService.ResolveUserPermissionsInDB(ctx, tx, actorID)
+		currentActorPerms, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, database.New(tx.Statement.ConnPool), []string{actorID})
 		if err != nil {
 			return fmt.Errorf("failed to resolve actor permissions: %w", err)
 		}
-		if currentActorPerms != nil && currentActorPerms.IsGlobalAdmin() {
+		if currentActorPerms[actorID].IsGlobalAdmin() {
 			return nil
 		}
 	}
-	targetPerms, err := s.roleService.ResolveUserPermissionsInDB(ctx, tx, targetID)
+	targetPerms, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, database.New(tx.Statement.ConnPool), []string{targetID})
 	if err != nil {
 		return fmt.Errorf("failed to resolve target permissions: %w", err)
 	}
-	return kit.Ternary[error](targetPerms != nil && targetPerms.IsGlobalAdmin(), ErrInsufficientPrivilege, nil)
+	return kit.Ternary[error](targetPerms[targetID].IsGlobalAdmin(), ErrInsufficientPrivilege, nil)
 }
 
 func (s *UserService) UpdateUser(ctx context.Context, localUser *User, actorPerms *authz.PermissionSet) (*User, error) {
@@ -467,7 +467,7 @@ func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPe
 	var updated User
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if source == ScimProvisioning {
-			if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+			if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 				return err
 			}
 		}
@@ -516,7 +516,7 @@ func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPe
 			if revokeErr := s.revokeSessionsExcept(ctx, database.New(tx.Statement.ConnPool), userID, ""); revokeErr != nil {
 				return revokeErr
 			}
-			if adminErr := s.roleService.AssertGlobalAdminExists(ctx, tx); adminErr != nil {
+			if adminErr := s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool)); adminErr != nil {
 				return adminErr
 			}
 		}
@@ -765,11 +765,11 @@ func (s *UserService) CreateDefaultAdmin(ctx context.Context, opts DefaultAdminO
 		return fmt.Errorf("failed to count users: %w", err)
 	}
 	if count > 0 {
-		admins, err := s.roleService.CountGlobalAdmins(ctx, s.db.DB, "")
+		admins, err := roleInternal.GlobalAdminsInDB(ctx, s.db.Queries, database.ListGlobalGrantsParams{})
 		if err != nil {
 			return fmt.Errorf("failed to count global admins: %w", err)
 		}
-		if admins > 0 {
+		if len(admins) > 0 {
 			return nil
 		}
 	}
@@ -865,18 +865,19 @@ func (s *UserService) grantDefaultAdminRole(ctx context.Context, adminUserID str
 	if err != nil {
 		return fmt.Errorf("failed to list default admin assignments: %w", err)
 	}
-	for _, a := range assignments {
+	for _, row := range assignments {
+		a := row.UserRoleAssignment
 		if a.RoleID == authz.BuiltInRoleAdmin && a.EnvironmentID == nil {
 			return nil
 		}
 	}
-	manual := make([]roleInternal.UserRoleAssignment, 0, len(assignments)+1)
-	for _, a := range assignments {
-		if a.Source == roleInternal.RoleAssignmentSourceManual {
-			manual = append(manual, roleInternal.UserRoleAssignment{RoleID: a.RoleID, EnvironmentID: a.EnvironmentID})
+	manual := make([]database.UserRoleAssignment, 0, len(assignments)+1)
+	for _, row := range assignments {
+		if row.UserRoleAssignment.Source == roleInternal.RoleAssignmentSourceManual {
+			manual = append(manual, row.UserRoleAssignment)
 		}
 	}
-	manual = append(manual, roleInternal.UserRoleAssignment{
+	manual = append(manual, database.UserRoleAssignment{
 		RoleID:        authz.BuiltInRoleAdmin,
 		EnvironmentID: nil,
 	})
@@ -889,7 +890,7 @@ func (s *UserService) grantDefaultAdminRole(ctx context.Context, adminUserID str
 
 func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *authz.PermissionSet, sources ...WriteSource) error {
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 			return err
 		}
 		if err := s.checkTargetPrivilege(ctx, tx, actorPerms, id); err != nil {
@@ -910,17 +911,17 @@ func (s *UserService) DeleteUser(ctx context.Context, id string, actorPerms *aut
 		if target.LdapID != nil && !target.Disabled && s.settingsService.GetBoolSetting(ctx, "ldapEnabled") {
 			return ErrLdapUserNotDisabled
 		}
-		targetPerms, err := s.roleService.ResolveUserPermissionsInDB(ctx, tx, id)
+		targetPerms, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, database.New(tx.Statement.ConnPool), []string{id})
 		if err != nil {
 			return fmt.Errorf("failed to resolve target permissions: %w", err)
 		}
 		if deleteErr := tx.Delete(&User{}, "id = ?", id).Error; deleteErr != nil {
 			return fmt.Errorf("failed to delete user: %w", deleteErr)
 		}
-		if !targetPerms.IsGlobalAdmin() {
+		if !targetPerms[id].IsGlobalAdmin() {
 			return nil
 		}
-		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
 	})
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		return ErrCannotRemoveLastAdmin
@@ -951,7 +952,7 @@ func (s *UserService) ListUsersPaginated(ctx context.Context, params pagination.
 	}
 
 	result := s.toUserResponseDtos(ctx, users)
-	if total, countErr := s.roleService.CountGlobalAdmins(ctx, s.db.DB, ""); countErr == nil && total == 1 {
+	if admins, adminsErr := roleInternal.GlobalAdminsInDB(ctx, s.db.Queries, database.ListGlobalGrantsParams{}); adminsErr == nil && len(admins) == 1 {
 		for i := range result {
 			if result[i].IsGlobalAdmin {
 				result[i].CanDelete = false
@@ -964,11 +965,11 @@ func (s *UserService) ListUsersPaginated(ctx context.Context, params pagination.
 func (s *UserService) ToUserResponseDto(ctx context.Context, u User) (types.User, error) {
 	dto := s.toUserResponseDtos(ctx, []User{u})[0]
 	if dto.IsGlobalAdmin {
-		remaining, err := s.roleService.CountGlobalAdmins(ctx, s.db.DB, u.ID)
+		remaining, err := roleInternal.GlobalAdminsInDB(ctx, s.db.Queries, database.ListGlobalGrantsParams{ExcludedUserID: u.ID})
 		if err != nil {
 			return types.User{}, fmt.Errorf("failed to check whether user can be deleted: %w", err)
 		}
-		dto.CanDelete = remaining > 0
+		dto.CanDelete = len(remaining) > 0
 	}
 	return dto, nil
 }
@@ -988,17 +989,14 @@ func (s *UserService) toUserResponseDtos(ctx context.Context, users []User) []ty
 		slog.ErrorContext(ctx, "failed to load user assignments", "error", err)
 	}
 	for _, r := range rows {
-		var roleName string
-		if r.Role != nil {
-			roleName = r.Role.Name
-		}
-		assignments[r.UserID] = append(assignments[r.UserID], types.RoleAssignmentSummary{ //exhaustruct:enforce
-			RoleID:        r.RoleID,
-			RoleName:      roleName,
-			EnvironmentID: r.EnvironmentID,
-			ResourceType:  r.ResourceType,
-			ResourceID:    r.ResourceID,
-			Source:        r.Source,
+		a := r.UserRoleAssignment
+		assignments[a.UserID] = append(assignments[a.UserID], types.RoleAssignmentSummary{ //exhaustruct:enforce
+			RoleID:        a.RoleID,
+			RoleName:      r.RoleName,
+			EnvironmentID: a.EnvironmentID,
+			ResourceType:  a.ResourceType,
+			ResourceID:    a.ResourceID,
+			Source:        a.Source,
 		})
 	}
 	groups := s.userGroups(ctx, ids)

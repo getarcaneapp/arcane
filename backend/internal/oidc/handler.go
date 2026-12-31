@@ -9,8 +9,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	kit "kit.getarcane.app"
-
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -391,18 +389,7 @@ func (h *OidcHandler) UpdateOidcRoleMapping(ctx context.Context, input *UpdateOi
 	if err != nil {
 		return nil, huma.Error400BadRequest("invalid request body")
 	}
-	current, err := h.roleService.GetOidcMapping(ctx, input.ID)
-	if err != nil {
-		apiErr := common.ToAPIError(err)
-		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-	}
-	mapping, err := h.roleService.UpdateOidcMapping(
-		ctx,
-		input.ID,
-		kit.Ternary(submitted["claimValue"], input.Body.ClaimValue, current.ClaimValue),
-		kit.Ternary(submitted["roleId"], input.Body.RoleID, current.RoleID),
-		kit.Ternary(submitted["environmentId"], input.Body.EnvironmentID, current.EnvironmentID),
-	)
+	mapping, err := h.roleService.UpdateOidcMapping(ctx, input.ID, input.Body, submitted)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -431,7 +418,7 @@ func (h *OidcHandler) DeleteOidcRoleMapping(ctx context.Context, input *DeleteOi
 	return out, nil
 }
 
-func toOidcMappingDTO(m *roleInternal.OidcRoleMapping) types.OidcRoleMapping {
+func toOidcMappingDTO(m *database.OidcRoleMapping) types.OidcRoleMapping {
 	return types.OidcRoleMapping{
 		ID:            m.ID,
 		ClaimValue:    m.ClaimValue,

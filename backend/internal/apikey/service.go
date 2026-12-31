@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"gorm.io/gorm"
 
@@ -122,7 +123,7 @@ func (s *ApiKeyService) BackfillApiKeyPermissions(ctx context.Context) error {
 			keyIDs = append(keyIDs, key.ID)
 		}
 		var grantedKeyIDs []string
-		if err := tx.Model(&roleInternal.ApiKeyPermission{}).Where("api_key_id IN ?", keyIDs).Distinct().Pluck("api_key_id", &grantedKeyIDs).Error; err != nil {
+		if err := tx.Model(&database.ApiKeyPermission{}).Where("api_key_id IN ?", keyIDs).Distinct().Pluck("api_key_id", &grantedKeyIDs).Error; err != nil {
 			return fmt.Errorf("failed to count permissions for bootstrap api keys: %w", err)
 		}
 		for _, key := range keys {
@@ -134,7 +135,8 @@ func (s *ApiKeyService) BackfillApiKeyPermissions(ctx context.Context) error {
 				return err
 			}
 			for _, p := range perms {
-				if createKeyPermissionErr := tx.Create(&roleInternal.ApiKeyPermission{
+				if createKeyPermissionErr := tx.Create(&database.ApiKeyPermission{
+					ID:            uuid.New().String(),
 					ApiKeyID:      key.ID,
 					Permission:    p,
 					EnvironmentID: key.EnvironmentID,
@@ -159,10 +161,11 @@ func (s *ApiKeyService) backfillPermsForKey(ctx context.Context, tx *gorm.DB, ke
 		}
 		return nil, fmt.Errorf("failed to load api key owner: %w", err)
 	}
-	ps, err := s.roleService.ResolveUserPermissionsInDB(ctx, tx, owner.ID)
+	sets, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, database.New(tx.Statement.ConnPool), []string{owner.ID})
 	if err != nil {
 		return nil, err
 	}
+	ps := sets[owner.ID]
 	seen := make(map[string]struct{}, len(ps.Global))
 	for p := range ps.Global {
 		seen[p] = struct{}{}
@@ -325,7 +328,8 @@ func (s *ApiKeyService) CreateApiKey(ctx context.Context, userID string, callerP
 		if created, createErr = s.createAPIKeyWithRawKey(ctx, tx, &userID, rawKey, req, nil, nil, ApiKeyKindScoped); createErr != nil {
 			return createErr
 		}
-		if setApiKeyPermissionsErr := s.roleService.SetApiKeyPermissionsInDB(ctx, tx, created.ID, toApiKeyPermissionRows(created.ID, grants)); setApiKeyPermissionsErr != nil {
+		rows := toApiKeyPermissionRows(created.ID, grants)
+		if setApiKeyPermissionsErr := s.roleService.SetApiKeyPermissionsInDB(ctx, database.New(tx.Statement.ConnPool), created.ID, rows); setApiKeyPermissionsErr != nil {
 			return fmt.Errorf("failed to persist api key permissions: %w", setApiKeyPermissionsErr)
 		}
 		return nil
@@ -388,10 +392,10 @@ func expandApiKeyGrants(grants []types.ApiKeyPermissionGrant) []types.ApiKeyPerm
 	return out
 }
 
-func toApiKeyPermissionRows(apiKeyID string, grants []types.ApiKeyPermissionGrant) []roleInternal.ApiKeyPermission {
-	out := make([]roleInternal.ApiKeyPermission, len(grants))
+func toApiKeyPermissionRows(apiKeyID string, grants []types.ApiKeyPermissionGrant) []database.ApiKeyPermission {
+	out := make([]database.ApiKeyPermission, len(grants))
 	for i, g := range grants {
-		out[i] = roleInternal.ApiKeyPermission{
+		out[i] = database.ApiKeyPermission{
 			ApiKeyID:      apiKeyID,
 			Permission:    g.Permission,
 			EnvironmentID: g.EnvironmentID,
@@ -726,11 +730,11 @@ func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedAp
 		if created, createErr = s.createAPIKeyWithRawKey(ctx, tx, nil, rawKey, types.ApiKey{Name: opts.Name}, &opts.ManagedBy, nil, ApiKeyKindScoped); createErr != nil {
 			return createErr
 		}
-		grants := make([]roleInternal.ApiKeyPermission, len(opts.Permissions))
+		grants := make([]database.ApiKeyPermission, len(opts.Permissions))
 		for i, permission := range opts.Permissions {
-			grants[i] = roleInternal.ApiKeyPermission{ApiKeyID: created.ID, Permission: permission}
+			grants[i] = database.ApiKeyPermission{ApiKeyID: created.ID, Permission: permission}
 		}
-		return s.roleService.SetApiKeyPermissionsInDB(ctx, tx, created.ID, grants)
+		return s.roleService.SetApiKeyPermissionsInDB(ctx, database.New(tx.Statement.ConnPool), created.ID, grants)
 	}); txErr != nil {
 		return nil, txErr
 	}
@@ -782,9 +786,9 @@ func (s *ApiKeyService) CreateEnvironmentApiKey(ctx context.Context, environment
 		return nil, err
 	}
 	all := authz.AllPermissions()
-	grants := make([]roleInternal.ApiKeyPermission, len(all))
+	grants := make([]database.ApiKeyPermission, len(all))
 	for i, p := range all {
-		grants[i] = roleInternal.ApiKeyPermission{
+		grants[i] = database.ApiKeyPermission{
 			ApiKeyID:      created.ID,
 			Permission:    p,
 			EnvironmentID: &environmentID,
@@ -933,7 +937,7 @@ func (s *ApiKeyService) UpdateApiKey(ctx context.Context, callerPerms *authz.Per
 			return fmt.Errorf("failed to update API key: %w", err)
 		}
 		if change.Submitted["permissions"] {
-			if err := s.roleService.SetApiKeyPermissionsInDB(ctx, tx, ak.ID, toApiKeyPermissionRows(ak.ID, grants)); err != nil {
+			if err := s.roleService.SetApiKeyPermissionsInDB(ctx, database.New(tx.Statement.ConnPool), ak.ID, toApiKeyPermissionRows(ak.ID, grants)); err != nil {
 				return fmt.Errorf("failed to update api key permissions: %w", err)
 			}
 			permissionsUpdated = true
@@ -965,7 +969,7 @@ func (s *ApiKeyService) UpdateApiKey(ctx context.Context, callerPerms *authz.Per
 }
 
 func (s *ApiKeyService) loadKeyGrants(ctx context.Context, apiKeyID string) []types.ApiKeyPermissionGrant {
-	var rows []roleInternal.ApiKeyPermission
+	var rows []database.ApiKeyPermission
 	if err := s.db.WithContext(ctx).Where("api_key_id = ?", apiKeyID).Find(&rows).Error; err != nil {
 		slog.WarnContext(ctx, "failed to load api key permission grants", "apiKeyId", apiKeyID, "error", err)
 		return nil

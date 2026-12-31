@@ -50,7 +50,8 @@ func (s *FederatedCredentialService) CreatePlaywrightCredential(ctx context.Cont
 			return fmt.Errorf("failed to create federated e2e credential: %w", err)
 		}
 
-		assignment := roleInternal.UserRoleAssignment{
+		assignment := database.UserRoleAssignment{
+			ID:     uuid.New().String(),
 			UserID: serviceUser.ID,
 			RoleID: credential.RoleID,
 			Source: roleInternal.RoleAssignmentSourceManual,

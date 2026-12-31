@@ -566,7 +566,8 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *us
 	}
 
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, localUser.ID, roleInternal.RoleAssignmentSourceOidc, roleInternal.MappedAssignments(mappings, groups)); assignErr != nil {
+		assignments := roleInternal.MappedAssignments(mappings, groups)
+		if assignErr := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), localUser.ID, roleInternal.RoleAssignmentSourceOidc, assignments); assignErr != nil {
 			return assignErr
 		}
 		claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, tx)
@@ -581,7 +582,7 @@ func (s *AuthService) syncOidcRoleAssignments(ctx context.Context, localUser *us
 		}); groupErr != nil {
 			return groupErr
 		}
-		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
 	})
 	if errors.Is(err, common.ErrNoGlobalAdminRemains) {
 		slog.WarnContext(ctx, "OIDC role sync would remove the last global admin; keeping existing assignments", "userId", localUser.ID)

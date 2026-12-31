@@ -8,6 +8,15 @@ import (
 	"time"
 )
 
+type ApiKeyPermission struct {
+	ID            string
+	ApiKeyID      string
+	Permission    string
+	EnvironmentID *string
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+}
+
 type ApnsDevice struct {
 	ID             string
 	UserID         string
@@ -174,6 +183,16 @@ type NotificationSetting struct {
 	UpdatedAt *time.Time
 }
 
+type OidcRoleMapping struct {
+	ID            string
+	ClaimValue    string
+	RoleID        string
+	EnvironmentID *string
+	Source        string
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+}
+
 type RemoteDestination struct {
 	ID              string
 	Name            string
@@ -191,6 +210,16 @@ type RemoteDestination struct {
 	HostKey         string
 }
 
+type Role struct {
+	ID          string
+	Name        string
+	Description *string
+	Permissions StringSlice
+	BuiltIn     bool
+	CreatedAt   time.Time
+	UpdatedAt   *time.Time
+}
+
 type TemplateRegistry struct {
 	ID          string
 	Name        string
@@ -199,6 +228,18 @@ type TemplateRegistry struct {
 	Description *string
 	CreatedAt   time.Time
 	UpdatedAt   *time.Time
+}
+
+type UserRoleAssignment struct {
+	ID            string
+	UserID        string
+	RoleID        string
+	EnvironmentID *string
+	Source        string
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+	ResourceType  *string
+	ResourceID    *string
 }
 
 type UserSession struct {

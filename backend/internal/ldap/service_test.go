@@ -195,7 +195,7 @@ func (e *testEnv) assignments(t *testing.T, userID string) []string {
 	require.NoError(t, err)
 	out := make([]string, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, row.Source+":"+row.RoleID)
+		out = append(out, row.UserRoleAssignment.Source+":"+row.UserRoleAssignment.RoleID)
 	}
 	return out
 }
@@ -251,7 +251,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 		BaseModel: database.BaseModel{ID: "root"},
 		Username:  "root",
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "root", roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "root", roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
 	env.createUser(t, userInternal.User{
 		BaseModel: database.BaseModel{ID: "alice-id"},
 		Username:  "alice-old",
@@ -352,7 +352,7 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 		Username: "old",
 		LdapID:   new("old"),
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
 	require.NoError(t, env.db.Create(&groupInternal.Group{ID: "team", Name: "team"}).Error)
 	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
 	require.NoError(t, env.db.Create(&groupInternal.GroupRoleAssignment{GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
@@ -364,7 +364,7 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 	fake.users = fake.users[1:]
 	require.NoError(t, env.service.SyncAll(ctx))
 	assert.True(t, env.findUser(t, "id = ?", "old").Disabled)
-	require.NoError(t, env.roles.AssertGlobalAdminExists(ctx, env.db.DB))
+	require.NoError(t, env.roles.AssertGlobalAdminExists(ctx, env.db.Queries))
 }
 
 func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
@@ -384,7 +384,7 @@ func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
 		Username:  "boss",
 		LdapID:    new("u-boss"),
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "boss-id", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "boss-id", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
 	env.createUser(t, userInternal.User{
 		BaseModel: database.BaseModel{ID: "gone-id"},
 		Username:  "gone",
@@ -429,7 +429,7 @@ func TestSyncAllWithoutGroupNameAttributeKeepsRoles(t *testing.T) {
 		Username:  "alice",
 		LdapID:    new("u-alice"),
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "alice-id", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "alice-id", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
 
 	require.NoError(t, env.service.SyncAll(ctx))
 

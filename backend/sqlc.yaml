@@ -114,3 +114,6 @@ sql:
           - column: apns_devices.environment_ids
             go_type:
               type: StringSlice
+          - column: roles.permissions
+            go_type:
+              type: StringSlice

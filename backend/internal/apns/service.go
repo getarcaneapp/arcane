@@ -640,18 +640,17 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		return nil, nil
 	}
 
-	db := s.db.WithContext(ctx)
-	permissions, err := roleInternal.ResolvePermissionsForUsersInDB(db, slices.Collect(maps.Keys(userIDs)))
+	permissions, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, s.db.Queries, slices.Collect(maps.Keys(userIDs)))
 	if err != nil {
 		// A malformed role should only exclude the affected users.
 		permissions = make(map[string]*authz.PermissionSet, len(userIDs))
 		for id := range userIDs {
-			ps, resolveErr := s.roles.ResolveUserPermissionsInDB(ctx, db, id)
+			ps, resolveErr := roleInternal.ResolvePermissionsForUsersInDB(ctx, s.db.Queries, []string{id})
 			if resolveErr != nil {
 				slog.WarnContext(ctx, "Skipping push device: cannot resolve permissions", "userId", id, "error", resolveErr)
 				continue
 			}
-			permissions[id] = ps
+			permissions[id] = ps[id]
 		}
 	}
 

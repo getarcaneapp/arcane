@@ -119,7 +119,7 @@ func createDefaultAdminUser(t *testing.T, ctx context.Context, service *ApiKeySe
 
 func grantAPIKeyTestAdmin(t *testing.T, ctx context.Context, service *ApiKeyService, userID string) {
 	t.Helper()
-	require.NoError(t, service.roleService.ReplaceUserAssignments(ctx, userID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, service.roleService.ReplaceUserAssignments(ctx, userID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin},
 	}))
 }
@@ -178,7 +178,7 @@ func TestUpdateApiKeyRollsBackMetadataWhenPermissionUpdateFails(t *testing.T) {
 	})
 	service := NewApiKeyService(db, userSvc, roleSvc)
 	admin := createTestAPIKeyUser(t, ctx, userSvc, "admin-update-rollback", "admin-update-rollback")
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, admin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, admin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin, EnvironmentID: nil},
 	}))
 
@@ -571,7 +571,7 @@ func TestCreateEnvironmentApiKeySeedsAllPermissionsScopedToEnv(t *testing.T) {
 	})
 	service := NewApiKeyService(db, userSvc, roleSvc)
 	admin := createTestAPIKeyUser(t, ctx, userSvc, "admin-env-bootstrap", "admin-env-bootstrap")
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, admin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, admin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin, EnvironmentID: nil},
 	}))
 
@@ -580,7 +580,7 @@ func TestCreateEnvironmentApiKeySeedsAllPermissionsScopedToEnv(t *testing.T) {
 	created, err := service.CreateEnvironmentApiKey(ctx, envID)
 	require.NoError(t, err)
 
-	var grants []roleInternal.ApiKeyPermission
+	var grants []database.ApiKeyPermission
 	require.NoError(t, db.WithContext(ctx).Where("api_key_id = ?", created.ID).Find(&grants).Error)
 	envPerms := make(map[string]struct{}, len(grants))
 	for _, grant := range grants {
@@ -628,7 +628,8 @@ func TestBackfillApiKeyPermissionsRepairsExistingBootstrapKey(t *testing.T) {
 		UserID:    &owner.ID,
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&scopedKey).Error)
-	require.NoError(t, db.WithContext(ctx).Create(&roleInternal.ApiKeyPermission{
+	require.NoError(t, db.WithContext(ctx).Create(&database.ApiKeyPermission{
+		ID:         "grant",
 		ApiKeyID:   scopedKey.ID,
 		Permission: authz.PermTemplatesRead,
 	}).Error)
@@ -638,11 +639,11 @@ func TestBackfillApiKeyPermissionsRepairsExistingBootstrapKey(t *testing.T) {
 	var keys []ApiKey
 	require.NoError(t, db.WithContext(ctx).Where("environment_id = ?", envID).Find(&keys).Error)
 	require.Len(t, keys, 1)
-	var grants []roleInternal.ApiKeyPermission
+	var grants []database.ApiKeyPermission
 	require.NoError(t, db.WithContext(ctx).Where("api_key_id = ? AND environment_id = ?", keys[0].ID, envID).Find(&grants).Error)
 	require.Len(t, grants, len(authz.AllPermissions()))
 
-	var scopedPerms []roleInternal.ApiKeyPermission
+	var scopedPerms []database.ApiKeyPermission
 	require.NoError(t, db.WithContext(ctx).Where("api_key_id = ?", scopedKey.ID).Find(&scopedPerms).Error)
 	require.Len(t, scopedPerms, 1)
 	require.Equal(t, authz.PermTemplatesRead, scopedPerms[0].Permission)

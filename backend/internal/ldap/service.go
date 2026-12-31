@@ -182,15 +182,15 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to list role mappings: %w", err)
 	}
-	roles, err := s.roleService.ListAllRoles(ctx)
+	roles, err := s.db.ListAllRoles(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to list roles: %w", err)
 	}
 
 	var synced []syncedUser
 	var removed []string
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if lockErr := s.roleService.LockGlobalAdminGuard(tx); lockErr != nil {
+		if lockErr := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); lockErr != nil {
 			return lockErr
 		}
 		var existing []userInternal.User
@@ -210,7 +210,7 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 		if !syncRoles && len(missing) == 0 {
 			return nil
 		}
-		admins, loadErr := roleInternal.GlobalAdminsInDB(ctx, tx)
+		admins, loadErr := roleInternal.GlobalAdminsInDB(ctx, database.New(tx.Statement.ConnPool), database.ListGlobalGrantsParams{})
 		if loadErr != nil {
 			return loadErr
 		}
@@ -497,7 +497,7 @@ func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing
 			if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), u.ID, ""); err != nil {
 				return nil, fmt.Errorf("failed to revoke sessions of LDAP user %s: %w", u.Username, err)
 			}
-			if err := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, u.ID, roleInternal.RoleAssignmentSourceLdap, nil); err != nil {
+			if err := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), u.ID, roleInternal.RoleAssignmentSourceLdap, nil); err != nil {
 				return nil, fmt.Errorf("failed to clear roles of LDAP user %s: %w", u.Username, err)
 			}
 			if err := groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{UserID: u.ID, Source: groupInternal.SourceLdap}); err != nil {
@@ -523,8 +523,8 @@ func (s *LdapService) assignRoles(
 	ctx context.Context,
 	tx *gorm.DB,
 	synced []syncedUser,
-	mappings []roleInternal.OidcRoleMapping,
-	roles []roleInternal.Role,
+	mappings []database.OidcRoleMapping,
+	roles []database.Role,
 	globalAdmins roleInternal.GlobalAdminSet,
 ) error {
 	permissions := make(map[string][]string, len(roles))
@@ -579,7 +579,7 @@ func (s *LdapService) assignRoles(
 		current[g.UserID][g] = struct{}{}
 	}
 	// Grant new global admins before revoking old ones so a handoff passes the last-admin guard.
-	assigned := make([][]roleInternal.UserRoleAssignment, len(synced))
+	assigned := make([][]database.UserRoleAssignment, len(synced))
 	admins := make([]int, 0, len(synced))
 	others := make([]int, 0, len(synced))
 	for i, u := range synced {
@@ -619,7 +619,7 @@ func (s *LdapService) assignRoles(
 		if err := tx.SavePoint(syncSavepoint).Error; err != nil {
 			return fmt.Errorf("failed to create savepoint: %w", err)
 		}
-		err := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, u.id, roleInternal.RoleAssignmentSourceLdap, assigned[i])
+		err := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), u.id, roleInternal.RoleAssignmentSourceLdap, assigned[i])
 		if err == nil {
 			err = groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{
 				ClaimGroups: claimGroups,
@@ -629,7 +629,7 @@ func (s *LdapService) assignRoles(
 			})
 		}
 		if err == nil {
-			err = globalAdmins.RefreshUser(ctx, tx, u.id)
+			err = globalAdmins.RefreshUser(ctx, database.New(tx.Statement.ConnPool), u.id)
 		}
 		if _, settleErr := settle(ctx, tx, u.username, err); settleErr != nil {
 			return fmt.Errorf("failed to sync roles for LDAP user %s: %w", u.username, settleErr)
