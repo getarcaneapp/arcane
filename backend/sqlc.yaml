@@ -138,3 +138,12 @@ sql:
           - column: federated_credentials.token_ttl_seconds
             go_type:
               type: int
+          - column: passkeys.transports
+            go_type:
+              type: StringSlice
+          - column: passkeys.sign_count
+            go_type:
+              type: uint32
+          - column: totp_credentials.last_used_step
+            go_type:
+              type: uint64

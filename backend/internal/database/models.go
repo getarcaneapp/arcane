@@ -47,6 +47,22 @@ type ApnsDevice struct {
 	LastSeenAt     *time.Time
 }
 
+type AuthTransaction struct {
+	ID          string
+	Kind        string
+	UserID      string
+	SessionID   *string
+	Source      string
+	UserAgent   *string
+	IpAddress   *string
+	SecretHash  *string
+	Status      string
+	ExpiresAt   time.Time
+	CompletedAt *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   *time.Time
+}
+
 type ComposeTemplate struct {
 	ID                   string
 	Name                 string
@@ -268,6 +284,46 @@ type OidcRoleMapping struct {
 	Source        string
 	CreatedAt     time.Time
 	UpdatedAt     *time.Time
+}
+
+type Passkey struct {
+	ID                            string
+	UserID                        string
+	RpID                          string
+	CredentialID                  []byte
+	PublicKey                     []byte
+	AttestationType               *string
+	AttestationFormat             *string
+	Transports                    StringSlice
+	Aaguid                        []byte
+	SignCount                     uint32
+	BackupEligible                bool
+	BackupState                   bool
+	CloneWarning                  bool
+	AuthenticatorAttachment       *string
+	AttestationClientDataJson     []byte
+	AttestationClientDataHash     []byte
+	AttestationAuthenticatorData  []byte
+	AttestationPublicKeyAlgorithm *int64
+	AttestationObject             []byte
+	Name                          string
+	LastUsedAt                    *time.Time
+	CreatedAt                     time.Time
+	UpdatedAt                     *time.Time
+}
+
+type PasskeyCeremony struct {
+	ID                string
+	Purpose           string
+	UserID            *string
+	SessionID         *string
+	AuthTransactionID *string
+	RpID              string
+	SessionData       string
+	ExpiresAt         time.Time
+	ConsumedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         *time.Time
 }
 
 type RemoteDestination struct {
