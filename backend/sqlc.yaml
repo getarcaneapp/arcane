@@ -17,7 +17,7 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
-        initialisms: [id, url, aws, ecr, ssl, cpu]
+        initialisms: [id, url, aws, ecr, ssl, cpu, ssh]
         rename:
           kv: KVEntry
           s3_destination: RemoteDestination

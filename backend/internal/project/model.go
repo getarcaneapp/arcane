@@ -15,7 +15,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
-	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/types/v3"
 )
 
@@ -78,7 +77,7 @@ type (
 		database.BaseModel
 
 		Environment    *environmentInternal.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
-		Repository     *gitrepoInternal.GitRepository   `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
+		Repository     *database.GitRepository          `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
 		ProjectID      *string                          `json:"projectId,omitempty" sortable:"true"`
 		Project        *Project                         `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
 		ParentSyncID   *string                          `json:"parentSyncId,omitempty" gorm:"column:parent_sync_id;index:idx_gitops_syncs_parent_sync_id"`

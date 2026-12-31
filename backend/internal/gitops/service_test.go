@@ -185,7 +185,7 @@ func TestGitOpsSyncService_CleanupOrphanedSyncsOnStartup_DeletesOnlyOrphans(t *t
 		ID:            liveSyncID,
 		Name:          "live",
 		EnvironmentID: "env-live",
-		Repository:    &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:    &database.GitRepository{ID: "repo-1"},
 		ComposePath:   "compose.yml",
 		ProjectName:   "live",
 		SyncInterval:  15,
@@ -239,7 +239,7 @@ func TestGitOpsSyncService_RegisterAutoSyncJobsOnStartup_SkipsOrphans(t *testing
 		ID:            "sync-live",
 		Name:          "live",
 		EnvironmentID: "env-live",
-		Repository:    &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:    &database.GitRepository{ID: "repo-1"},
 		ComposePath:   "compose.yml",
 		ProjectName:   "live",
 		AutoSync:      true,
@@ -262,7 +262,7 @@ func TestGitOpsSyncService_DeleteSync_SucceedsWhenEnvironmentMismatched(t *testi
 		ID:           "sync-env-mismatch",
 		Name:         "corrupt-sync",
 		Environment:  &environmentInternal.Environment{ID: "5"},
-		Repository:   &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:   &database.GitRepository{ID: "repo-1"},
 		ProjectName:  "demo-project",
 		SyncInterval: 60,
 	}
@@ -285,7 +285,7 @@ func TestGitOpsSyncService_DeleteSync_ClearsOrphanedManagedFlag(t *testing.T) {
 		ID:           syncID,
 		Name:         "demo-sync",
 		Environment:  &environmentInternal.Environment{ID: "0"},
-		Repository:   &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:   &database.GitRepository{ID: "repo-1"},
 		ProjectName:  "demo-project",
 		SyncInterval: 60,
 	}
@@ -582,13 +582,13 @@ func setupGitOpsBackupTestService(t *testing.T) *backupTestEnv {
 	})
 
 	require.NoError(t, db.Create(&environmentInternal.Environment{ID: "0"}).Error)
-	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
+	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{
 		ID:       "repo-backup",
 		Name:     "backup-remote",
 		URL:      "https://git.example.com/backup.git",
 		AuthType: "none",
 		Enabled:  true,
-	}).Error)
+	}))
 
 	projectPath := filepath.Join(projectsDir, "demo-project")
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
@@ -904,7 +904,7 @@ func setupGitOpsDeleteSwarmStackTest(t *testing.T) (*GitOpsSyncService, *databas
 		ID:           "sync-swarm-stack",
 		Name:         "demo-sync",
 		Environment:  &environmentInternal.Environment{ID: "0"},
-		Repository:   &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:   &database.GitRepository{ID: "repo-1"},
 		ComposePath:  "stack.yaml",
 		ProjectName:  "demo-stack",
 		TargetType:   "swarm_stack",

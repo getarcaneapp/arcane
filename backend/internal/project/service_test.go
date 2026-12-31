@@ -55,7 +55,6 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
@@ -961,7 +960,7 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 			syncRecord := GitOpsSync{
 				ID:             "sync-redeploy",
 				Environment:    &environmentInternal.Environment{ID: "0"},
-				Repository:     &gitrepoInternal.GitRepository{ID: "repo-1"},
+				Repository:     &database.GitRepository{ID: "repo-1"},
 				ProjectID:      &projectRecord.ID,
 				ComposePath:    "compose.yaml",
 				RedeployPolicy: types.GitOpsRedeployPolicyAlways,
@@ -3853,7 +3852,7 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 		ID:            syncID,
 		Name:          "Radarr Sync",
 		Environment:   &environmentInternal.Environment{ID: "0"},
-		Repository:    &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:    &database.GitRepository{ID: "repo-1"},
 		ComposePath:   "apps/media/radarr.yaml",
 		ProjectName:   "Radarr",
 		ProjectID:     &syncProjectID,
@@ -5384,7 +5383,7 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 				ID:          syncID,
 				Name:        "gitops-" + tt.mode,
 				Environment: &environmentInternal.Environment{ID: "0"},
-				Repository:  &gitrepoInternal.GitRepository{ID: "repo-1"},
+				Repository:  &database.GitRepository{ID: "repo-1"},
 				Branch:      "main",
 				ComposePath: "compose.yaml",
 				TargetType:  "project",
@@ -6023,7 +6022,7 @@ func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
 		ID:                   syncID,
 		Name:                 "demo-sync",
 		Environment:          &environmentInternal.Environment{ID: "0"},
-		Repository:           &gitrepoInternal.GitRepository{ID: "repo-1"},
+		Repository:           &database.GitRepository{ID: "repo-1"},
 		Branch:               "main",
 		ComposePath:          "docker-compose.yaml",
 		TargetType:           "project",

@@ -20,7 +20,7 @@ import (
 
 	kit "kit.getarcane.app"
 
-	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	"getarcane.dev/arcane/v3/internal/database"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/internal/scheduler/entityjobs"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
@@ -172,13 +172,13 @@ func setupDiscoverTest(t *testing.T, files map[string]string) (*backupTestEnv, s
 	})
 
 	repoURL, repoDir, repo := initDiscoverTestRepo(t, files)
-	require.NoError(t, env.db.Create(&gitrepoInternal.GitRepository{
+	require.NoError(t, env.db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
 		ID:       "repo-monorepo",
 		Name:     "homelab",
 		URL:      repoURL,
 		AuthType: "none",
 		Enabled:  true,
-	}).Error)
+	}))
 	return env, repoDir, repo
 }
 

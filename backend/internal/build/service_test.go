@@ -84,23 +84,25 @@ func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) 
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
+		ID:                     "private-http",
 		Name:                   "private-http",
 		URL:                    "https://github.com/getarcaneapp/private-build.git",
 		AuthType:               "http",
-		Username:               "builder",
-		Token:                  encryptSecretForTest(t, "token-123"),
+		Username:               new("builder"),
+		Token:                  new(encryptSecretForTest(t, "token-123")),
 		SSHHostKeyVerification: "accept_new",
 		Enabled:                true,
-	})
-	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
+	}))
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
+		ID:                     "private-ssh",
 		Name:                   "private-ssh",
 		URL:                    "git@github.com:getarcaneapp/private-ssh.git",
 		AuthType:               "ssh",
-		SSHKey:                 encryptSecretForTest(t, "ssh-private-key"),
+		SSHKey:                 new(encryptSecretForTest(t, "ssh-private-key")),
 		SSHHostKeyVerification: "strict",
 		Enabled:                true,
-	})
+	}))
 
 	t.Run("http auth", func(t *testing.T) {
 		svc := &BuildService{
@@ -260,11 +262,6 @@ func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositorySe
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-}
-
-func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepoInternal.GitRepository) {
-	t.Helper()
-	require.NoError(t, db.WithContext(t.Context()).Create(&repository).Error)
 }
 
 func encryptSecretForTest(t *testing.T, value string) string {

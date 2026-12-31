@@ -89,6 +89,38 @@ type Event struct {
 	DeduplicationKey *string
 }
 
+type GitCredential struct {
+	ID        string
+	CreatedAt time.Time
+	UpdatedAt *time.Time
+	Name      string
+	Host      string
+	AuthType  string
+	Secret    string
+	Managed   bool
+}
+
+type GitRepository struct {
+	ID                     string
+	Name                   string
+	URL                    string
+	AuthType               string
+	Username               *string
+	Token                  *string
+	SSHKey                 *string
+	Description            *string
+	Enabled                bool
+	CreatedAt              time.Time
+	UpdatedAt              *time.Time
+	SSHHostKeyVerification string
+	CommitAuthorName       string
+	CommitAuthorEmail      string
+	SigningKey             string
+	SigningKeyPassphrase   string
+	Provider               string
+	CredentialID           *string
+}
+
 type ImageBuild struct {
 	ID              string
 	EnvironmentID   string

@@ -8,6 +8,8 @@ import (
 	"uuid"
 
 	"gorm.io/gorm"
+
+	kit "kit.getarcane.app"
 )
 
 type (
@@ -112,4 +114,16 @@ func (m BoolMap) Value() (driver.Value, error) {
 
 func (m *BoolMap) Scan(value any) error {
 	return JSONScan(m, value)
+}
+
+func (r GitRepository) HasToken() bool {
+	return kit.FromPtr(r.Token) != ""
+}
+
+func (r GitRepository) HasSshKey() bool {
+	return kit.FromPtr(r.SSHKey) != ""
+}
+
+func (r GitRepository) HasSigningKey() bool {
+	return r.SigningKey != ""
 }
