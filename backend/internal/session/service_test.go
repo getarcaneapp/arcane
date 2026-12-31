@@ -12,16 +12,16 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
 
 func TestSessionService_RotateRefreshTokenRequiresCurrentHash(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.Create(&userInternal.User{
-		ID:       "u-session",
-		Username: "session-user",
+	require.NoError(t, db.Create(&database.User{
+		ID:         "u-session",
+		Username:   "session-user",
+		TimeFormat: types.TimeFormatAuto,
 	}).Error)
 
 	sessionSvc := NewSessionService(db)
@@ -41,9 +41,10 @@ func TestSessionService_RotateRefreshTokenRequiresCurrentHash(t *testing.T) {
 func TestSessionService_DeleteExpiredSessions(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.Create(&userInternal.User{
-		ID:       "u-cleanup",
-		Username: "cleanup-user",
+	require.NoError(t, db.Create(&database.User{
+		ID:         "u-cleanup",
+		Username:   "cleanup-user",
+		TimeFormat: types.TimeFormatAuto,
 	}).Error)
 
 	sessionSvc := NewSessionService(db)

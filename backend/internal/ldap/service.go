@@ -35,6 +35,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/validation"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -172,7 +173,7 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 		return err
 	}
 	var managed int64
-	if countErr := s.db.WithContext(ctx).Model(&userInternal.User{}).Where("ldap_id IS NOT NULL").Count(&managed).Error; countErr != nil {
+	if countErr := s.db.WithContext(ctx).Model(&database.User{}).Where("ldap_id IS NOT NULL").Count(&managed).Error; countErr != nil {
 		return fmt.Errorf("failed to count LDAP users: %w", countErr)
 	}
 	if len(snapshot.users) == 0 && managed > 0 {
@@ -193,16 +194,16 @@ func (s *LdapService) SyncAll(ctx context.Context) error {
 		if lockErr := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); lockErr != nil {
 			return lockErr
 		}
-		var existing []userInternal.User
+		var existing []database.User
 		if findErr := tx.Where("ldap_id IS NOT NULL").Find(&existing).Error; findErr != nil {
 			return fmt.Errorf("failed to load LDAP users: %w", findErr)
 		}
 		var stageErr error
-		if synced, stageErr = upsertUsers(ctx, tx, snapshot.users, existing, snapshot.memberships); stageErr != nil {
+		if synced, stageErr = s.upsertUsers(ctx, tx, snapshot.users, existing, snapshot.memberships); stageErr != nil {
 			return stageErr
 		}
 		softDelete := cfg.LdapSoftDeleteUsers.IsTrue()
-		missing := slices.DeleteFunc(existing, func(u userInternal.User) bool {
+		missing := slices.DeleteFunc(existing, func(u database.User) bool {
 			_, present := snapshot.present[kit.FromPtr(u.LdapID)]
 			return present || (softDelete && u.Disabled)
 		})
@@ -413,8 +414,8 @@ func fetchMemberships(ctx context.Context, conn directory, cfg *settingsInternal
 	return memberships, nil
 }
 
-func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existing []userInternal.User, memberships map[string][]string) ([]syncedUser, error) {
-	byLdapID := make(map[string]userInternal.User, len(existing))
+func (s *LdapService) upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existing []database.User, memberships map[string][]string) ([]syncedUser, error) {
+	byLdapID := make(map[string]database.User, len(existing))
 	for _, u := range existing {
 		byLdapID[kit.FromPtr(u.LdapID)] = u
 	}
@@ -423,7 +424,7 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 	for _, d := range desired {
 		current := byLdapID[d.ldapID]
 		if current.ID == "" || current.Username != d.username {
-			claimErr := userInternal.ClaimUsername(tx, d.username, current.ID)
+			claimErr := s.userService.ClaimUsername(ctx, database.New(tx.Statement.ConnPool), d.username, current.ID)
 			if errors.Is(claimErr, userInternal.ErrUsernameTaken) {
 				slog.WarnContext(ctx, "Skipping LDAP user whose username is already used by another account", "username", d.username)
 				continue
@@ -433,7 +434,7 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 			}
 		}
 		var conflicts []string
-		if err := tx.Model(&userInternal.User{}).
+		if err := tx.Model(&database.User{}).
 			Where("id <> ?", current.ID).
 			Where("LOWER(email) = LOWER(?)", kit.FromPtr(d.email)).
 			Limit(1).
@@ -445,18 +446,15 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 			continue
 		}
 
-		values := userInternal.User{
-			BaseModel: database.BaseModel{
-				ID:        cmp.Or(current.ID, uuid.New().String()),
-				UpdatedAt: new(time.Now()),
-			},
+		values := database.User{
+			ID:          cmp.Or(current.ID, uuid.New().String()),
 			Username:    d.username,
+			DisplayName: new(normalization.Text(*d.displayName, normalization.TextOptions{Trim: true, NFC: true})),
 			Email:       d.email,
-			DisplayName: d.displayName,
+			CreatedAt:   time.Now(),
+			UpdatedAt:   new(time.Now()),
+			TimeFormat:  types.TimeFormatAuto,
 			LdapID:      new(d.ldapID),
-		}
-		if err := normalization.Normalize(&values); err != nil {
-			return nil, fmt.Errorf("failed to normalize LDAP user %s: %w", d.username, err)
 		}
 		switch {
 		case current.ID == "":
@@ -464,7 +462,7 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 				return nil, fmt.Errorf("failed to create LDAP user %s: %w", d.username, err)
 			}
 		case current.Disabled || current.Username != values.Username || kit.FromPtr(current.Email) != kit.FromPtr(values.Email) || kit.FromPtr(current.DisplayName) != kit.FromPtr(values.DisplayName):
-			if err := tx.Model(&userInternal.User{}).
+			if err := tx.Model(&database.User{}).
 				Where("id = ?", values.ID).
 				Select("username", "email", "display_name", "disabled", "updated_at").
 				Updates(&values).Error; err != nil {
@@ -484,14 +482,14 @@ func upsertUsers(ctx context.Context, tx *gorm.DB, desired []desiredUser, existi
 	return synced, nil
 }
 
-func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing []userInternal.User, softDelete bool, admins roleInternal.GlobalAdminSet) ([]string, error) {
+func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing []database.User, softDelete bool, admins roleInternal.GlobalAdminSet) ([]string, error) {
 	removed := make([]string, 0, len(missing))
 	for _, u := range missing {
 		if err := tx.SavePoint(syncSavepoint).Error; err != nil {
 			return nil, fmt.Errorf("failed to create savepoint: %w", err)
 		}
 		if softDelete {
-			if err := tx.Model(&userInternal.User{}).Where("id = ?", u.ID).Update("disabled", true).Error; err != nil {
+			if err := tx.Model(&database.User{}).Where("id = ?", u.ID).Update("disabled", true).Error; err != nil {
 				return nil, fmt.Errorf("failed to disable LDAP user %s: %w", u.Username, err)
 			}
 			if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), u.ID, ""); err != nil {
@@ -503,7 +501,7 @@ func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing
 			if err := groupInternal.SyncUserMembershipsInDB(ctx, database.New(tx.Statement.ConnPool), groupInternal.MembershipSync{UserID: u.ID, Source: groupInternal.SourceLdap}); err != nil {
 				return nil, fmt.Errorf("failed to clear group memberships of LDAP user %s: %w", u.Username, err)
 			}
-		} else if err := tx.Delete(&userInternal.User{}, "id = ?", u.ID).Error; err != nil {
+		} else if err := tx.Delete(&database.User{}, "id = ?", u.ID).Error; err != nil {
 			return nil, fmt.Errorf("failed to delete LDAP user %s: %w", u.Username, err)
 		}
 		applied, err := settle(ctx, tx, u.Username, admins.Remove(u.ID))

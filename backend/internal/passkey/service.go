@@ -33,7 +33,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/resources"
 	"getarcane.dev/types/v3"
 )
@@ -48,7 +47,7 @@ type (
 	}
 
 	AuthenticationCompletion struct {
-		User   *userInternal.User
+		User   *database.User
 		Meta   types.SessionMeta
 		Source string
 	}
@@ -62,7 +61,7 @@ type (
 	}
 
 	webAuthnUser struct {
-		model              userInternal.User
+		model              database.User
 		credentialModelIDs map[string]string
 		credentials        []webauthn.Credential
 	}
@@ -199,7 +198,7 @@ func (s *PasskeyService) loadWebAuthnUser(ctx context.Context, userID string) (*
 		return nil, ErrPasskeyTransaction
 	}
 
-	var user userInternal.User
+	var user database.User
 	if err := s.db.WithContext(ctx).Where("id = ?", userID).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPasskeyTransaction
@@ -297,7 +296,7 @@ func (s *PasskeyService) BeginPasskeyLogin(ctx context.Context) (*PasskeyChallen
 	}, nil
 }
 
-func (s *PasskeyService) BeginMFAAuthentication(ctx context.Context, user *userInternal.User, meta types.SessionMeta, source string) (*types.MFAChallenge, error) {
+func (s *PasskeyService) BeginMFAAuthentication(ctx context.Context, user *database.User, meta types.SessionMeta, source string) (*types.MFAChallenge, error) {
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
@@ -513,7 +512,7 @@ func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegis
 	return &summary, nil
 }
 
-func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID string, payload []byte) (*userInternal.User, error) {
+func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID string, payload []byte) (*database.User, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -579,7 +578,7 @@ func (s *PasskeyService) FinishMobilePasskeyLogin(ctx context.Context, ceremonyI
 	return &types.MobilePasskeyCompletion{TransactionID: transaction.ID, ExpiresAt: transaction.ExpiresAt}, nil
 }
 
-func (s *PasskeyService) ExchangeMobilePasskeyLogin(ctx context.Context, transactionID, codeVerifier string) (*userInternal.User, error) {
+func (s *PasskeyService) ExchangeMobilePasskeyLogin(ctx context.Context, transactionID, codeVerifier string) (*database.User, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
@@ -660,7 +659,7 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 
 	hash := kit.SHA256Hex(normalized)
 	var transaction AuthTransaction
-	var owner userInternal.User
+	var owner database.User
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(
 			clause.Locking{
@@ -810,15 +809,15 @@ func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oid
 		return nil, err
 	}
 	hasPassword := strings.TrimSpace(user.PasswordHash) != ""
-	hasOIDC := oidcEnabled && strings.TrimSpace(kit.FromPtr(user.OidcSubjectId)) != ""
+	hasOIDC := oidcEnabled && strings.TrimSpace(kit.FromPtr(user.OidcSubjectID)) != ""
 	return &types.PasskeyCapabilities{
-		PasskeyMFAEnabled:          user.PasskeyMFAEnabled,
+		PasskeyMFAEnabled:          user.PasskeyMfaEnabled,
 		PasskeyCount:               passkeyCount,
 		HasLocalPassword:           hasPassword,
 		HasOIDCFallback:            hasOIDC,
-		CanEnrollWithActiveSession: passkeyCount == 0 && !user.PasskeyMFAEnabled,
-		CanDeleteLastPasskey:       passkeyCount == 1 && (!user.PasskeyMFAEnabled || totpEnrolled) && (hasPassword || hasOIDC),
-		RequiresStepUp:             passkeyCount > 0 || user.PasskeyMFAEnabled,
+		CanEnrollWithActiveSession: passkeyCount == 0 && !user.PasskeyMfaEnabled,
+		CanDeleteLastPasskey:       passkeyCount == 1 && (!user.PasskeyMfaEnabled || totpEnrolled) && (hasPassword || hasOIDC),
+		RequiresStepUp:             passkeyCount > 0 || user.PasskeyMfaEnabled,
 	}, nil
 }
 
@@ -859,7 +858,7 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", req.UserID).First(&user).Error; err != nil {
 			return fmt.Errorf("failed to lock user for passkey deletion: %w", err)
 		}
@@ -867,7 +866,7 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 		if err := tx.Model(&Passkey{}).Where("user_id = ? AND rp_id = ?", req.UserID, s.rpID).Count(&count).Error; err != nil {
 			return fmt.Errorf("failed to count passkeys: %w", err)
 		}
-		if user.PasskeyMFAEnabled && count <= 1 {
+		if user.PasskeyMfaEnabled && count <= 1 {
 			totpEnrolled, err := totpEnrolledInDB(tx, req.UserID)
 			if err != nil {
 				return err
@@ -878,7 +877,7 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 		}
 		if count <= 1 {
 			hasPassword := strings.TrimSpace(user.PasswordHash) != ""
-			hasOIDC := req.OidcFallbackAllowed && strings.TrimSpace(kit.FromPtr(user.OidcSubjectId)) != ""
+			hasOIDC := req.OidcFallbackAllowed && strings.TrimSpace(kit.FromPtr(user.OidcSubjectID)) != ""
 			if !hasPassword && !hasOIDC {
 				return ErrPasskeyLastCredential
 			}
@@ -909,7 +908,7 @@ func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*type
 		return nil, err
 	}
 	return &types.MFAStatus{
-		Enabled:                user.PasskeyMFAEnabled,
+		Enabled:                user.PasskeyMfaEnabled,
 		TOTPEnabled:            totpEnrolled,
 		PasskeyCount:           passkeyCount,
 		RecoveryCodesRemaining: int(recoveryCodes),
@@ -925,7 +924,7 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 		return nil, err
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if lockMFAUserErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; lockMFAUserErr != nil {
 			return fmt.Errorf("failed to lock user for MFA enable: %w", lockMFAUserErr)
 		}
@@ -936,7 +935,7 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 		if count == 0 {
 			return ErrPasskeyNoCredential
 		}
-		if user.PasskeyMFAEnabled {
+		if user.PasskeyMfaEnabled {
 			return ErrPasskeyMFAAlreadyEnabled
 		}
 		return enableMFAInTx(tx, userID, rows)
@@ -949,7 +948,7 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 }
 
 func enableMFAInTx(tx *gorm.DB, userID string, recoveryCodes []PasskeyRecoveryCode) error {
-	if err := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", true).Error; err != nil {
+	if err := tx.Model(&database.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", true).Error; err != nil {
 		return fmt.Errorf("failed to enable MFA: %w", err)
 	}
 	if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
@@ -962,7 +961,7 @@ func enableMFAInTx(tx *gorm.DB, userID string, recoveryCodes []PasskeyRecoveryCo
 }
 
 func disableMFAInTx(tx *gorm.DB, userID string) error {
-	if err := tx.Model(&userInternal.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", false).Error; err != nil {
+	if err := tx.Model(&database.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", false).Error; err != nil {
 		return fmt.Errorf("failed to disable MFA: %w", err)
 	}
 	if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
@@ -979,11 +978,11 @@ func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, step
 		return err
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
 			return fmt.Errorf("failed to lock user for MFA disable: %w", err)
 		}
-		if !user.PasskeyMFAEnabled {
+		if !user.PasskeyMfaEnabled {
 			return ErrPasskeyMFANotEnabled
 		}
 		if err := disableMFAInTx(tx, userID); err != nil {
@@ -1010,11 +1009,11 @@ func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, se
 		return nil, err
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if loadRecoveryUserErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; loadRecoveryUserErr != nil {
 			return fmt.Errorf("failed to load user for recovery code regeneration: %w", loadRecoveryUserErr)
 		}
-		if !user.PasskeyMFAEnabled {
+		if !user.PasskeyMfaEnabled {
 			return ErrPasskeyMFANotEnabled
 		}
 		if clearRecoveryCodesErr := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; clearRecoveryCodesErr != nil {
@@ -1033,7 +1032,7 @@ func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, se
 
 func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) error {
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrPasskeyTransaction
@@ -1143,7 +1142,7 @@ func (s *PasskeyService) loadPendingTransaction(ctx context.Context, transaction
 	return &transaction, nil
 }
 
-func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transaction *AuthTransaction, purpose string, payload []byte) (*userInternal.User, error) {
+func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transaction *AuthTransaction, purpose string, payload []byte) (*database.User, error) {
 	if transaction == nil || len(payload) == 0 || len(payload) > maxPasskeyPayloadBytes {
 		return nil, ErrPasskeyResponse
 	}
@@ -1234,7 +1233,7 @@ func (s *PasskeyService) authorizeEnrollment(ctx context.Context, userID, sessio
 	if err != nil {
 		return err
 	}
-	if count == 0 && !user.PasskeyMFAEnabled {
+	if count == 0 && !user.PasskeyMfaEnabled {
 		return s.ensureActiveSession(ctx, userID, sessionID)
 	}
 	return s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken)
@@ -1248,8 +1247,8 @@ func discardPendingEnrollments(db *gorm.DB, userID string) error {
 	return nil
 }
 
-func (s *PasskeyService) loadUserModel(ctx context.Context, userID string) (*userInternal.User, error) {
-	var user userInternal.User
+func (s *PasskeyService) loadUserModel(ctx context.Context, userID string) (*database.User, error) {
+	var user database.User
 	if err := s.db.WithContext(ctx).Where("id = ?", userID).First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPasskeyTransaction

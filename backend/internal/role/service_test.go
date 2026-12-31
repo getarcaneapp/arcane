@@ -12,8 +12,8 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -247,10 +247,11 @@ func TestEffectiveGlobalAdminCountIgnoresEnvScopedAndServiceAccounts(t *testing.
 
 	globalAdmin := createTestUser(t, userSvc, "global-admin", "global-admin")
 	envScopedAdmin := createTestUser(t, userSvc, "env-scoped-admin", "env-scoped-admin")
-	serviceAdmin := &userInternal.User{
+	serviceAdmin := &database.User{
 		ID:               "service-admin",
 		Username:         "service-admin",
 		IsServiceAccount: true,
+		TimeFormat:       types.TimeFormatAuto,
 	}
 	require.NoError(t, userSvc.WithContext(ctx).Create(serviceAdmin).Error)
 
@@ -282,9 +283,9 @@ func setupUserAndRoleServices(t *testing.T) (*database.DB, *roleInternal.RoleSer
 	return db, roleService
 }
 
-func createTestUser(t *testing.T, db *database.DB, id, username string) *userInternal.User {
+func createTestUser(t *testing.T, db *database.DB, id, username string) *database.User {
 	t.Helper()
-	created := &userInternal.User{ID: id, Username: username}
+	created := &database.User{ID: id, Username: username, TimeFormat: types.TimeFormatAuto}
 	require.NoError(t, db.WithContext(t.Context()).Create(created).Error)
 	return created
 }

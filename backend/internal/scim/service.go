@@ -123,15 +123,15 @@ func (s *ScimService) ListUsers(ctx context.Context, opts ListOptions) (types.Sc
 	if err != nil {
 		return types.ScimListResponse[types.ScimUser]{}, err
 	}
-	query := s.db.WithContext(ctx).Model(&userInternal.User{}).Where("is_service_account = ? AND scim_external_id IS NOT NULL", false)
+	query := s.db.WithContext(ctx).Model(&database.User{}).Where("is_service_account = ? AND scim_external_id IS NOT NULL", false)
 	switch attribute {
 	case "username":
 		// RFC 7643 §4.1.1: userName is caseExact=false.
-		query = userInternal.WhereUsernameEqualFold(query, value)
+		query = query.Where(kit.Ternary(query.Name() == "sqlite", "casefold(username) = casefold(?)", "LOWER(username) = LOWER(?)"), value)
 	case "externalid":
 		query = query.Where("scim_external_id = ?", value)
 	}
-	users, total, err := listPage[userInternal.User](query, opts)
+	users, total, err := listPage[database.User](query, opts)
 	if err != nil {
 		return types.ScimListResponse[types.ScimUser]{}, err
 	}
@@ -338,13 +338,13 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 	return toResource(created, s.baseURL), nil
 }
 
-func (s *ScimService) linkOidcUser(ctx context.Context, desired userInternal.User, conflict error) (*userInternal.User, error) {
+func (s *ScimService) linkOidcUser(ctx context.Context, desired database.User, conflict error) (*database.User, error) {
 	subject := kit.FromPtr(desired.ScimExternalID)
 	if subject == "" {
 		return nil, conflict
 	}
 	var ids []string
-	if err := s.db.WithContext(ctx).Model(&userInternal.User{}).
+	if err := s.db.WithContext(ctx).Model(&database.User{}).
 		Where("oidc_subject_id = ? AND scim_external_id IS NULL AND is_service_account = ?", subject, false).
 		Limit(1).
 		Pluck("id", &ids).Error; err != nil {
@@ -353,9 +353,9 @@ func (s *ScimService) linkOidcUser(ctx context.Context, desired userInternal.Use
 	if len(ids) == 0 {
 		return nil, conflict
 	}
-	linked, err := s.userService.UpdateProvisionedUser(ctx, ids[0], func(current *userInternal.User) (userInternal.User, error) {
-		if current.ScimExternalID != nil || kit.FromPtr(current.OidcSubjectId) != subject {
-			return userInternal.User{}, conflict
+	linked, err := s.userService.UpdateProvisionedUser(ctx, ids[0], func(current *database.User) (database.User, error) {
+		if current.ScimExternalID != nil || kit.FromPtr(current.OidcSubjectID) != subject {
+			return database.User{}, conflict
 		}
 		return desired, nil
 	})
@@ -368,16 +368,16 @@ func (s *ScimService) linkOidcUser(ctx context.Context, desired userInternal.Use
 
 // An omitted active flag must not undo a prior deactivation.
 func (s *ScimService) ReplaceUser(ctx context.Context, id string, res types.ScimUser) (types.ScimUser, error) {
-	return s.apply(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+	return s.apply(ctx, id, func(current *database.User) (database.User, error) {
 		return fromResource(res, userDefaults{displayName: nameFromParts(res.Name), disabled: current.Disabled})
 	})
 }
 
 func (s *ScimService) PatchUser(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimUser, error) {
-	return s.apply(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+	return s.apply(ctx, id, func(current *database.User) (database.User, error) {
 		res := toResource(current, s.baseURL)
 		if err := applyPatch(&res, req); err != nil {
-			return userInternal.User{}, err
+			return database.User{}, err
 		}
 		return fromResource(res, userDefaults{disabled: current.Disabled})
 	})
@@ -392,10 +392,10 @@ func (s *ScimService) DeleteUser(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *ScimService) apply(ctx context.Context, id string, prepare func(*userInternal.User) (userInternal.User, error)) (types.ScimUser, error) {
-	updated, err := s.userService.UpdateProvisionedUser(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+func (s *ScimService) apply(ctx context.Context, id string, prepare func(*database.User) (database.User, error)) (types.ScimUser, error) {
+	updated, err := s.userService.UpdateProvisionedUser(ctx, id, func(current *database.User) (database.User, error) {
 		if current.ScimExternalID == nil {
-			return userInternal.User{}, common.ErrUserNotFound
+			return database.User{}, common.ErrUserNotFound
 		}
 		return prepare(current)
 	})

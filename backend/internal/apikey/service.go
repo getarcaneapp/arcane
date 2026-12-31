@@ -154,7 +154,7 @@ func (s *ApiKeyService) backfillPermsForKey(ctx context.Context, tx *gorm.DB, ke
 	if key.UserID == nil {
 		return authz.AllPermissions(), nil
 	}
-	var owner userInternal.User
+	var owner database.User
 	if err := tx.WithContext(ctx).Where("id = ?", *key.UserID).First(&owner).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -528,7 +528,7 @@ func (s *ApiKeyService) CreateDefaultAdminAPIKey(ctx context.Context, userID, ra
 	}, new(managedByAdminBootstrap), nil, ApiKeyKindScoped)
 }
 
-func (s *ApiKeyService) getDefaultAdminUser(ctx context.Context, username string) (*userInternal.User, error) {
+func (s *ApiKeyService) getDefaultAdminUser(ctx context.Context, username string) (*database.User, error) {
 	adminUser, err := s.userService.GetUserByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, common.ErrUserNotFound) {
@@ -1014,12 +1014,12 @@ func (s *ApiKeyService) Stop() {
 	s.rejectedKeyCache.Close()
 }
 
-func (s *ApiKeyService) ValidateApiKey(ctx context.Context, rawKey string) (*userInternal.User, error) {
+func (s *ApiKeyService) ValidateApiKey(ctx context.Context, rawKey string) (*database.User, error) {
 	localUser, _, err := s.ValidateApiKeyWithID(ctx, rawKey)
 	return localUser, err
 }
 
-func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string) (*userInternal.User, *ApiKey, error) {
+func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *ApiKey, error) {
 	apiKey, err := s.ValidateRawApiKey(ctx, rawKey)
 	if err != nil {
 		return nil, nil, err
