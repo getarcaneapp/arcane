@@ -30,12 +30,14 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	versionInternal "getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -95,6 +97,7 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 		updateStatus   string
 		wantErr        string
 		wantUpdate     string
+		agentEnabled   bool
 	}{
 		{name: "worker node refuses", info: `{"Swarm":{"LocalNodeState":"active"}}`, wantErr: "docker service update"},
 		{
@@ -108,6 +111,12 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			name:    "unresolvable image leaves the service alone",
 			info:    `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
 			wantErr: "could not resolve " + image,
+		},
+		{
+			name:         "agent without the Swarm permission is refused",
+			info:         `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
+			wantErr:      authz.PermSwarmServicesUpdate,
+			agentEnabled: true,
 		},
 		{
 			name:           "new digest that Swarm rolls back fails",
@@ -173,6 +182,7 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			require.NoError(t, settings.SetBoolSetting(t.Context(), "updateCheckEnabled", false))
 			dockerService := newSettingsDockerService(t, client)
 			s := NewService(ServiceParams{
+				AgentEnabled:    tt.agentEnabled,
 				DockerService:   dockerService,
 				VersionService:  versionInternal.NewVersionService(versionInternal.VersionServiceParams{AppVersion: "v1.0.0", DockerService: dockerService, SettingsService: settings}),
 				EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
@@ -180,7 +190,10 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			})
 
 			available, err := s.CanUpgrade(t.Context())
-			id, triggerErr := s.TriggerUpgradeViaCLI(t.Context(), types.Actor{}, updater.SelfUpdateTarget{ContainerID: "arcane"})
+			permissions := authz.NewPermissionSet()
+			permissions.AddGlobal(authz.PermSystemUpgrade)
+			triggerCtx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, permissions)
+			id, triggerErr := s.TriggerUpgradeViaCLI(triggerCtx, types.Actor{}, updater.SelfUpdateTarget{ContainerID: "arcane"})
 			require.Empty(t, id)
 			require.Equal(t, tt.wantUpdate, updated)
 			if tt.wantErr == "" {

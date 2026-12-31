@@ -199,6 +199,7 @@ const (
 	upgradeJobManagerWatchTimeout                = 15 * time.Minute
 	upgradeJobManagerNoRestartGrace              = 15 * time.Second
 	swarmServicePollInterval                     = 3 * time.Second
+	swarmAgentForbiddenMessage                   = "updating this agent replaces every agent in its Swarm service; you need the " + authz.PermSwarmServicesUpdate + " permission on %s"
 )
 
 var (
@@ -491,6 +492,13 @@ func (s *Service) prepareSwarmUpgrade(
 		return nil, err
 	}
 	containerLabels := kit.FromPtr(current.Config).Labels
+	if s.agentEnabled || labels.IsArcaneAgentContainer(containerLabels) {
+		// Callers without permissions in the context, such as scheduled updates, are refused too.
+		permissions, _ := middleware.PermissionsFromContext(ctx)
+		if !permissions.Allows(authz.PermSwarmServicesUpdate, environmentInternal.LocalEnvironmentID) {
+			return nil, common.Classify(common.ErrForbidden, fmt.Errorf(swarmAgentForbiddenMessage, "this environment"))
+		}
+	}
 	serviceID, _ := labels.Lookup(containerLabels, labels.LabelSwarmServiceID)
 	serviceName, _ := labels.Lookup(containerLabels, labels.LabelSwarmServiceName)
 	service, err := s.inspectSwarmService(ctx, cmp.Or(strings.TrimSpace(serviceID), strings.TrimSpace(serviceName)))
@@ -1262,7 +1270,17 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			settle(UpgradeResultStatusFailed, "Could not save upgrade progress: "+saveErr.Error())
 			return nil, nil
 		}
-		if service, ok := s.agentSwarmService(ctx, info.SwarmServiceID); ok {
+		service, managed := s.agentSwarmService(ctx, info.SwarmServiceID)
+		if info.SwarmServiceID != "" {
+			// The environment whose Docker socket updates the service: the manager's, or the agent's own.
+			environmentID := kit.Ternary(managed, environmentInternal.LocalEnvironmentID, remote.ID)
+			permissions, permissionsErr := s.roles.ResolveExecutionPermissions(ctx, job.UserID, input.KeyID)
+			if permissionsErr != nil || !permissions.Allows(authz.PermSwarmServicesUpdate, environmentID) {
+				settle(UpgradeResultStatusFailed, fmt.Sprintf(swarmAgentForbiddenMessage, kit.Ternary(managed, "the manager's own environment", "environment "+remote.Name)))
+				return nil, nil
+			}
+		}
+		if managed {
 			update, updateErr := s.updateAgentSwarmService(ctx, job.ID, service, managerNewest)
 			if updateErr != nil {
 				settle(UpgradeResultStatusFailed, updateErr.Error())
