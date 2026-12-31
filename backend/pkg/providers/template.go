@@ -94,7 +94,7 @@ func resolveFields(section string, fields []types.ProviderField, values, conditi
 		if len(field.Options) > 0 && value != "" && !slices.ContainsFunc(field.Options, func(opt types.ProviderFieldOption) bool {
 			return opt.Value == value
 		}) {
-			return nil, fmt.Errorf("%s %q has invalid option %q", section, cmp.Or(field.Label, field.Key), value)
+			return nil, fmt.Errorf("%s %q has an invalid option", section, cmp.Or(field.Label, field.Key))
 		}
 		resolved[field.Key] = value
 	}

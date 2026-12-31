@@ -147,3 +147,9 @@ sql:
           - column: totp_credentials.last_used_step
             go_type:
               type: uint64
+          - column: providers.last_key_count
+            go_type:
+              type: int
+          - column: providers.last_skipped_key_count
+            go_type:
+              type: int

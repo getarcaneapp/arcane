@@ -138,8 +138,8 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	require.Equal(t, []string{"APP_DB_PASSWORD"}, preview.Keys)
 	require.Equal(t, 2, preview.SkippedKeyCount)
 
-	var stored Provider
-	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetProvider(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotContains(t, stored.Credentials, "secret-token")
 
 	layers, unavailable, err := service.EffectiveLayers(ctx, "1")

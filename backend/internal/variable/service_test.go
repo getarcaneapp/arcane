@@ -109,8 +109,8 @@ func TestCreateVariable_SecretEncryptedAtRestAndRedactedOnList(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, created.Value, "mutation response must not echo the secret value")
 
-	var stored GlobalVariable
-	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotEqual(t, "super-secret", stored.Value, "secret must not be stored as plaintext")
 	decrypted, err := crypto.Decrypt(stored.Value)
 	require.NoError(t, err)
@@ -128,15 +128,15 @@ func TestUpdateVariable_OmittedSecretValuePreservesCiphertextAndRedactsResponse(
 	ctx := t.Context()
 	created := createMaterializedSecretVariable(t, service)
 
-	var before GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&before, "id = ?", created.ID).Error)
+	before, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	updated, err := service.UpdateVariable(ctx, created.ID, types.GlobalVariable{Key: "RENAMED_API_TOKEN"}, map[string]bool{"key": true})
 	require.NoError(t, err)
 	require.True(t, updated.IsSecret)
 	require.Empty(t, updated.Value)
 
-	var after GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&after, "id = ?", created.ID).Error)
+	after, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	require.Equal(t, before.Value, after.Value, "omitting value must preserve the stored ciphertext")
 	decrypted, err := crypto.Decrypt(after.Value)
 	require.NoError(t, err)
@@ -163,8 +163,8 @@ func TestUpdateVariable_SecretToPlainRequiresReplacementValue(t *testing.T) {
 	require.False(t, updated.IsSecret)
 	require.Equal(t, replacement, updated.Value)
 
-	var stored GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	require.False(t, stored.IsSecret)
 	require.Equal(t, replacement, stored.Value)
 }
