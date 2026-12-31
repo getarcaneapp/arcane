@@ -25,6 +25,7 @@ import (
 	"kit.getarcane.app/updater/pkg/utils/tagpolicy"
 	"kit.getarcane.app/updater/refs"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -47,7 +48,7 @@ type (
 	CheckRequest struct {
 		Wanted             map[string]bool
 		SeedDigests        map[string]string
-		ClearDigestTracked func(context.Context, []string) error
+		ClearDigestTracked func(context.Context, database.IDs) error
 		TagPolicy          func(context.Context, string, map[string]string) updater.Policy
 		Save               func(context.Context, mobyContainer.Summary, *types.ImageUpdateResponse) error
 		Listed             []mobyContainer.Summary
@@ -117,8 +118,10 @@ func (s *Service) Check(ctx context.Context, req CheckRequest) (map[string]*type
 		}
 		candidates = append(candidates, cnt)
 	}
-	if clearErr := req.ClearDigestTracked(ctx, staleDigestContainerIDs); clearErr != nil {
-		return map[string]*types.ImageUpdateResponse{}, clearErr
+	if len(staleDigestContainerIDs) > 0 {
+		if clearErr := req.ClearDigestTracked(ctx, staleDigestContainerIDs); clearErr != nil {
+			return map[string]*types.ImageUpdateResponse{}, clearErr
+		}
 	}
 	if len(candidates) == 0 {
 		return map[string]*types.ImageUpdateResponse{}, nil

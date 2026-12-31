@@ -160,6 +160,9 @@ sql:
           - column: providers.last_skipped_key_count
             go_type:
               type: int
+          - column: image_updates.response_time_ms
+            go_type:
+              type: int
           - column: activities.progress
             go_type:
               type: int

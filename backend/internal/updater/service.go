@@ -453,7 +453,7 @@ func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOp
 	}
 	if !options.DryRun {
 		s.appendAutoUpdateActivityMessage(ctx, activityID, "Cleaning up update records", "Cleaning up", 95)
-		if cleanupErr := s.deps.ImageUpdates.CleanupOrphanedRecords(runCtx); cleanupErr != nil {
+		if cleanupErr := s.deps.ImageUpdates.CleanupOrphanedRecords(runCtx, false); cleanupErr != nil {
 			slog.WarnContext(ctx, "cleanup orphaned update records failed", "error", cleanupErr)
 		}
 	}
@@ -479,7 +479,7 @@ func (s *UpdaterService) pendingContainerIDs(ctx context.Context, options types.
 	if frozen, ok := s.recovery.FrozenRecords(ctx); ok {
 		return s.recordContainerIDs(ctx, frozen)
 	}
-	var records []imageupdateInternal.ImageUpdateRecord
+	var records []database.ImageUpdate
 	if err := s.deps.DB.WithContext(ctx).Select("container_id", "repository", "tag").Where("has_update = ? AND project_id = ?", true, "").Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("query pending image updates: %w", err)
 	}
@@ -555,7 +555,7 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 		}
 	}
 	delete(wanted, "")
-	var sourceRecords []imageupdateInternal.ImageUpdateRecord
+	var sourceRecords []database.ImageUpdate
 	if sourceErr := s.deps.DB.WithContext(ctx).Select("id", "image_id").
 		Where("has_update = ? AND update_type = ?", true, imageupdateInternal.UpdateTypeSource).Find(&sourceRecords).Error; sourceErr != nil {
 		return nil, nil, nil, nil, fmt.Errorf("query pending source updates: %w", sourceErr)
@@ -1427,7 +1427,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	if records, ok := s.recovery.FrozenRecords(ctx); ok {
 		return slices.DeleteFunc(records, outOfScope), nil
 	}
-	var records []imageupdateInternal.ImageUpdateRecord
+	var records []database.ImageUpdate
 	if err := s.deps.DB.WithContext(ctx).Where("has_update = ? AND project_id = ?", true, "").Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("query pending image updates: %w", err)
 	}
@@ -1441,7 +1441,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 
 	// Image-ID records, and any unscoped record once container-scoped records exist, apply per running non-tag-policy container of that image.
 	var scopedCount int64
-	if err := s.deps.DB.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).Where("container_id <> ?", "").Limit(1).Count(&scopedCount).Error; err != nil {
+	if err := s.deps.DB.WithContext(ctx).Model(&database.ImageUpdate{}).Where("container_id <> ?", "").Limit(1).Count(&scopedCount).Error; err != nil {
 		return nil, err
 	}
 	type eligibleContainer struct {
@@ -1449,10 +1449,10 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		ref     string
 		imageID string
 	}
-	imageLevel := func(record imageupdateInternal.ImageUpdateRecord) bool {
+	imageLevel := func(record database.ImageUpdate) bool {
 		return record.ContainerID == "" && (record.ImageID != "" || refs.IsImageIDLikeReference(record.ID))
 	}
-	needsExpansion := func(record imageupdateInternal.ImageUpdateRecord) bool {
+	needsExpansion := func(record database.ImageUpdate) bool {
 		return record.ContainerID == "" && (scopedCount > 0 || isScoped || imageLevel(record))
 	}
 	eligible, err := func() ([]eligibleContainer, error) {
@@ -1486,7 +1486,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	if err != nil {
 		return nil, err
 	}
-	converted := func(record imageupdateInternal.ImageUpdateRecord, containerID string) updater.ImageUpdateRecord {
+	converted := func(record database.ImageUpdate, containerID string) updater.ImageUpdateRecord {
 		return updater.ImageUpdateRecord{
 			ContainerID:    containerID,
 			ID:             record.ID,
@@ -1502,11 +1502,11 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			LastError:      record.LastError,
 		}
 	}
-	projectChecks, err := func() ([]imageupdateInternal.ImageUpdateRecord, error) {
+	projectChecks, err := func() ([]database.ImageUpdate, error) {
 		if !isScoped {
 			return nil, nil
 		}
-		var found []imageupdateInternal.ImageUpdateRecord
+		var found []database.ImageUpdate
 		if findErr := s.deps.DB.WithContext(ctx).Where("has_update = ? AND id IN ?", true, kit.Unique(kit.TrimNonEmpty(slices.Collect(maps.Values(scoped))))).Find(&found).Error; findErr != nil {
 			return nil, fmt.Errorf("query project update checks: %w", findErr)
 		}
@@ -1552,7 +1552,7 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 		"blocked_policy": nil,
 	}
 	// Leave records from a newer check targeting a different digest or version untouched.
-	query := s.deps.DB.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).Where(
+	query := s.deps.DB.WithContext(ctx).Model(&database.ImageUpdate{}).Where(
 		"COALESCE(latest_digest, '') = ? AND COALESCE(latest_version, '') = ?",
 		kit.FromPtr(record.LatestDigest), kit.FromPtr(record.LatestVersion),
 	)
@@ -2492,7 +2492,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 		return outcome.result, outcome.err
 	}
 
-	records := make([]imageupdateInternal.ImageUpdateRecord, len(services))
+	records := make([]database.ImageUpdate, len(services))
 	var g errgroup.Group
 	g.SetLimit(projectCheckConcurrency)
 	for i, service := range services {
@@ -2510,11 +2510,11 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 		if _, lockErr := projectInternal.LockProjectForSync(tx, projectID); lockErr != nil {
 			return lockErr
 		}
-		var pending []imageupdateInternal.ImageUpdateRecord
+		var pending []database.ImageUpdate
 		if findPendingErr := tx.Where("project_id = ? AND has_update = ?", projectID, true).Find(&pending).Error; findPendingErr != nil {
 			return findPendingErr
 		}
-		if deleteProjectUpdatesErr := tx.Where("project_id = ?", projectID).Delete(&imageupdateInternal.ImageUpdateRecord{}).Error; deleteProjectUpdatesErr != nil {
+		if deleteProjectUpdatesErr := tx.Where("project_id = ?", projectID).Delete(&database.ImageUpdate{}).Error; deleteProjectUpdatesErr != nil {
 			return deleteProjectUpdatesErr
 		}
 		if len(records) == 0 {
@@ -2524,7 +2524,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 			return createErr
 		}
 		for _, record := range pending {
-			if carryErr := tx.Model(&imageupdateInternal.ImageUpdateRecord{}).
+			if carryErr := tx.Model(&database.ImageUpdate{}).
 				Where("id = ? AND policy_key = ?", record.ID, record.PolicyKey).
 				Where(
 					"(has_update = ? AND COALESCE(latest_digest, '') = ? AND COALESCE(latest_version, '') = ?) OR (has_update = ? AND COALESCE(last_error, '') <> '')",
@@ -2557,12 +2557,12 @@ func (s *UpdaterService) checkProjectService(
 	service composeTypes.ServiceConfig,
 	runtime []types.ProjectRuntimeService,
 	checkImage func(context.Context, string, string, updater.CheckRequest) (updater.CheckResult, error),
-) imageupdateInternal.ImageUpdateRecord {
+) database.ImageUpdate {
 	checkTime := time.Now().UTC()
 	policyKey := imageref.UpdatePolicyKey(service.Image, service.Labels)
 	parsed, err := refs.NormalizeReference(service.Image)
 	if err != nil {
-		return imageupdateInternal.ImageUpdateRecord{
+		return database.ImageUpdate{
 			ProjectID:   projectID,
 			ServiceName: service.Name,
 			PolicyKey:   policyKey,
@@ -2574,7 +2574,7 @@ func (s *UpdaterService) checkProjectService(
 	if !imageref.IsUpdateCheckDisabled(service.Labels) {
 		source, sourceErr := s.checkServiceSource(ctx, service, runtime)
 		if !source.Tracked && sourceErr != nil {
-			return imageupdateInternal.ImageUpdateRecord{
+			return database.ImageUpdate{
 				ProjectID:   projectID,
 				ServiceName: service.Name,
 				PolicyKey:   policyKey,
@@ -2584,7 +2584,7 @@ func (s *UpdaterService) checkProjectService(
 			}
 		}
 		if source.Tracked {
-			return imageupdateInternal.ImageUpdateRecord{
+			return database.ImageUpdate{
 				ProjectID:     projectID,
 				ServiceName:   service.Name,
 				PolicyKey:     policyKey,
@@ -2676,7 +2676,7 @@ func (s *UpdaterService) checkProjectService(
 		}
 		return new(target.Tag), nil
 	}()
-	return imageupdateInternal.ImageUpdateRecord{
+	return database.ImageUpdate{
 		ProjectID:     projectID,
 		ServiceName:   service.Name,
 		PolicyKey:     policyKey,
@@ -2901,7 +2901,7 @@ func (s *UpdaterService) planAutoUpdate(ctx context.Context, t flow.Task) (any, 
 }
 
 func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) (func(updater.ImageUpdateRecord, mobyContainer.Summary) bool, error) {
-	var seen []imageupdateInternal.ImageUpdateRecord
+	var seen []database.ImageUpdate
 	if err := s.deps.DB.WithContext(ctx).Select("id", "latest_seen_at", "blocked_reason", "blocked_policy").Where("has_update = ?", true).Find(&seen).Error; err != nil {
 		return nil, err
 	}
@@ -2944,7 +2944,7 @@ func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) 
 
 func (s *UpdaterService) pendingSourceContainers(ctx context.Context, failed []types.TargetOutcome) ([]string, error) {
 	var pending int64
-	if err := s.deps.DB.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).
+	if err := s.deps.DB.WithContext(ctx).Model(&database.ImageUpdate{}).
 		Where("has_update = ? AND update_type = ? AND project_id = ?", true, imageupdateInternal.UpdateTypeSource, "").
 		Limit(1).Count(&pending).Error; err != nil || pending == 0 {
 		return nil, err

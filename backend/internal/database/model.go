@@ -173,3 +173,33 @@ func (u *User) Actor() *types.Actor {
 	}
 	return &types.Actor{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Preferences: types.UserPreferences(u.Preferences)}
 }
+
+func (u ImageUpdate) IsDigestUpdate() bool {
+	return u.UpdateType == "digest"
+}
+
+func (u ImageUpdate) IsTagUpdate() bool {
+	return u.UpdateType == "tag"
+}
+
+func (u ImageUpdate) UpdateInfo() *types.ImageUpdateInfo {
+	return &types.ImageUpdateInfo{ //exhaustruct:enforce
+		HasUpdate:      u.HasUpdate,
+		Blocked:        u.HasUpdate && kit.FromPtr(u.BlockedReason) != "",
+		UpdateType:     u.UpdateType,
+		CurrentVersion: u.CurrentVersion,
+		LatestVersion:  kit.FromPtr(u.LatestVersion),
+		CurrentDigest:  kit.FromPtr(u.CurrentDigest),
+		LatestDigest:   kit.FromPtr(u.LatestDigest),
+		CurrentCreated: u.CurrentCreated,
+		LatestCreated:  u.LatestCreated,
+		CheckTime:      u.CheckTime,
+		ResponseTimeMs: u.ResponseTimeMs,
+		Error:          kit.FromPtr(u.LastError),
+		BlockedReason:  kit.Ternary(u.HasUpdate, kit.FromPtr(u.BlockedReason), ""),
+		AuthMethod:     kit.FromPtr(u.AuthMethod),
+		AuthUsername:   kit.FromPtr(u.AuthUsername),
+		AuthRegistry:   kit.FromPtr(u.AuthRegistry),
+		UsedCredential: u.UsedCredential,
+	}
+}
