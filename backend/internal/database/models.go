@@ -168,3 +168,22 @@ type TemplateRegistry struct {
 	CreatedAt   time.Time
 	UpdatedAt   *time.Time
 }
+
+type Webhook struct {
+	ID              string
+	Name            string
+	TokenHash       string
+	TokenPrefix     string
+	TargetType      string
+	ActionType      string
+	TargetID        string
+	TargetRef       string
+	EnvironmentID   string
+	Enabled         bool
+	LastTriggeredAt *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+	Targets         string
+	UserID          string
+	ApiKeyID        string
+}
