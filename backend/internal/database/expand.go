@@ -39,6 +39,11 @@ func (v IDs) Value() (driver.Value, error) {
 
 func expandQuery(provider, query string, args []any) (string, []any) {
 	_, query, _ = strings.Cut(query, "\n")
+	if len(args) == 1 {
+		if rows, ok := args[0].(*insertRows); ok {
+			return rows.expand(provider, query, args)
+		}
+	}
 	if provider == dbProviderSQLite {
 		query = strings.TrimSuffix(query, "FOR UPDATE\n")
 	}
