@@ -1,6 +1,8 @@
 package patch
 
 import (
+	"time"
+
 	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
@@ -22,6 +24,16 @@ type (
 		PatchedRef      string `json:"patchedRef" gorm:"column:patched_ref;index:idx_image_patches_env_patched_ref"`
 		Mode            string `json:"mode" gorm:"column:mode"`
 		Status          string `json:"status" gorm:"column:status;index:idx_image_patches_env_patched_ref" sortable:"true"`
+	}
+
+	patchScan struct {
+		CreatedAt    time.Time `json:"createdAt" sortable:"true"`
+		ScanTime     time.Time `json:"scanTime" sortable:"true"`
+		FixableCount *int      `json:"fixableCount" sortable:"true"`
+		ID           string    `json:"id"`
+		ImageName    string    `json:"imageName" sortable:"true"`
+		Status       string    `json:"status"`
+		TotalCount   int       `json:"totalCount"`
 	}
 )
 

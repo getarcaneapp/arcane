@@ -535,6 +535,68 @@ type UserSession struct {
 	MfaVerifiedAt         *time.Time
 }
 
+type VulnerabilityIgnore struct {
+	ID               string
+	EnvironmentID    string
+	ImageID          string
+	VulnerabilityID  string
+	PkgName          string
+	InstalledVersion string
+	Reason           *string
+	CreatedBy        string
+	CreatedAt        time.Time
+}
+
+type VulnerabilityRiskSnapshot struct {
+	SnapshotDate                  string
+	RiskScore                     int
+	RiskBand                      string
+	CriticalCount                 int
+	HighCount                     int
+	MediumCount                   int
+	LowCount                      int
+	UnknownCount                  int
+	FindingsCount                 int
+	KnownExploitedCount           int
+	OverdueKnownExploitedCount    int
+	HighEPSSCount                 int
+	ExposedCriticalHighCount      int
+	FixableCount                  int
+	ImagesScanned                 int
+	ImagesTotal                   int
+	CreatedAt                     time.Time
+	UpdatedAt                     *time.Time
+	ScoringVersion                int
+	ScoredImages                  int
+	ScoreAverage                  *float64
+	ScoreWeight                   *float64
+	ScorePeak                     *float64
+	ExploitedRunningImages        *int
+	OverdueExploitedRunningImages *int
+}
+
+type VulnerabilityScan struct {
+	ID              string
+	ImageName       string
+	Status          string
+	ScanTime        time.Time
+	Duration        int64
+	CriticalCount   int
+	HighCount       int
+	MediumCount     int
+	LowCount        int
+	UnknownCount    int
+	TotalCount      int
+	Vulnerabilities StringSlice
+	Error           *string
+	ScannerVersion  *string
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+	FixableCount    *int
+	ScanPolicy      string
+	ItemsIndexed    bool
+}
+
 type Webhook struct {
 	ID              string
 	Name            string

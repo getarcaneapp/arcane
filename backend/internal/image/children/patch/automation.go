@@ -167,7 +167,7 @@ func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output,
 	if candidate.ID == record.OriginalImageID {
 		scanRef = record.OriginalRef
 	}
-	if renameErr := s.db.WithContext(ctx).Model(&vulnerabilityInternal.VulnerabilityScanRecord{}).
+	if renameErr := s.db.WithContext(ctx).Table("vulnerability_scans").
 		Where("id = ? AND image_name LIKE ?", candidate.ID, "%:arcane-stage-%").UpdateColumn("image_name", scanRef).Error; renameErr != nil {
 		slog.WarnContext(ctx, "failed to update patch verification scan name", "patchId", record.ID, "error", renameErr)
 	}

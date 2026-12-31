@@ -146,8 +146,11 @@ func (s *Service) PatchImage(ctx context.Context, envID, imageID string, opts ty
 func (s *Service) PatchTarget(ctx context.Context, target Target, recordID string, scan *types.VulnerabilityScanResult) (*types.PatchRecord, error) {
 	clean := false
 	if scan != nil {
-		var saved vulnerabilityInternal.VulnerabilityScanRecord
-		if err := s.db.WithContext(ctx).Where("id = ? AND status = ?", scan.ImageID, vulnerabilityInternal.ScanStatusCompleted).First(&saved).Error; err != nil {
+		saved, err := s.db.GetVulnerabilityScanState(ctx, scan.ImageID)
+		if err == nil && saved.Status != string(types.VulnerabilityScanStatusCompleted) {
+			err = sql.ErrNoRows
+		}
+		if err != nil {
 			return nil, fmt.Errorf("load upstream scan: %w", err)
 		}
 		if saved.FixableCount == nil || saved.ScanTime.Sub(scan.ScanTime).Abs() >= time.Millisecond {
@@ -228,9 +231,9 @@ func (s *Service) startPatch(
 	if opts.ScanID != "" && opts.ScanID != imageInspect.ID {
 		return nil, nil, common.ErrPatchScanImageMismatch
 	}
-	var report vulnerabilityInternal.VulnerabilityReportRecord
+	var report string
 	if opts.ScanID != "" && !opts.clean {
-		if reportErr := s.db.WithContext(ctx).First(&report, "image_id = ?", opts.ScanID).Error; reportErr != nil || report.Data == "" {
+		if report, err = s.db.GetVulnerabilityReport(ctx, opts.ScanID); err != nil || report == "" {
 			return nil, nil, common.ErrPatchScanReportUnavailable
 		}
 	}
@@ -296,6 +299,7 @@ func (s *Service) startPatch(
 		if existing.ID == "" {
 			created := &ImagePatchRecord{
 				ID:              recordID,
+				CreatedAt:       time.Now().UTC(),
 				EnvironmentID:   envID,
 				OriginalImageID: imageInspect.ID,
 				OriginalRef:     imageRef,
@@ -334,7 +338,7 @@ func (s *Service) startPatch(
 
 	slog.InfoContext(ctx, "image patch queued", "environmentId", envID, "imageRef", imageRef, "patchedRef", patchedRef, "mode", mode)
 	return record, func() error {
-		return s.runPatch(runCtx, record, opts, []byte(report.Data), resolveCopaImageRef, activityID)
+		return s.runPatch(runCtx, record, opts, []byte(report), resolveCopaImageRef, activityID)
 	}, nil
 }
 
@@ -739,7 +743,7 @@ func (s *Service) PruneHistory(ctx context.Context, retentionDays int) (int64, e
 	}
 	result := s.db.WithContext(ctx).
 		Where("status IN ?", []string{string(types.PatchStatusCompleted), string(types.PatchStatusFailed)}).
-		Where("COALESCE(updated_at, created_at) < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour)).
+		Where("COALESCE(updated_at, created_at) < ?", time.Now().UTC().Add(-time.Duration(retentionDays)*24*time.Hour)).
 		Where(`EXISTS (SELECT 1 FROM image_patches newer WHERE newer.environment_id = image_patches.environment_id
 			AND newer.original_image_id = image_patches.original_image_id
 			AND (newer.created_at > image_patches.created_at OR (newer.created_at = image_patches.created_at AND newer.id < image_patches.id)))`).
@@ -833,12 +837,12 @@ func (s *Service) AggregatePatchTargets(ctx context.Context, params pagination.Q
 
 // A refreshed tag can leave older scan records behind until image cleanup.
 func (s *Service) currentSourceScans(ctx context.Context) *gorm.DB {
-	latest := s.db.Model(&vulnerabilityInternal.VulnerabilityScanRecord{}).
+	latest := s.db.Table("vulnerability_scans").
 		Select("id, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position")
-	return s.db.WithContext(ctx).Model(&vulnerabilityInternal.VulnerabilityScanRecord{}).
+	return s.db.WithContext(ctx).Table("vulnerability_scans").
 		Where("id IN (?)", s.db.Table("(?) AS ranked", latest).Select("id").Where("position = 1")).
-		Where("status = ?", vulnerabilityInternal.ScanStatusCompleted).
-		Where("id IN (?)", s.db.Model(&vulnerabilityInternal.VulnerabilityReportRecord{}).Select("image_id")).
+		Where("status = ?", string(types.VulnerabilityScanStatusCompleted)).
+		Where("id IN (?)", s.db.Table("vulnerability_reports").Select("image_id")).
 		Where("image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id").
 		Where("image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'")
 }
@@ -870,7 +874,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 	}
 	q = pagination.ApplyLikeSearch(q, params.Search, "image_name LIKE ?")
 
-	var scans []vulnerabilityInternal.VulnerabilityScanRecord
+	var scans []patchScan
 	paginationResp, err := pagination.PaginateAndSortDB(pagination.QueryParams{ //exhaustruct:enforce
 		SearchQuery: params.SearchQuery,
 		SortParams: pagination.SortParams{ //exhaustruct:enforce
@@ -989,22 +993,23 @@ func (s *Service) latestPatchesByImage(ctx context.Context, envID string, imageI
 	if len(patchedNames) == 0 {
 		return lastPatchByImageID, lastPatchScanByImageID, nil
 	}
-	var patchScans []vulnerabilityInternal.VulnerabilityScanRecord
+	var patchScans []patchScan
 	if err := s.db.WithContext(ctx).
+		Table("vulnerability_scans").
 		Select("image_name", "status", "fixable_count", "total_count", "scan_time").
 		Where("image_name IN ?", patchedNames).
 		Order("scan_time DESC").
 		Find(&patchScans).Error; err != nil {
 		return nil, nil, fmt.Errorf("failed to load patched image scans: %w", err)
 	}
-	latestScanByName := make(map[string]*vulnerabilityInternal.VulnerabilityScanRecord, len(patchScans))
+	latestScanByName := make(map[string]*patchScan, len(patchScans))
 	for i := range patchScans {
 		if _, seen := latestScanByName[patchScans[i].ImageName]; !seen {
 			latestScanByName[patchScans[i].ImageName] = &patchScans[i]
 		}
 	}
 	for imageID, names := range patchedNamesByImageID {
-		var latest *vulnerabilityInternal.VulnerabilityScanRecord
+		var latest *patchScan
 		for _, name := range names {
 			if candidate, ok := latestScanByName[name]; ok && (latest == nil || candidate.ScanTime.After(latest.ScanTime)) {
 				latest = candidate

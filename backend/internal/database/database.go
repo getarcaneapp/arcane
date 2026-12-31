@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/libtnb/sqlite"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
@@ -377,19 +378,22 @@ func ParseSQLiteConnectionString(connString string) (string, error) {
 }
 
 func IsDuplicateKeyError(db *gorm.DB, err error) bool {
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return true
-	}
-	translator, ok := db.Dialector.(gorm.ErrorTranslator)
-	return ok && errors.Is(translator.Translate(err), gorm.ErrDuplicatedKey)
+	return isConstraintError(db, err, gorm.ErrDuplicatedKey)
 }
 
 func IsForeignKeyError(db *gorm.DB, err error) bool {
-	if errors.Is(err, gorm.ErrForeignKeyViolated) {
+	return isConstraintError(db, err, gorm.ErrForeignKeyViolated)
+}
+
+func isConstraintError(db *gorm.DB, err, target error) bool {
+	if errors.Is(err, target) {
 		return true
 	}
+	if pgErr, wrapped := errors.AsType[*pgconn.PgError](err); wrapped {
+		err = pgErr
+	}
 	translator, ok := db.Dialector.(gorm.ErrorTranslator)
-	return ok && errors.Is(translator.Translate(err), gorm.ErrForeignKeyViolated)
+	return ok && errors.Is(translator.Translate(err), target)
 }
 
 func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error) error {
