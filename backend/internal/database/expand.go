@@ -15,6 +15,8 @@ import (
 
 type IDs []string
 
+const maxQueryParameters = 32766
+
 var (
 	optionalFilter = regexp.MustCompile(` \(CAST\(\$(\d+) AS \w+\) IS NULL OR `)
 	sortTerm       = regexp.MustCompile(`^CASE CAST\(\$(\d+) AS TEXT\)((?: WHEN '\w+' THEN [a-z][\w.]*)+) END( DESC)?,\s*`)
@@ -58,7 +60,7 @@ func expandQuery(provider, query string, args []any) (string, []any) {
 
 	expanded, expandedArgs := expandLists(expandPage(expandSort(expandFilters(query, args), args), args), args)
 	expanded, expandedArgs, ok := renumber(expanded, expandedArgs)
-	if !ok {
+	if !ok || len(expandedArgs) > maxQueryParameters {
 		return query, args
 	}
 	return expanded, expandedArgs

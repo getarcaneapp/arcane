@@ -366,7 +366,7 @@ func ReadTempFileExcerpt(file *os.File) string {
 		return ""
 	}
 
-	return strings.TrimSpace(string(content))
+	return strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(string(content), "\x00", ""), ""))
 }
 
 func ReadOutputFromContainerFile(ctx context.Context, dockerClient *mobyClient.Client, containerID, outputPath string) ([]byte, error) {

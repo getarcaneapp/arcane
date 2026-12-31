@@ -17,7 +17,7 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
-        initialisms: [id, url, aws, ecr, ssl, cpu, ssh, ttl]
+        initialisms: [id, url, aws, ecr, ssl, cpu, ssh, ttl, cve, cvss, epss, kev]
         rename:
           kv: KVEntry
           s3_destination: RemoteDestination
@@ -173,6 +173,35 @@ sql:
           - column: activity_messages.payload
             go_type:
               type: JSON
+          - column: vulnerability_scans.vulnerabilities
+            go_type:
+              type: StringSlice
+          - column: vulnerability_scans.fixable_count
+            go_type:
+              type: int
+              pointer: true
+          - column: vulnerability_risk_snapshots.*exploited_running_images
+            go_type:
+              type: int
+              pointer: true
+          - column: vulnerability_*.*_count
+            go_type:
+              type: int
+          - column: vulnerability_scan_items.severity_rank
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.images_*
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.scored_images
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.scoring_version
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.risk_score
+            go_type:
+              type: int
           - column: api_keys.key_hash
             go_struct_tag: 'json:"-"'
           - column: apns_outbox.envelope
