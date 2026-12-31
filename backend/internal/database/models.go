@@ -10,6 +10,22 @@ import (
 	types "getarcane.dev/types/v3"
 )
 
+type ApiKey struct {
+	ID            string
+	Name          string
+	Description   *string
+	KeyHash       string
+	KeyPrefix     string
+	UserID        *string
+	ExpiresAt     *time.Time
+	LastUsedAt    *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+	EnvironmentID *string
+	ManagedBy     *string
+	Kind          string
+}
+
 type ApiKeyPermission struct {
 	ID            string
 	ApiKeyID      string

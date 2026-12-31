@@ -131,7 +131,7 @@ type (
 	}
 
 	ApiKeyValidator interface {
-		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *apikeyInternal.ApiKey, error)
+		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *database.ApiKey, error)
 	}
 
 	EnvironmentAccessTokenResolver interface {

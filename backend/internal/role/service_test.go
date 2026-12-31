@@ -345,7 +345,7 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		createTestEnvironment(t, db, environmentID, "", nil)
 		key := testApiKeyRow{ID: "scoped", Kind: "scoped", UserID: &owner.ID, EnvironmentID: &environmentID}
 		require.NoError(t, db.Create(&key).Error)
-		require.NoError(t, service.SetApiKeyPermissions(t.Context(), key.ID, []database.ApiKeyPermission{{Permission: authz.PermJobsRun}}))
+		require.NoError(t, service.SetApiKeyPermissionsInDB(t.Context(), db.Queries, key.ID, []types.ApiKeyPermissionGrant{{Permission: authz.PermJobsRun}}))
 		cached, err := service.ResolveApiKeyPermissions(t.Context(), key.ID)
 		require.NoError(t, err)
 		require.True(t, cached.Allows(authz.PermJobsRun, "env-2"))
