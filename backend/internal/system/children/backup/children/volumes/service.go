@@ -3,6 +3,7 @@ package volumes
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -13,7 +14,6 @@ import (
 	"uuid"
 
 	"github.com/italypaleale/francis/builtin/workflow"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -190,17 +190,15 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 		return nil, err
 	}
 	destinations := s.remoteDestinations.DestinationsByID(ctx)
-	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
-	if s.db.Name() == "sqlite" {
-		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
-	}
 	policies := make([]types.SystemVolumeBackupPolicy, 0, len(stored))
 	for i := range stored {
-		var lastRun database.VolumeBackup
-		runErr := s.db.WithContext(ctx).
-			Where(latestRunQuery, types.SystemVolumePolicyPrefix+stored[i].ID+":"+wildcard).
-			Order("created_at DESC").First(&lastRun).Error
-		if runErr != nil && !errors.Is(runErr, gorm.ErrRecordNotFound) {
+		prefix := types.SystemVolumePolicyPrefix + stored[i].ID
+		lastRun, runErr := s.db.GetLatestManagedVolumeBackup(ctx, database.GetLatestManagedVolumeBackupParams{ //exhaustruct:enforce
+			Pattern:      prefix + ":%",
+			PolicyFrom:   kit.Ternary(s.db.Name() == "sqlite", new(prefix+":"), nil),
+			PolicyBefore: kit.Ternary(s.db.Name() == "sqlite", new(prefix+";"), nil),
+		})
+		if runErr != nil && !errors.Is(runErr, sql.ErrNoRows) {
 			return nil, fmt.Errorf("load latest system-managed volume backup: %w", runErr)
 		}
 		policies = append(policies, policyDTO(&stored[i], destinations[stored[i].S3DestinationID].Name, func() *types.SystemBackupRun {
@@ -540,11 +538,22 @@ func (s *Service) runScheduledSystemVolumeBackup(ctx context.Context, policyID, 
 	if err != nil {
 		return types.SchedulerOutcome{}, err
 	}
+	current, err := s.policies.Enabled(ctx, policyID)
+	if err != nil {
+		return types.SchedulerOutcome{}, err
+	}
+	if current == nil {
+		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
+	}
 	result, err := func() (*types.SystemVolumeBackupRunResult, error) {
-		input, _, prepareErr := s.prepareSystemVolumeBackups(ctx, types.RunSystemVolumeBackupsRequest{PolicyID: policyID},
-			func(context.Context) (*runs.Lease, error) { return lease, nil })
-		if prepareErr != nil {
-			return nil, prepareErr
+		options, optionsErr := s.volumes.ListBackupVolumeOptions(ctx)
+		if optionsErr != nil {
+			return nil, optionsErr
+		}
+		selected := policyDTO(policy, "", nil)
+		input := selectionInput{
+			Policy:     selected,
+			Candidates: selectSystemVolumeBackupCandidates(selected, options),
 		}
 		frozen, marshalErr := json.Marshal(input)
 		if marshalErr != nil {

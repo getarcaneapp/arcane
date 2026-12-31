@@ -17,7 +17,6 @@ import (
 	"github.com/spf13/cobra"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
@@ -33,7 +32,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/internal/database"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/rustic"
@@ -240,7 +238,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		EncryptionKey: encryptionKey,
 		Environment:   environment["ARCANE_ENVIRONMENT"],
 	})
-	if finalizeRestoredRunErr := finalizeRestoredRun(db, manifestBackupID, request); finalizeRestoredRunErr != nil {
+	if finalizeRestoredRunErr := finalizeRestoredRun(ctx, restored, manifestBackupID, request); finalizeRestoredRunErr != nil {
 		return finalizeRestoredRunErr
 	}
 	if strings.TrimSpace(request.RecoveryKey) != "" {
@@ -248,7 +246,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 			return setRecoveryKeyErr
 		}
 	}
-	if preserveSafetyBackupErr := preserveSafetyBackup(db, request.SafetyBackup); preserveSafetyBackupErr != nil {
+	if preserveSafetyBackupErr := preserveSafetyBackup(ctx, restored, request.SafetyBackup); preserveSafetyBackupErr != nil {
 		return preserveSafetyBackupErr
 	}
 	for key, value := range map[string]string{
@@ -276,66 +274,39 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 	return francis.ClearRestoredHosts(ctx, databaseURL)
 }
 
-func finalizeRestoredRun(db *gorm.DB, manifestBackupID string, request types.RecoveryRestoreRequest) error {
-	var run systemInternal.SystemBackupRun
-	found := false
+func finalizeRestoredRun(ctx context.Context, db *database.DB, manifestBackupID string, request types.RecoveryRestoreRequest) error {
+	running, err := db.ListRunningSystemBackupRuns(ctx)
+	if err != nil || len(running) == 0 {
+		return err
+	}
+	run := slices.MaxFunc(running, func(a, b database.ListRunningSystemBackupRunsRow) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	for _, backupID := range []string{manifestBackupID, request.BackupID} {
-		if strings.TrimSpace(backupID) == "" {
-			continue
-		}
-		err := db.Where("id = ? AND status = ?", backupID, systemInternal.SystemBackupStatusRunning).First(&run).Error
-		if err == nil {
-			found = true
+		if index := slices.IndexFunc(running, func(run database.ListRunningSystemBackupRunsRow) bool { return run.ID == backupID }); index >= 0 {
+			run = running[index]
 			break
 		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
 	}
-	if !found {
-		err := db.Where("status = ?", systemInternal.SystemBackupStatusRunning).Order("created_at DESC").First(&run).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-	}
-	values := map[string]any{"status": systemInternal.SystemBackupStatusSucceeded, "error": ""}
-	if run.Size == 0 {
-		values["size"] = request.Size
-	}
-	if run.LocalSnapshotID == "" {
-		values["local_snapshot_id"] = request.LocalSnapshotID
-	}
-	if run.RemoteSnapshotID == "" {
-		values["remote_snapshot_id"] = request.RemoteSnapshotID
-	}
-	if run.S3DestinationID == "" {
-		values["s3_destination_id"] = request.S3DestinationID
-	}
-	return db.Model(&systemInternal.SystemBackupRun{}).Where("id = ?", run.ID).Updates(values).Error
+	return db.CompleteRestoredSystemBackupRun(ctx, database.CompleteRestoredSystemBackupRunParams{ //exhaustruct:enforce
+		Size:             cmp.Or(run.Size, request.Size),
+		LocalSnapshotID:  new(cmp.Or(kit.FromPtr(run.LocalSnapshotID), request.LocalSnapshotID)),
+		RemoteSnapshotID: new(cmp.Or(kit.FromPtr(run.RemoteSnapshotID), request.RemoteSnapshotID)),
+		S3DestinationID:  new(cmp.Or(kit.FromPtr(run.S3DestinationID), request.S3DestinationID)),
+		UpdatedAt:        new(time.Now().UTC()),
+		ID:               run.ID,
+	})
 }
 
-func preserveSafetyBackup(db *gorm.DB, safetyBackup *types.RecoverySafetyBackup) error {
+func preserveSafetyBackup(ctx context.Context, db *database.DB, safetyBackup *types.RecoverySafetyBackup) error {
 	if safetyBackup == nil || strings.TrimSpace(safetyBackup.ID) == "" || strings.TrimSpace(safetyBackup.LocalSnapshotID) == "" {
 		return nil
 	}
-	onConflict := map[string]any{
-		"size": safetyBackup.Size, "updated_at": time.Now().UTC(), "status": systemInternal.SystemBackupStatusSucceeded,
-		"trigger": systemInternal.SystemBackupTriggerSafety, "destination": types.SystemBackupDestinationLocal,
-		"local_snapshot_id": safetyBackup.LocalSnapshotID, "error": "",
-	}
-	return db.Model(&systemInternal.SystemBackupRun{}).
-		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.Assignments(onConflict)}).
-		Create(map[string]any{
-			"id": safetyBackup.ID, "size": safetyBackup.Size, "created_at": safetyBackup.CreatedAt, "updated_at": time.Now().UTC(),
-			"status":            systemInternal.SystemBackupStatusSucceeded,
-			"trigger":           systemInternal.SystemBackupTriggerSafety,
-			"destination":       types.SystemBackupDestinationLocal,
-			"local_snapshot_id": safetyBackup.LocalSnapshotID, "remote_snapshot_id": "", "s3_destination_id": "",
-			"policy_id": "", "error": "",
-		}).Error
+	return db.SaveRestoredSafetyBackup(ctx, database.SaveRestoredSafetyBackupParams{ //exhaustruct:enforce
+		ID:              safetyBackup.ID,
+		Size:            safetyBackup.Size,
+		CreatedAt:       safetyBackup.CreatedAt.UTC(),
+		UpdatedAt:       new(time.Now().UTC()),
+		LocalSnapshotID: &safetyBackup.LocalSnapshotID,
+	})
 }
 
 func finalizeRestoredActivity(db *gorm.DB, activityID string) error {

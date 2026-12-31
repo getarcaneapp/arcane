@@ -926,12 +926,23 @@ func (e *Engine) RekeyRepository(ctx context.Context, dockerClient *mobyClient.C
 	return "", fmt.Errorf("backup repository %s does not open with the recovery key: %w", repository.ID, err)
 }
 
-func (e *Engine) RekeyRepositories(ctx context.Context, dockerClient *mobyClient.Client, repositories []Repository, newPassword string, currentPasswords ...string) error {
+func (e *Engine) RekeyRepositories(
+	ctx context.Context, dockerClient *mobyClient.Client, repositories []Repository, newPassword string, currentPasswords ...string,
+) (func(context.Context) error, error) {
 	type rekeyed struct {
 		previous   string
 		repository Repository
 	}
 	changed := make([]rekeyed, 0, len(repositories))
+	undo := func(ctx context.Context) error {
+		var errs []error
+		for _, done := range changed {
+			if _, err := e.RekeyRepository(ctx, dockerClient, done.repository, done.previous, newPassword); err != nil {
+				errs = append(errs, fmt.Errorf("failed to restore the previous key on backup repository %s: %w", done.repository.ID, err))
+			}
+		}
+		return errors.Join(errs...)
+	}
 	for _, repository := range repositories {
 		previous, err := e.RekeyRepository(ctx, dockerClient, repository, newPassword, currentPasswords...)
 		if err != nil {
@@ -949,12 +960,7 @@ func (e *Engine) RekeyRepositories(ctx context.Context, dockerClient *mobyClient
 				failedRollbackErrs = append(failedRollbackErrs, fmt.Errorf("failed to restore the previous key on backup repository %s: %w", repository.ID, rollbackErr))
 			}
 			errs = append(errs, failedRollbackErrs...)
-			for _, done := range changed {
-				if _, rollbackErr := e.RekeyRepository(context.WithoutCancel(ctx), dockerClient, done.repository, done.previous, newPassword); rollbackErr != nil {
-					errs = append(errs, fmt.Errorf("failed to restore the previous key on backup repository %s: %w", done.repository.ID, rollbackErr))
-				}
-			}
-			return errors.Join(errs...)
+			return nil, errors.Join(append(errs, undo(context.WithoutCancel(ctx)))...)
 		}
 		if previous != "" {
 			changed = append(changed, rekeyed{
@@ -963,7 +969,7 @@ func (e *Engine) RekeyRepositories(ctx context.Context, dockerClient *mobyClient
 			})
 		}
 	}
-	return nil
+	return undo, nil
 }
 
 func (e *Engine) Replicate(ctx context.Context, dockerClient *mobyClient.Client, from Repository, fromSnapshotID string, to Repository, password, label string, tags ...string) (Snapshot, error) {
@@ -1562,7 +1568,7 @@ func ExpiredRunIDs(ctx context.Context, db *database.DB, table, policyID string,
 // delete cannot hold back the rest.
 func ExpiredUnmanagedRunIDs(ctx context.Context, db *database.DB, table string, orphanedIDs []string, sweep types.UnmanagedBackupSweep) ([]string, error) {
 	var expired []string
-	now := kit.Ternary(table == "system_backup_runs", sweep.Now, sweep.Now.UTC())
+	now := sweep.Now.UTC()
 	err := db.InTx(ctx, func(tx *database.Queries) error {
 		marked, err := tx.ListOrphanedRuns(ctx, table)
 		if err != nil {
@@ -1877,22 +1883,28 @@ func (r *VolumeRepository) Open(ctx context.Context, dockerClient *mobyClient.Cl
 	return RepositoryAccess{Password: r.legacyPassword, Snapshots: legacySnapshots}, nil
 }
 
-func (r *VolumeRepository) Rekey(ctx context.Context, previousKey, newKey string) error {
+func (r *VolumeRepository) Rekey(ctx context.Context, previousKey, newKey string) (func(context.Context) error, error) {
 	dockerClient, err := r.deps.Docker.GetClient(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	repositories, err := r.Repositories(ctx, dockerClient, LocalRepositoryOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if rekeyErr := r.deps.Engine.RekeyRepositories(ctx, dockerClient, repositories, newKey, previousKey, r.legacyPassword); rekeyErr != nil {
-		return rekeyErr
+	undo, err := r.deps.Engine.RekeyRepositories(ctx, dockerClient, repositories, newKey, previousKey, r.legacyPassword)
+	if err != nil {
+		return nil, err
 	}
 	for _, repository := range repositories {
 		r.rekeyed.Store(repository.ID, newKey)
 	}
-	return nil
+	return func(ctx context.Context) error {
+		for _, repository := range repositories {
+			r.rekeyed.Delete(repository.ID)
+		}
+		return undo(ctx)
+	}, nil
 }
 
 func (r *VolumeRepository) HoldLocal(ctx context.Context) (context.Context, func(), error) {

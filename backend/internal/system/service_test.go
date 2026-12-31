@@ -74,10 +74,15 @@ func TestResolveSystemUpgraderRuntimeOptions_UnixDockerHost(t *testing.T) {
 func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 	db := databaseTesting.New(t)
 	now := time.Now().UTC()
-	require.NoError(t, db.Create(&SystemBackupRun{
-		CreatedAt: now.Add(-2 * time.Minute), Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual,
-		Destination: types.SystemBackupDestinationLocal,
-	}).Error)
+	require.NoError(t, db.CreateSystemBackupRun(t.Context(), database.CreateSystemBackupRunParams{
+		ID:          "sb1",
+		CreatedAt:   now.Add(-2 * time.Minute),
+		Status:      types.SystemBackupStatusSucceeded,
+		Trigger:     types.SystemBackupTriggerManual,
+		Destination: string(types.SystemBackupDestinationLocal),
+	}))
+	sqlDB, err := db.DB.DB()
+	require.NoError(t, err)
 	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{
 		ID: "vb1", VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: types.VolumeBackupStatusSucceeded,
 		Trigger: types.VolumeBackupTriggerScheduled, Destination: string(types.VolumeBackupDestinationLocal),
@@ -88,12 +93,14 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 		Trigger: types.VolumeBackupTriggerManual, Destination: string(types.VolumeBackupDestinationLocal),
 		Format: string(types.VolumeBackupFormatRustic),
 	}))
-	require.NoError(t, db.Exec(`INSERT INTO project_backups (id, project_id, project_name, status, trigger, destination, local_snapshot_id,
+	_, err = sqlDB.ExecContext(t.Context(), `INSERT INTO project_backups (id, project_id, project_name, status, trigger, destination, local_snapshot_id,
 		remote_snapshot_id, s3_destination_id, policy_id, error, size, created_at, remote_instance_id)
 		VALUES ('pb1', 'p1', 'web', 'succeeded', 'scheduled', 'local', 'snap', '', '', 'pp1', '', 10, ?, ''),
 		('pb2', 'p2', 'old', 'succeeded', 'manual', 'local', 'snap2', '', '', '', '', 20, ?, '')`,
-		now.Add(-3*time.Minute), now.Add(-4*time.Minute)).Error)
-	require.NoError(t, db.Exec("INSERT INTO projects (id, name, path, status) VALUES ('p1', 'web', '/web', 'running')").Error)
+		now.Add(-3*time.Minute), now.Add(-4*time.Minute))
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(t.Context(), "INSERT INTO projects (id, name, path, status) VALUES ('p1', 'web', '/web', 'running')")
+	require.NoError(t, err)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
@@ -164,24 +171,26 @@ func TestSystemBackupStoreExpiresRunsOfDeletedPolicies(t *testing.T) {
 		SubjectKind: backupInternal.PolicySystem,
 		Schedule:    "0 2 * * *",
 	}))
-	now := time.Now()
+	now := time.Now().UTC()
 	old := now.Add(-30 * 24 * time.Hour)
-	for _, run := range []SystemBackupRun{
-		{BaseModel: database.BaseModel{ID: "scheduled"}, CreatedAt: old, Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerScheduled, PolicyID: "nightly"},
-		{BaseModel: database.BaseModel{ID: "deleted-policy"}, CreatedAt: old, Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerScheduled, PolicyID: "weekly"},
-		{BaseModel: database.BaseModel{ID: "manual"}, CreatedAt: old, Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual},
-		{BaseModel: database.BaseModel{ID: "manual-deleted-policy"}, CreatedAt: old, Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual, PolicyID: "weekly"},
-		{BaseModel: database.BaseModel{ID: "safety"}, CreatedAt: old, Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerSafety},
+	for _, run := range []database.CreateSystemBackupRunParams{
+		{ID: "scheduled", Trigger: types.SystemBackupTriggerScheduled, PolicyID: new("nightly")},
+		{ID: "deleted-policy", Trigger: types.SystemBackupTriggerScheduled, PolicyID: new("weekly")},
+		{ID: "manual", Trigger: types.SystemBackupTriggerManual},
+		{ID: "manual-deleted-policy", Trigger: types.SystemBackupTriggerManual, PolicyID: new("weekly")},
+		{ID: "safety", Trigger: types.SystemBackupTriggerSafety},
 	} {
-		require.NoError(t, db.Create(&run).Error)
+		run.CreatedAt, run.Status = old, types.SystemBackupStatusSucceeded
+		require.NoError(t, db.CreateSystemBackupRun(t.Context(), run))
 	}
-	store := (&SystemService{db: db}).backupStore()
+	orphaned, err := db.ListSystemRunsWithoutPolicy(t.Context())
+	require.NoError(t, err)
 
-	expired, err := store.ExpiredUnmanagedRunIDs(t.Context(), types.UnmanagedBackupSweep{Now: now, Retention: 7 * 24 * time.Hour})
+	expired, err := backupInternal.ExpiredUnmanagedRunIDs(t.Context(), db, "system_backup_runs", orphaned, types.UnmanagedBackupSweep{Now: now, Retention: 7 * 24 * time.Hour})
 	require.NoError(t, err)
 	require.Equal(t, []string{"safety"}, expired, "a deleted schedule's runs get the full grace period")
 
-	expired, err = store.ExpiredUnmanagedRunIDs(t.Context(), types.UnmanagedBackupSweep{Now: now.Add(8 * 24 * time.Hour), Retention: 7 * 24 * time.Hour})
+	expired, err = backupInternal.ExpiredUnmanagedRunIDs(t.Context(), db, "system_backup_runs", orphaned, types.UnmanagedBackupSweep{Now: now.Add(8 * 24 * time.Hour), Retention: 7 * 24 * time.Hour})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"deleted-policy", "safety"}, expired)
 }
