@@ -22,7 +22,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/libtnb/sqlite"
 	"github.com/opencontainers/go-digest"
 	"github.com/opencontainers/image-spec/specs-go/v1"
 	"gorm.io/gorm"
@@ -39,6 +38,7 @@ import (
 	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -66,6 +66,7 @@ type (
 		BuildImageRefsJSON *string `gorm:"column:build_image_refs_json"`
 		Name               string
 		Path               string
+		Status             string
 	}
 
 	// noopActivities stands in for the activity service in tests that do not inspect activities.
@@ -104,47 +105,17 @@ func newImageUpdateTestDockerClient(t *testing.T, server *httptest.Server) *moby
 
 func setupImageUpdateRegistryTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	// Every pooled connection to a private in-memory database sees its own
-	// empty schema, so concurrent scan workers must share a single connection.
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&registryInternal.ContainerRegistry{},
-		&kvInternal.KVEntry{},
-		&settingsInternal.SettingVariable{},
-		&testProjectRow{},
-		&ImageUpdateRecord{},
-		&eventInternal.Event{},
-	))
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{
 		Environment:   "test",
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
-	return &database.DB{DB: db}
+	return db
 }
 
 func setupImageUpdateTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("file:image-update-test-%d?mode=memory&cache=shared", time.Now().UnixNano())
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(
-		&ImageUpdateRecord{},
-		&eventInternal.Event{},
-		&testProjectRow{},
-		&settingsInternal.SettingVariable{},
-		&registryInternal.ContainerRegistry{},
-		&activityInternal.Activity{},
-		&activityInternal.ActivityMessage{},
-	))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func newComposeBuildImageUpdateService(t *testing.T) (*ImageUpdateService, *atomic.Int32) {
@@ -1006,7 +977,6 @@ func newImageUpdateGenericWebhookProvider(t *testing.T, db *database.DB) *atomic
 // records, and images used only by opted-out containers are held back.
 func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibility(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	calls := newImageUpdateGenericWebhookProvider(t, db)
 
 	containers := []mobyContainer.Summary{
@@ -1100,7 +1070,6 @@ func TestImageUpdateService_SendBatchNotifications_FiltersByUpdateCheckEligibili
 
 func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 
 	// A provider that actually delivers (returns 200), so the record is only marked
 	// notified when the send genuinely reaches it.
@@ -1166,7 +1135,6 @@ func TestImageUpdateService_SendBatchNotifications_DetachesCanceledContext(t *te
 // update is permanently suppressed (it only re-surfaces on a future digest change).
 func TestImageUpdateService_SendBatchNotifications_NoEligibleProviders_LeavesUnnotified(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 
 	notif := newTestNotificationService(t, db)
 	dockerService := newImageUpdateNotificationDockerService(t, nil)
@@ -1206,7 +1174,6 @@ func TestImageUpdateService_SendBatchNotifications_NoEligibleProviders_LeavesUnn
 // re-sends the same update on every poll until the broken provider is fixed.
 func TestImageUpdateService_SendBatchNotifications_PartialFailureStillMarksNotified(t *testing.T) {
 	db := setupImageUpdateTestDB(t)
-	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -1265,19 +1232,12 @@ func newImageUpdateTestDockerService(t *testing.T, server *httptest.Server) *doc
 func newImageUpdateDefaultSettingsService(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
 	ctx := t.Context()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	dbWrap := &database.DB{DB: db}
+	db := databaseTesting.New(t)
 	settingsEnv, err := settingsInternal.LoadEnv()
 	require.NoError(t, err)
 	service, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
-		DB:     dbWrap,
+		DB:     db,
 		Config: &config.Config{},
 		Env:    settingsEnv,
 	})
@@ -1582,7 +1542,6 @@ func newTestNotificationService(t *testing.T, db *database.DB) *notificationInte
 	t.Cleanup(func() {
 		require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context())))
 	})
-	require.NoError(t, db.AutoMigrate(&environmentInternal.Environment{}, &eventInternal.Event{}))
 	eventService := eventInternal.NewEventService(db, &config.Config{}, nil)
 	return notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
 		DB:     db,

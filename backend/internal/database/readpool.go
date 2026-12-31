@@ -54,6 +54,9 @@ func (r *sqliteReadRouter) BeginTx(ctx context.Context, opts *sql.TxOptions) (go
 }
 
 func (r *sqliteReadRouter) route(query string) *stmtCachePool {
+	if strings.HasPrefix(query, generatedQueryPrefix) {
+		_, query, _ = strings.Cut(query, "\n")
+	}
 	trimmed := strings.TrimLeft(query, " \t\r\n(")
 	if len(trimmed) >= len("select") && strings.EqualFold(trimmed[:len("select")], "select") {
 		return r.reader
@@ -107,11 +110,11 @@ func attachSQLiteReadPool(ctx context.Context, gormDB *gorm.DB, writer *sql.DB, 
 	reader.SetConnMaxLifetime(sqliteReadConnMaxLifetime)
 	reader.SetConnMaxIdleTime(sqliteConnMaxIdleTime)
 	metrics.ReportDBStatsMetrics(reader, metric.WithAttributes(attribute.String("db.pool", "read")))
-	writerPool, err := newStmtCachePool(ctx, writer)
+	writerPool, err := newStmtCachePool(ctx, gormDB, writer)
 	if err != nil {
 		return nil, err
 	}
-	readerPool, err := newStmtCachePool(ctx, reader)
+	readerPool, err := newStmtCachePool(ctx, gormDB, reader)
 	if err != nil {
 		return nil, err
 	}

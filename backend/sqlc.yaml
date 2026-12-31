@@ -1,0 +1,28 @@
+version: '2'
+servers:
+  - engine: postgresql
+    uri: ${SQLC_POSTGRES_URL}
+sql:
+  - engine: postgresql
+    schema: internal/database/migrations/*.[cp]*.sql
+    queries: internal/database/queries
+    database:
+      managed: true
+    analyzer:
+      database: false
+    rules:
+      - sqlc/db-prepare
+    gen:
+      go:
+        package: database
+        out: internal/database
+        omit_unused_structs: true
+        rename:
+          kv: KVEntry
+        overrides:
+          - db_type: pg_catalog.timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true

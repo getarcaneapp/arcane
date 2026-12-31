@@ -3,17 +3,13 @@ package variable
 import (
 	"context"
 	"encoding/json/v2"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/crypto"
@@ -22,12 +18,12 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -64,22 +60,7 @@ func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *da
 func setupVariableServiceTest(t *testing.T, environments environmentInternal.RemoteProxy) (*VariableService, *database.DB, string) {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&GlobalVariable{},
-		&provider.Provider{},
-		&environmentInternal.Environment{},
-		&kvInternal.KVEntry{},
-		&settingsInternal.SettingVariable{},
-	))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
+	db := databaseTesting.New(t)
 
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
@@ -87,22 +68,21 @@ func setupVariableServiceTest(t *testing.T, environments environmentInternal.Rem
 	})
 
 	projectsDir := t.TempDir()
-	dbWrap := &database.DB{DB: db}
-	settingsSvc, err := newSettingsServiceForVariableTest(t, t.Context(), dbWrap)
+	settingsSvc, err := newSettingsServiceForVariableTest(t, t.Context(), db)
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.UpdateSetting(t.Context(), "projectsDirectory", projectsDir))
 
-	createVariableTestEnvironment(t, dbWrap, "0")
+	createVariableTestEnvironment(t, db, "0")
 	t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
 	service := NewVariableService(VariableServiceParams{
-		DB:              dbWrap,
-		DockerService:   dockerInternal.NewDockerClientService(t.Context(), dbWrap, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
+		DB:              db,
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), db, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
 		Environments:    environments,
 		Tunnels:         agent.NewTunnelRegistry(),
 		SettingsService: settingsSvc,
-		KVService:       kvInternal.NewKVService(dbWrap),
+		KVService:       kvInternal.NewKVService(db),
 	})
-	return service, dbWrap, projectsDir
+	return service, db, projectsDir
 }
 
 func createVariableTestEnvironment(t *testing.T, db *database.DB, id string) {
@@ -479,7 +459,6 @@ func (p *variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Contex
 
 func TestRefreshWorkflowDefinition(t *testing.T) {
 	svc, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
-	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
 	flowtest.AssertDefinitions(t, harness)

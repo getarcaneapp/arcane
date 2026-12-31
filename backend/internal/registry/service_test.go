@@ -17,10 +17,8 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"gorm.io/gorm"
 
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
@@ -33,6 +31,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
@@ -51,13 +50,7 @@ type (
 func setupContainerRegistryTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&ContainerRegistry{}, &kvInternal.KVEntry{}, &settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS projects (id text PRIMARY KEY, name text, path text)").Error)
 
 	crypto.InitEncryption(crypto.Config{
@@ -65,7 +58,7 @@ func setupContainerRegistryTestDB(t *testing.T) *database.DB {
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
 
-	return &database.DB{DB: db}
+	return db
 }
 
 func createTestPullRegistry(t *testing.T, db *database.DB, localUrl, username, token string) {

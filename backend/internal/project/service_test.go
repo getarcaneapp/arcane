@@ -26,7 +26,6 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"github.com/opencontainers/go-digest"
 	"gorm.io/gorm"
 
@@ -52,8 +51,11 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
 	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
@@ -68,7 +70,6 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
-	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/iconcatalog"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -138,34 +139,10 @@ func loadTestConfig(t testing.TB) *config.Config {
 	return cfg
 }
 
-func openProjectTestDB(t *testing.T, models ...any) *database.DB {
-	t.Helper()
-	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gdb.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	db := &database.DB{DB: gdb}
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	crypto.InitEncryption(crypto.Config{Environment: "test", EncryptionKey: "compose-revision-encryption-test-key"})
-	require.NoError(t, db.AutoMigrate(append(models, &ProjectRevision{})...))
-	return db
-}
-
 func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	return openProjectTestDB(
-		t,
-		&Project{},
-		&ProjectTag{},
-		&GitOpsSync{},
-		&settingsInternal.SettingVariable{},
-		&imageupdateInternal.ImageUpdateRecord{},
-		&eventInternal.Event{},
-		&kvInternal.KVEntry{},
-		&volumeInternal.VolumeBackup{},
-		&backupInternal.Policy{},
-	)
+	crypto.InitEncryption(crypto.Config{Environment: "test", EncryptionKey: "compose-revision-encryption-test-key"})
+	return databaseTesting.New(t)
 }
 
 func TestProjectService_GetProjectWorkspace_ListsRequestedFolder(t *testing.T) {
@@ -981,7 +958,14 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 			}
 			require.NoError(t, db.Create(projectRecord).Error)
 
-			syncRecord := GitOpsSync{ID: "sync-redeploy", ProjectID: &projectRecord.ID, ComposePath: "compose.yaml", RedeployPolicy: types.GitOpsRedeployPolicyAlways}
+			syncRecord := GitOpsSync{
+				ID:             "sync-redeploy",
+				Environment:    &environmentInternal.Environment{ID: "0"},
+				Repository:     &gitrepoInternal.GitRepository{ID: "repo-1"},
+				ProjectID:      &projectRecord.ID,
+				ComposePath:    "compose.yaml",
+				RedeployPolicy: types.GitOpsRedeployPolicyAlways,
+			}
 			require.NoError(t, db.Create(&syncRecord).Error)
 			var reports []types.NotificationDispatchDeployment
 			svc.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) { reports = append(reports, report) })
@@ -1565,7 +1549,6 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 
 func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRollsBackOnCancel(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	projectsDir := t.TempDir()
@@ -3855,7 +3838,6 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesValidCustomNameWitho
 func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCustomComposeFilename(t *testing.T) {
 	db := setupProjectTestDB(t)
 	ctx := t.Context()
-	require.NoError(t, db.AutoMigrate(&GitOpsSync{}))
 
 	settingsService, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -3870,14 +3852,13 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 	gitOpsSync := &GitOpsSync{
 		ID:            syncID,
 		Name:          "Radarr Sync",
-		EnvironmentID: "0",
-		RepositoryID:  "repo-1",
+		Environment:   &environmentInternal.Environment{ID: "0"},
+		Repository:    &gitrepoInternal.GitRepository{ID: "repo-1"},
 		ComposePath:   "apps/media/radarr.yaml",
 		ProjectName:   "Radarr",
 		ProjectID:     &syncProjectID,
 		SyncDirectory: true,
 	}
-	require.NoError(t, db.Create(gitOpsSync).Error)
 
 	project := &Project{
 		ID:              syncProjectID,
@@ -3888,6 +3869,7 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 		GitOpsManagedBy: &syncID,
 	}
 	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, db.Create(gitOpsSync).Error)
 
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsRoot))
 
@@ -4093,7 +4075,6 @@ func TestResolveRemoveOrphans(t *testing.T) {
 
 func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPathsExist(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	projectsDir := t.TempDir()
@@ -4170,7 +4151,6 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 
 func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRollbackFails(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	var targetRemoved atomic.Bool
@@ -4285,7 +4265,6 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 
 func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestoreWhenVolumeRollbackFails(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	var targetRemoveAttempts atomic.Int32
@@ -4422,7 +4401,6 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 
 func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCleansRemainingSourcesWhenSomeVolumesExternallyRemoved(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	var cacheSourceRemoved atomic.Bool
@@ -4524,7 +4502,6 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 
 func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendingWhenTargetMissing(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	var dataSourceRemoved atomic.Bool
@@ -4650,7 +4627,6 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 
 func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSourceInspectFails(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	var targetRemoved atomic.Bool
@@ -4734,7 +4710,6 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 
 func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenTargetPreservedAndDirectoryRolledBack(t *testing.T) {
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
 	ctx := t.Context()
 
 	var targetRemoved atomic.Bool
@@ -5289,7 +5264,6 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 			ctx := t.Context()
 			db := setupProjectTestDB(t)
 			directory := t.TempDir()
-			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
 			settingsService, err := newSettingsServiceForTest(t, ctx, db)
 			require.NoError(t, err)
@@ -5390,7 +5364,6 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 			ctx := t.Context()
 			db := setupProjectTestDB(t)
 			directory := t.TempDir()
-			require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}))
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
 			settingsService, err := newSettingsServiceForTest(t, ctx, db)
 			require.NoError(t, err)
@@ -5408,16 +5381,16 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 			}
 			require.NoError(t, db.Create(proj).Error)
 			require.NoError(t, db.Create(&GitOpsSync{
-				ID:            syncID,
-				Name:          "gitops-" + tt.mode,
-				EnvironmentID: "0",
-				RepositoryID:  "repo-1",
-				Branch:        "main",
-				ComposePath:   "compose.yaml",
-				TargetType:    "project",
-				ProjectName:   proj.Name,
-				ProjectID:     &proj.ID,
-				Mode:          tt.mode,
+				ID:          syncID,
+				Name:        "gitops-" + tt.mode,
+				Environment: &environmentInternal.Environment{ID: "0"},
+				Repository:  &gitrepoInternal.GitRepository{ID: "repo-1"},
+				Branch:      "main",
+				ComposePath: "compose.yaml",
+				TargetType:  "project",
+				ProjectName: proj.Name,
+				ProjectID:   &proj.ID,
+				Mode:        tt.mode,
 			}).Error)
 
 			deploymentError := errors.New("deployment reached")
@@ -5997,11 +5970,6 @@ func TestProjectTags_ReconcilePreservesUIAndComposeOwnershipIsReadOnly(t *testin
 	require.Empty(t, projectTags)
 }
 
-func setupLifecycleTestDB(t *testing.T) *database.DB {
-	t.Helper()
-	return openProjectTestDB(t, &settingsInternal.SettingVariable{}, &Project{}, &GitOpsSync{}, &eventInternal.Event{})
-}
-
 func newLifecycleTestService(t *testing.T, db *database.DB) (*LifecycleService, *settingsInternal.SettingsService) {
 	t.Helper()
 	settingsEnv, err := settingsInternal.LoadEnv()
@@ -6036,7 +6004,7 @@ func TestParseLifecycleExtraMountsText_Valid(t *testing.T) {
 }
 
 func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
-	db := setupLifecycleTestDB(t)
+	db := setupProjectTestDB(t)
 	svc, settingsService := newLifecycleTestService(t, db)
 	require.NoError(t, settingsService.UpdateSetting(t.Context(), "lifecycleEnabled", "true"))
 
@@ -6054,8 +6022,8 @@ func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
 	gitOpsSync := &GitOpsSync{
 		ID:                   syncID,
 		Name:                 "demo-sync",
-		EnvironmentID:        "0",
-		RepositoryID:         "repo-1",
+		Environment:          &environmentInternal.Environment{ID: "0"},
+		Repository:           &gitrepoInternal.GitRepository{ID: "repo-1"},
 		Branch:               "main",
 		ComposePath:          "docker-compose.yaml",
 		TargetType:           "project",
@@ -6168,7 +6136,7 @@ func newProjectTestRegistryService(db *database.DB, dockerService *dockerInterna
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	db := openProjectTestDB(t, &settingsInternal.SettingVariable{})
+	db := setupProjectTestDB(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
@@ -6411,7 +6379,7 @@ func TestProjectService_ProjectFoldersIncludeFollowedLinkTargets(t *testing.T) {
 	}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     openProjectTestDB(t, &settingsInternal.SettingVariable{}),
+		DB:     setupProjectTestDB(t),
 		Config: &config.Config{},
 		Env: settingsInternal.Env{
 			"projectsDirectory":     projectsDirectory,

@@ -17,8 +17,6 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
@@ -35,6 +33,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -229,14 +228,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 
 func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
@@ -304,7 +296,6 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	}
 	server := newUpdaterApplyPendingDockerServer(t, containers, nil, nil, nil)
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
-	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	notif := newTestNotificationService(t, db)
 	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
@@ -661,7 +652,6 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 
 func newTestActivityService(t *testing.T, db *database.DB) *activityInternal.ActivityService {
 	t.Helper()
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	return activityInternal.NewActivityService(db, newTestSettingsService(t, db))
 }
 
@@ -683,7 +673,6 @@ func newTestSettingsService(t *testing.T, db *database.DB) *settingsInternal.Set
 func newTestNotificationService(t *testing.T, db *database.DB) *notificationInternal.NotificationService {
 	t.Helper()
 	settingsService := newTestSettingsService(t, db)
-	require.NoError(t, db.AutoMigrate(&eventInternal.Event{}, &environmentInternal.Environment{}, &notificationInternal.NotificationSettings{}))
 	cfg := &config.Config{}
 	eventService := eventInternal.NewEventService(db, cfg, nil)
 	return notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
@@ -783,7 +772,6 @@ func newGateDockerServer(t *testing.T, digest string) (*httptest.Server, *gateDo
 func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, scanner vulnerabilityInternal.ImageScanner) *UpdaterService {
 	t.Helper()
 	ctx := t.Context()
-	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}))
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,

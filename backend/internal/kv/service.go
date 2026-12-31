@@ -2,14 +2,12 @@ package kv
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"getarcane.dev/arcane/v3/internal/database"
 )
@@ -25,9 +23,8 @@ func NewKVService(db *database.DB) *KVService {
 }
 
 func (s *KVService) Get(ctx context.Context, key string) (string, bool, error) {
-	var entry KVEntry
-	err := s.db.WithContext(ctx).Where("key = ?", key).First(&entry).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	entry, err := s.db.GetKVEntry(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
@@ -38,13 +35,11 @@ func (s *KVService) Get(ctx context.Context, key string) (string, bool, error) {
 }
 
 func (s *KVService) Set(ctx context.Context, key, value string) error {
-	entry := KVEntry{Key: key, Value: value}
-	err := s.db.WithContext(ctx).
-		Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "key"}},
-			DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
-		}).
-		Create(&entry).Error
+	err := s.db.SetKVEntry(ctx, database.SetKVEntryParams{
+		Key:   key,
+		Value: value,
+		Now:   time.Now().UTC(),
+	})
 	if err != nil {
 		return fmt.Errorf("failed to upsert kv entry %q: %w", key, err)
 	}
@@ -53,16 +48,16 @@ func (s *KVService) Set(ctx context.Context, key, value string) error {
 }
 
 func (s *KVService) Delete(ctx context.Context, key string) error {
-	if err := s.db.WithContext(ctx).Delete(&KVEntry{}, "key = ?", key).Error; err != nil {
+	if err := s.db.DeleteKVEntry(ctx, key); err != nil {
 		return fmt.Errorf("failed to delete kv entry %q: %w", key, err)
 	}
 	return nil
 }
 
-func (s *KVService) ListByPrefix(ctx context.Context, prefix string) ([]KVEntry, error) {
-	var entries []KVEntry
+func (s *KVService) ListByPrefix(ctx context.Context, prefix string) ([]database.KVEntry, error) {
 	escapedPrefix := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix)
-	if err := s.db.WithContext(ctx).Where("key LIKE ? ESCAPE '\\'", escapedPrefix+"%").Find(&entries).Error; err != nil {
+	entries, err := s.db.ListKVEntriesByPattern(ctx, escapedPrefix+"%")
+	if err != nil {
 		return nil, fmt.Errorf("failed to list kv entries with prefix %q: %w", prefix, err)
 	}
 	return entries, nil
@@ -98,16 +93,15 @@ func (s *KVService) GetInt64(ctx context.Context, key string, defaultValue int64
 
 func (s *KVService) IncrementInt64(ctx context.Context, key string, delta int64) (int64, error) {
 	var nextValue int64
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var entry KVEntry
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("key = ?", key).First(&entry).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			nextValue = delta
-			return tx.Create(&KVEntry{
-				Key:   key,
-				Value: strconv.FormatInt(nextValue, 10),
-			}).Error
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, err := tx.CreateKVEntryIfAbsent(ctx, database.CreateKVEntryIfAbsentParams{
+			Key:   key,
+			Value: "0",
+			Now:   time.Now().UTC(),
+		}); err != nil {
+			return err
 		}
+		entry, err := tx.GetKVEntryForUpdate(ctx, key)
 		if err != nil {
 			return err
 		}
@@ -118,8 +112,11 @@ func (s *KVService) IncrementInt64(ctx context.Context, key string, delta int64)
 		}
 
 		nextValue = currentValue + delta
-		entry.Value = strconv.FormatInt(nextValue, 10)
-		return tx.Save(&entry).Error
+		return tx.SetKVEntry(ctx, database.SetKVEntryParams{
+			Key:   key,
+			Value: strconv.FormatInt(nextValue, 10),
+			Now:   time.Now().UTC(),
+		})
 	})
 	if err != nil {
 		return 0, fmt.Errorf("failed to increment kv entry %q: %w", key, err)
@@ -130,17 +127,26 @@ func (s *KVService) IncrementInt64(ctx context.Context, key string, delta int64)
 
 // CreateIfAbsent atomically creates an entry without replacing an existing value.
 func (s *KVService) CreateIfAbsent(ctx context.Context, key, value string) (bool, error) {
-	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&KVEntry{Key: key, Value: value})
-	if err := result.Error; err != nil {
-		return result.RowsAffected == 1, fmt.Errorf("create kv entry: %w", err)
+	created, err := s.db.CreateKVEntryIfAbsent(ctx, database.CreateKVEntryIfAbsentParams{
+		Key:   key,
+		Value: value,
+		Now:   time.Now().UTC(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("create kv entry: %w", err)
 	}
-	return result.RowsAffected == 1, nil
+	return created == 1, nil
 }
 
 func (s *KVService) CompareAndSwap(ctx context.Context, key, previous, next string) (bool, error) {
-	result := s.db.WithContext(ctx).Model(&KVEntry{}).Where("key = ? AND value = ?", key, previous).Updates(map[string]any{"value": next, "updated_at": time.Now()})
-	if err := result.Error; err != nil {
-		return result.RowsAffected == 1, fmt.Errorf("compare and swap kv entry: %w", err)
+	swapped, err := s.db.CompareAndSwapKVEntry(ctx, database.CompareAndSwapKVEntryParams{
+		Next:     next,
+		Now:      new(time.Now()),
+		Key:      key,
+		Previous: previous,
+	})
+	if err != nil {
+		return false, fmt.Errorf("compare and swap kv entry: %w", err)
 	}
-	return result.RowsAffected == 1, nil
+	return swapped == 1, nil
 }
