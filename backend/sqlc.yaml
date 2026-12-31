@@ -117,3 +117,18 @@ sql:
           - column: roles.permissions
             go_type:
               type: StringSlice
+          - column: users.roles
+            go_type:
+              type: LegacyRoles
+          - column: users.preferences
+            go_type:
+              type: UserPreferences
+          - column: users.time_format
+            go_type:
+              import: getarcane.dev/types/v3
+              package: types
+              type: TimeFormat
+          - column: users.font_size
+            go_type:
+              type: int
+              pointer: true

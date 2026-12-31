@@ -6,6 +6,8 @@ package database
 
 import (
 	"time"
+
+	types "getarcane.dev/types/v3"
 )
 
 type ApiKeyPermission struct {
@@ -267,6 +269,49 @@ type TemplateRegistry struct {
 	Description *string
 	CreatedAt   time.Time
 	UpdatedAt   *time.Time
+}
+
+type User struct {
+	ID                       string
+	Username                 string
+	PasswordHash             string
+	DisplayName              *string
+	Email                    *string
+	Roles                    LegacyRoles
+	OidcSubjectID            *string
+	LastLogin                *time.Time
+	CreatedAt                time.Time
+	UpdatedAt                *time.Time
+	OidcAccessToken          *string
+	OidcRefreshToken         *string
+	OidcAccessTokenExpiresAt *time.Time
+	Locale                   *string
+	RequiresPasswordChange   bool
+	IsServiceAccount         bool
+	FontSize                 *int
+	HasAvatar                bool
+	TimeFormat               types.TimeFormat
+	Preferences              UserPreferences
+	PasskeyMfaEnabled        bool
+	BackdropHash             *string
+	LdapID                   *string
+	Disabled                 bool
+	ScimExternalID           *string
+	ScimEmailType            *string
+	ScimGivenName            *string
+	ScimFamilyName           *string
+}
+
+type UserAvatar struct {
+	UserID   string
+	Data     []byte
+	MimeType string
+}
+
+type UserBackdrop struct {
+	UserID   string
+	Data     []byte
+	MimeType string
 }
 
 type UserRoleAssignment struct {

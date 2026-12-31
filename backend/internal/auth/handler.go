@@ -25,6 +25,7 @@ import (
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -42,7 +43,7 @@ type (
 		signIn                 signInProvider
 		userService            *userInternal.UserService
 		authService            *AuthService
-		beginMFAAuthentication func(context.Context, *userInternal.User, types.SessionMeta, string) (*types.MFAChallenge, error)
+		beginMFAAuthentication func(context.Context, *database.User, types.SessionMeta, string) (*types.MFAChallenge, error)
 		settingsService        *settingsInternal.SettingsService
 	}
 
@@ -130,7 +131,7 @@ type (
 	}
 
 	ApiKeyValidator interface {
-		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*userInternal.User, *apikeyInternal.ApiKey, error)
+		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *apikeyInternal.ApiKey, error)
 	}
 
 	EnvironmentAccessTokenResolver interface {
@@ -159,7 +160,7 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 		return nil, loginHTTPError(err)
 	}
 
-	if userModel.PasskeyMFAEnabled {
+	if userModel.PasskeyMfaEnabled {
 		challenge, beginMFAAuthenticationErr := h.beginMFAAuthentication(ctx, userModel, meta, sessionInternal.UserSessionSourceLocal)
 		if beginMFAAuthenticationErr != nil {
 			return nil, huma.Error500InternalServerError("Authentication failed")
@@ -210,7 +211,7 @@ func (h *AuthHandler) PluginSignIn(ctx context.Context, input *PluginSignInInput
 	return h.loginResponse(ctx, user, tokens)
 }
 
-func (h *AuthHandler) loginResponse(ctx context.Context, userModel *userInternal.User, tokenPair *TokenPair) (*LoginOutput, error) {
+func (h *AuthHandler) loginResponse(ctx context.Context, userModel *database.User, tokenPair *TokenPair) (*LoginOutput, error) {
 	userResp, err := h.userService.ToUserResponseDto(ctx, *userModel)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to map user")
@@ -396,7 +397,7 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		return nil, huma.Error400BadRequest("invalid request body")
 	}
 
-	if kit.FromPtr(currentUser.OidcSubjectId) != "" && (submitted["displayName"] || submitted["email"]) {
+	if kit.FromPtr(currentUser.OidcSubjectID) != "" && (submitted["displayName"] || submitted["email"]) {
 		return nil, huma.Error403Forbidden("display name and email are managed by your identity provider")
 	}
 
@@ -425,7 +426,7 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		preferencesPatch = &p
 	}
 
-	updated, err := h.userService.UpdateProfile(ctx, currentUser.ID, userInternal.ProfileUpdate{
+	updated, err := h.userService.UpdateUser(ctx, currentUser.ID, userInternal.ProfileUpdate{
 		DisplayName:       input.Body.DisplayName,
 		UpdateDisplayName: submitted["displayName"],
 		Email:             input.Body.Email,
@@ -437,7 +438,7 @@ func (h *AuthHandler) UpdateMyProfile(ctx context.Context, input *UpdateMyProfil
 		FontSize:          input.Body.FontSize,
 		UpdateFontSize:    submitted["fontSize"],
 		Preferences:       preferencesPatch,
-	})
+	}, nil)
 	if err != nil {
 		if errors.Is(err, userInternal.ErrEmailTaken) {
 			return nil, huma.Error409Conflict(userInternal.ErrEmailTaken.Error())
@@ -688,7 +689,7 @@ func parseSecurityRequirements(api huma.API, ctx operationProvider) securityRequ
 	return reqs
 }
 
-func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userInternal.User, string, string, error) {
+func tryBearerAuth(ctx huma.Context, authService *AuthService) (*database.User, string, string, error) {
 	token, fromCookie := extractBearerToken(ctx)
 	if token == "" {
 		return nil, "", "", nil
@@ -696,7 +697,7 @@ func tryBearerAuth(ctx huma.Context, authService *AuthService) (*userInternal.Us
 	return kit.Ternary(fromCookie, authService.VerifyBrowserToken, authService.VerifyToken)(ctx.Context(), token)
 }
 
-func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*userInternal.User, *environmentInternal.Environment, bool) {
+func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*database.User, *environmentInternal.Environment, bool) {
 	if resolver == nil || strings.TrimSpace(token) == "" {
 		return nil, nil, false
 	}
@@ -709,15 +710,15 @@ func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessT
 	return createEnvironmentUser(env), env, true
 }
 
-func createAgentSudoUser() *userInternal.User {
-	return &userInternal.User{
+func createAgentSudoUser() *database.User {
+	return &database.User{
 		ID:       "agent",
 		Email:    new("agent@getarcane.app"),
 		Username: "agent",
 	}
 }
 
-func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *userInternal.User) {
+func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *database.User) {
 	if authenticatedUser == nil {
 		return
 	}
@@ -728,14 +729,14 @@ func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *userInternal.U
 	authenticatedUser.Preferences.IconCatalog = &catalog
 }
 
-func environmentAuthContext(ctx huma.Context, user *userInternal.User, env *environmentInternal.Environment) huma.Context {
+func environmentAuthContext(ctx huma.Context, user *database.User, env *environmentInternal.Environment) huma.Context {
 	applyProxiedIconCatalog(ctx, user)
 	authenticated := setUserInContext(ctx.Context(), user, authz.EnvironmentPermissionSet(env.ID))
 	return huma.WithContext(ctx, context.WithValue(authenticated, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex(kit.FromPtr(env.AccessToken))))
 }
 
-func createEnvironmentUser(env *environmentInternal.Environment) *userInternal.User {
-	return &userInternal.User{
+func createEnvironmentUser(env *environmentInternal.Environment) *database.User {
+	return &database.User{
 		ID:       "environment:" + env.ID,
 		Username: env.Name,
 	}
@@ -898,7 +899,7 @@ func handleBearerAuth(api huma.API, ctx huma.Context, authService *AuthService, 
 	return nil, false
 }
 
-func resolveUserPermissions(ctx context.Context, permResolver PermissionResolver, authenticatedUser *userInternal.User) *authz.PermissionSet {
+func resolveUserPermissions(ctx context.Context, permResolver PermissionResolver, authenticatedUser *database.User) *authz.PermissionSet {
 	if permResolver == nil || authenticatedUser == nil {
 		return nil
 	}
@@ -925,7 +926,7 @@ func extractBearerToken(ctx huma.Context) (string, bool) {
 	return "", false
 }
 
-func setUserInContext(ctx context.Context, authenticatedUser *userInternal.User, ps *authz.PermissionSet) context.Context {
+func setUserInContext(ctx context.Context, authenticatedUser *database.User, ps *authz.PermissionSet) context.Context {
 	if ps == nil {
 		ps = authz.NewPermissionSet()
 	}
@@ -1135,7 +1136,7 @@ func (m *AuthMiddleware) authorizeAndContinue(c *echo.Context, next echo.Handler
 	return next(c)
 }
 
-func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authenticatedUser *userInternal.User) *authz.PermissionSet {
+func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authenticatedUser *database.User) *authz.PermissionSet {
 	if authenticatedUser == nil {
 		return authz.NewPermissionSet()
 	}

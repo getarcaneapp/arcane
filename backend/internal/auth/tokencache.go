@@ -8,7 +8,7 @@ import (
 
 	"kit.getarcane.app/cache"
 
-	userInternal "getarcane.dev/arcane/v3/internal/user"
+	"getarcane.dev/arcane/v3/internal/database"
 )
 
 type (
@@ -21,9 +21,9 @@ type (
 	verifiedTokenEntry struct {
 		TokenExpiresAt   time.Time
 		SessionExpiresAt time.Time
+		User             database.User
 		SessionID        string
 		SessionSource    string
-		User             userInternal.User
 	}
 )
 
@@ -37,7 +37,7 @@ func NewTokenCache() *TokenCache {
 	}
 }
 
-func (c *TokenCache) lookup(tokenHash string) (*userInternal.User, string, string, bool) {
+func (c *TokenCache) lookup(tokenHash string) (*database.User, string, string, bool) {
 	cached, ok, _ := c.entries.Get(tokenHash)
 	if !ok {
 		return nil, "", "", false

@@ -1,6 +1,7 @@
 package ldap
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -177,14 +178,16 @@ func entry(dn string, attrs map[string][]string) *ldap.Entry {
 	return result
 }
 
-func (e *testEnv) createUser(t *testing.T, u userInternal.User) {
+func (e *testEnv) createUser(t *testing.T, u database.User) {
 	t.Helper()
+	u.ID = cmp.Or(u.ID, u.Username)
+	u.TimeFormat = types.TimeFormatAuto
 	require.NoError(t, e.db.Create(&u).Error)
 }
 
-func (e *testEnv) findUser(t *testing.T, where string, args ...any) userInternal.User {
+func (e *testEnv) findUser(t *testing.T, where string, args ...any) database.User {
 	t.Helper()
-	var u userInternal.User
+	var u database.User
 	require.NoError(t, e.db.Where(where, args...).First(&u).Error)
 	return u
 }
@@ -247,26 +250,26 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	env := newTestEnv(t, fake, nil)
 	ctx := t.Context()
 
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "root"},
-		Username:  "root",
+	env.createUser(t, database.User{
+		ID:       "root",
+		Username: "root",
 	})
 	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "root", roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "alice-id"},
-		Username:  "alice-old",
-		LdapID:    new("u-alice"),
-		Disabled:  true,
+	env.createUser(t, database.User{
+		ID:       "alice-id",
+		Username: "alice-old",
+		LdapID:   new("u-alice"),
+		Disabled: true,
 	})
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "missing-id"},
-		Username:  "missing",
-		LdapID:    new("u-missing"),
+	env.createUser(t, database.User{
+		ID:       "missing-id",
+		Username: "missing",
+		LdapID:   new("u-missing"),
 	})
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "dave-local"},
-		Username:  "dave",
-		Email:     new("dave@example.com"),
+	env.createUser(t, database.User{
+		ID:       "dave-local",
+		Username: "dave",
+		Email:    new("dave@example.com"),
 	})
 	require.NoError(t, env.db.CreateSession(ctx, database.CreateSessionParams{
 		ID:               "missing-session",
@@ -308,7 +311,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Contains(t, fake.paged, "(objectClass=groupOfNames)")
 
 	var daveLdap int64
-	require.NoError(t, env.db.Model(&userInternal.User{}).Where("ldap_id = ?", "u-dave").Count(&daveLdap).Error)
+	require.NoError(t, env.db.Model(&database.User{}).Where("ldap_id = ?", "u-dave").Count(&daveLdap).Error)
 	assert.Zero(t, daveLdap)
 	assert.Nil(t, env.findUser(t, "id = ?", "dave-local").LdapID)
 
@@ -323,7 +326,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 
 	var membership database.GroupMember
 	require.NoError(t, env.db.Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).First(&membership).Error)
-	env.createUser(t, userInternal.User{
+	env.createUser(t, database.User{
 		ID:       "alice-local",
 		Username: "Alice",
 		Email:    new("local@example.com"),
@@ -347,7 +350,7 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 	}
 	env := newTestEnv(t, fake, nil)
 	ctx := t.Context()
-	env.createUser(t, userInternal.User{
+	env.createUser(t, database.User{
 		ID:       "old",
 		Username: "old",
 		LdapID:   new("old"),
@@ -379,32 +382,32 @@ func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
 	env := newTestEnv(t, fake, map[string]string{"ldapSoftDeleteUsers": "false"})
 	ctx := t.Context()
 
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "boss-id"},
-		Username:  "boss",
-		LdapID:    new("u-boss"),
+	env.createUser(t, database.User{
+		ID:       "boss-id",
+		Username: "boss",
+		LdapID:   new("u-boss"),
 	})
 	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "boss-id", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "gone-id"},
-		Username:  "gone",
-		LdapID:    new("u-gone"),
+	env.createUser(t, database.User{
+		ID:       "gone-id",
+		Username: "gone",
+		LdapID:   new("u-gone"),
 	})
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
 	var remaining []string
-	require.NoError(t, env.db.Model(&userInternal.User{}).Where("ldap_id IN ?", []string{"u-boss", "u-gone"}).Order("id").Pluck("id", &remaining).Error)
+	require.NoError(t, env.db.Model(&database.User{}).Where("ldap_id IN ?", []string{"u-boss", "u-gone"}).Order("id").Pluck("id", &remaining).Error)
 	assert.Equal(t, []string{"boss-id"}, remaining)
 	assert.Equal(t, []string{"ldap:" + authz.BuiltInRoleAdmin}, env.assignments(t, "boss-id"))
 }
 
 func TestSyncAllRefusesEmptyDirectoryWithManagedUsers(t *testing.T) {
 	env := newTestEnv(t, &fakeDirectory{}, nil)
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "kept-id"},
-		Username:  "kept",
-		LdapID:    new("u-kept"),
+	env.createUser(t, database.User{
+		ID:       "kept-id",
+		Username: "kept",
+		LdapID:   new("u-kept"),
 	})
 
 	err := env.service.SyncAll(t.Context())
@@ -424,10 +427,10 @@ func TestSyncAllWithoutGroupNameAttributeKeepsRoles(t *testing.T) {
 	}
 	env := newTestEnv(t, fake, map[string]string{"ldapAttributeGroupName": ""})
 	ctx := t.Context()
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "alice-id"},
-		Username:  "alice",
-		LdapID:    new("u-alice"),
+	env.createUser(t, database.User{
+		ID:       "alice-id",
+		Username: "alice",
+		LdapID:   new("u-alice"),
 	})
 	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "alice-id", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
 
@@ -439,9 +442,9 @@ func TestSyncAllWithoutGroupNameAttributeKeepsRoles(t *testing.T) {
 
 func TestSyncAvatar(t *testing.T) {
 	env := newTestEnv(t, &fakeDirectory{}, nil)
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "alice-id"},
-		Username:  "alice",
+	env.createUser(t, database.User{
+		ID:       "alice-id",
+		Username: "alice",
 	})
 	jpeg := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00}
 

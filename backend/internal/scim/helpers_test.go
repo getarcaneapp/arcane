@@ -37,6 +37,6 @@ func TestPatchAddPrimaryEmail(t *testing.T) {
 	user, err = fromResource(res, userDefaults{})
 	require.NoError(t, err)
 	require.Equal(t, "home@example.com", *user.Email)
-	require.Equal(t, "home", user.ScimEmailType)
+	require.Equal(t, "home", *user.ScimEmailType)
 	require.False(t, res.Emails[1].Primary)
 }

@@ -227,7 +227,7 @@ func (h *OidcHandler) HandleOidcCallback(ctx context.Context, input *HandleOidcC
 
 	clearStateCookie := cookie.BuildClearOidcStateCookieString(cookie.SecureCookieFromContext(ctx))
 	setCookies := []string{clearStateCookie}
-	if userModel.PasskeyMFAEnabled {
+	if userModel.PasskeyMfaEnabled {
 		challenge, beginMFAAuthenticationErr := h.passkeyService.BeginMFAAuthentication(ctx, userModel, meta, sessionInternal.UserSessionSourceOidc)
 		if beginMFAAuthenticationErr != nil {
 			return nil, huma.Error500InternalServerError("Authentication failed")
@@ -323,7 +323,7 @@ func (h *OidcHandler) ExchangeDeviceToken(ctx context.Context, input *ExchangeDe
 		return nil, huma.Error500InternalServerError("Authentication failed")
 	}
 	h.oidcService.SyncAvatar(ctx, userModel.ID, userInfo.Extra)
-	if userModel.PasskeyMFAEnabled {
+	if userModel.PasskeyMfaEnabled {
 		return nil, huma.Error403Forbidden("mfa_required")
 	}
 	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourceOidc, "", database.JSON{

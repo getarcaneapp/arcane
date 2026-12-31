@@ -18,8 +18,8 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
 
@@ -116,7 +116,7 @@ func (s *PasskeyService) FinishTOTPEnrollment(ctx context.Context, userID, sessi
 		return nil, err
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; lockErr != nil {
 			return fmt.Errorf("failed to lock user for authenticator enrollment: %w", lockErr)
 		}
@@ -142,7 +142,7 @@ func (s *PasskeyService) FinishTOTPEnrollment(ctx context.Context, userID, sessi
 		if created.RowsAffected != 1 {
 			return ErrTOTPAlreadyEnrolled
 		}
-		if user.PasskeyMFAEnabled {
+		if user.PasskeyMfaEnabled {
 			codes = []string{}
 			return nil
 		}
@@ -200,7 +200,7 @@ func (s *PasskeyService) RemoveTOTP(ctx context.Context, userID, sessionID, step
 		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user userInternal.User
+		var user database.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
 			return fmt.Errorf("failed to lock user for authenticator removal: %w", err)
 		}

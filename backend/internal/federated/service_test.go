@@ -172,10 +172,11 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&viewerRole).Error)
 
-	serviceUser := userInternal.User{
+	serviceUser := database.User{
 		ID:               "user-federated-service",
 		Username:         "svc-federated-demo",
 		IsServiceAccount: true,
+		TimeFormat:       types.TimeFormatAuto,
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&serviceUser).Error)
 	require.NoError(t, db.WithContext(ctx).Create(&database.UserRoleAssignment{
@@ -330,7 +331,7 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 
 	seededHash, err := service.userService.HashPassword(ctx, "Sup3r-secret-password!")
 	require.NoError(t, err)
-	require.NoError(t, db.WithContext(ctx).Model(&userInternal.User{}).
+	require.NoError(t, db.WithContext(ctx).Model(&database.User{}).
 		Where("id = ?", "user-federated-service").
 		Update("password_hash", seededHash).Error)
 	service.userService.InvalidateUser("user-federated-service")

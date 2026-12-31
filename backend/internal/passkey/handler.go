@@ -11,6 +11,7 @@ import (
 
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -556,7 +557,7 @@ func (h *PasskeyHandler) TOTPStepUp(ctx context.Context, input *TOTPStepUpInput)
 	return &handlerutil.Out[types.StepUpGrant]{Body: types.ApiResponse[types.StepUpGrant]{Success: true, Data: *grant}}, nil
 }
 
-func (h *PasskeyHandler) authenticationResponse(ctx context.Context, userModel *userInternal.User, tokenPair *authInternal.TokenPair) (*types.AuthenticationResponse, error) {
+func (h *PasskeyHandler) authenticationResponse(ctx context.Context, userModel *database.User, tokenPair *authInternal.TokenPair) (*types.AuthenticationResponse, error) {
 	if userModel == nil || tokenPair == nil {
 		return nil, huma.Error500InternalServerError("authentication failed")
 	}

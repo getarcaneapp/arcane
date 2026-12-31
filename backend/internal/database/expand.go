@@ -46,6 +46,8 @@ func expandQuery(provider, query string, args []any) (string, []any) {
 	}
 	if provider == dbProviderSQLite {
 		query = strings.TrimSuffix(query, "FOR UPDATE\n")
+	} else {
+		query = strings.ReplaceAll(query, "casefold(", "LOWER(")
 	}
 	if !strings.Contains(query, " IS NULL OR ") && !strings.Contains(query, "json_each($") && !strings.Contains(query, "CASE CAST($") {
 		return query, args

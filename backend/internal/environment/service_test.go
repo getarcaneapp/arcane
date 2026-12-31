@@ -112,10 +112,10 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 	return db
 }
 
-func createTestEnvironmentServiceUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string) *userInternal.User {
+func createTestEnvironmentServiceUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string) *database.User {
 	t.Helper()
 
-	localUser := &userInternal.User{
+	localUser := &database.User{
 		ID:       id,
 		Username: "user-" + id,
 	}
@@ -216,7 +216,7 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 
 	createTestEnvironment(t, db, "env-delete-scoped", "http://scoped.example", nil)
 	createTestEnvironment(t, db, "env-keep", "http://keep.example", nil)
-	require.NoError(t, db.Create(&userInternal.User{ID: "federated-user", Username: "federated-user"}).Error)
+	require.NoError(t, db.Create(&database.User{ID: "federated-user", Username: "federated-user", TimeFormat: types.TimeFormatAuto}).Error)
 	require.NoError(t, db.Create(&database.Role{ID: "federated-role", Name: "federated-role", Permissions: database.StringSlice{}}).Error)
 	require.NoError(t, db.Create(&testFederatedCredentialRow{
 		ID:             "credential-scoped",
@@ -265,7 +265,7 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 
 	var credentialCount, userCount int64
 	require.NoError(t, db.Model(&testFederatedCredentialRow{}).Count(&credentialCount).Error)
-	require.NoError(t, db.Model(&userInternal.User{}).Where("id = ?", "federated-user").Count(&userCount).Error)
+	require.NoError(t, db.Model(&database.User{}).Where("id = ?", "federated-user").Count(&userCount).Error)
 	require.Zero(t, credentialCount)
 	require.Zero(t, userCount)
 

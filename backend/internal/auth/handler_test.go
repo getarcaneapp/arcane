@@ -58,7 +58,7 @@ type (
 	}
 
 	testApiKeyValidator struct {
-		user *userInternal.User
+		user *database.User
 		key  *apikeyInternal.ApiKey
 	}
 
@@ -324,7 +324,7 @@ func TestNewHumaMiddleware_OpportunisticAuthOnPublicRoute(t *testing.T) {
 		Config:         cfg,
 	}).WithSigningKey(signingKey)
 
-	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
+	_, err := userSvc.CreateUser(t.Context(), &database.User{
 		ID:       "u-logout",
 		Username: "logouttest",
 	})
@@ -412,7 +412,7 @@ func TestNewHumaMiddleware_VersionMismatchIsRecoverable(t *testing.T) {
 	}).WithSigningKey(signingKey)
 	authSvc.browserSigningKey = browserSigningKey
 
-	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
+	_, err := userSvc.CreateUser(t.Context(), &database.User{
 		ID:       "u-ver",
 		Username: "vertest",
 	})
@@ -507,7 +507,7 @@ func setupAuthMiddlewareTestDB(t *testing.T) *database.DB {
 func mintHumaMiddlewareTestToken(t *testing.T, userSvc *userInternal.UserService, db *database.DB, sessionSvc *sessionInternal.SessionService, signingKey *mldsa.PrivateKey, userID string) string {
 	t.Helper()
 
-	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
+	_, err := userSvc.CreateUser(t.Context(), &database.User{
 		ID:       userID,
 		Username: userID,
 	})
@@ -548,7 +548,7 @@ func (r testEnvironmentTokenResolver) ResolveEnvironmentByAccessToken(_ context.
 	return nil, ErrInvalidEnvironmentAccessTokenForTest
 }
 
-func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*userInternal.User, *apikeyInternal.ApiKey, error) {
+func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*database.User, *apikeyInternal.ApiKey, error) {
 	if rawKey == "valid-key" {
 		return v.user, v.key, nil
 	}
@@ -569,7 +569,7 @@ func (testPermissionResolver) ResolveApiKeyPermissions(_ context.Context, _ stri
 
 func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 	userID := "key-owner"
-	owner := &userInternal.User{ID: userID, Username: "owner"}
+	owner := &database.User{ID: userID, Username: "owner"}
 
 	cases := []struct {
 		name        string
@@ -625,7 +625,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 		authSvc.settingsService = settingsSvc
 		authSvc.sessionService = sessionSvc
 
-		browserUser := &userInternal.User{ID: "browser-owner", Username: "browser-owner"}
+		browserUser := &database.User{ID: "browser-owner", Username: "browser-owner"}
 		_, err = userSvc.CreateUser(ctx, browserUser)
 		require.NoError(t, err)
 		expiresAt := time.Now().Add(time.Hour)
@@ -696,7 +696,7 @@ func TestAuthMiddleware_ManagerAuthEnvironmentAccessToken(t *testing.T) {
 				currentUser := c.Get("currentUser")
 				require.NotNil(t, currentUser)
 
-				authenticatedUser, ok := currentUser.(*userInternal.User)
+				authenticatedUser, ok := currentUser.(*database.User)
 				require.True(t, ok)
 				require.Equal(t, "environment:env-self", authenticatedUser.ID)
 				require.Equal(t, "Self Target", authenticatedUser.Username)

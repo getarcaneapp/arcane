@@ -35,7 +35,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	uploadInternal "getarcane.dev/arcane/v3/internal/upload"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/browser"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/policies"
 	"getarcane.dev/arcane/v3/internal/volume/children/backup/children/restore"
@@ -1381,7 +1380,7 @@ func (s *Service) runManualBackup(ctx context.Context, t flow.Task) (_ any, err 
 	}
 	requestedBy := types.SystemUser
 	if input.Requester.UserID != "" && input.Requester.UserID != "agent" {
-		var localUser userInternal.User
+		var localUser database.User
 		if loadUserErr := s.deps.DB.WithContext(ctx).Where("id = ?", input.Requester.UserID).First(&localUser).Error; loadUserErr != nil {
 			return nil, loadUserErr
 		}

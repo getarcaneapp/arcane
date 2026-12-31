@@ -1,16 +1,13 @@
 package user
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -98,14 +95,13 @@ func (h *UserHandler) CreateUser(ctx context.Context, input *CreateUserInput) (*
 		return nil, huma.Error500InternalServerError("Failed to hash password")
 	}
 
-	createdUser, err := h.userService.CreateUser(ctx, &User{
+	createdUser, err := h.userService.CreateUser(ctx, &database.User{
 		Username:     username,
 		PasswordHash: hashedPassword,
 		DisplayName:  input.Body.DisplayName,
 		Email:        input.Body.Email,
 		Locale:       input.Body.Locale,
-		TimeFormat:   cmp.Or(input.Body.TimeFormat, types.TimeFormatAuto),
-		CreatedAt:    time.Now(),
+		TimeFormat:   input.Body.TimeFormat,
 	})
 	if err != nil {
 		if errors.Is(err, ErrUsernameTaken) {
@@ -163,9 +159,11 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 		return nil, huma.Error404NotFound("User not found")
 	}
 
-	username, err := normalizeUsername(kit.Ternary(submitted["username"], input.Body.Username, current.Username))
-	if err != nil {
-		return nil, huma.Error400BadRequest(err.Error())
+	var username string
+	if submitted["username"] {
+		if username, err = normalizeUsername(input.Body.Username); err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
 	}
 
 	callerPerms, err := h.checkUpdateUserPrivileges(ctx, input, current.ID)
@@ -183,15 +181,16 @@ func (h *UserHandler) UpdateUser(ctx context.Context, input *UpdateUserInput) (*
 		}
 	}
 
-	updatedUser, err := h.userService.UpdateUser(ctx, &User{
-		BaseModel:   current.BaseModel,
-		Username:    username,
-		DisplayName: kit.Ternary(submitted["displayName"], input.Body.DisplayName, current.DisplayName),
-		Email:       kit.Ternary(submitted["email"], input.Body.Email, current.Email),
-		Locale:      kit.Ternary(submitted["locale"], input.Body.Locale, current.Locale),
-		TimeFormat:  kit.Ternary(submitted["timeFormat"], input.Body.TimeFormat, current.TimeFormat),
-		FontSize:    current.FontSize,
-		Preferences: current.Preferences,
+	updatedUser, err := h.userService.UpdateUser(ctx, current.ID, ProfileUpdate{
+		Username:          username,
+		DisplayName:       input.Body.DisplayName,
+		UpdateDisplayName: submitted["displayName"],
+		Email:             input.Body.Email,
+		UpdateEmail:       submitted["email"],
+		Locale:            input.Body.Locale,
+		UpdateLocale:      submitted["locale"],
+		TimeFormat:        input.Body.TimeFormat,
+		UpdateTimeFormat:  submitted["timeFormat"],
 	}, callerPerms)
 	if err != nil {
 		if errors.Is(err, ErrInsufficientPrivilege) {

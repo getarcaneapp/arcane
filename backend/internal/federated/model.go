@@ -5,7 +5,6 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
 type (
@@ -16,7 +15,7 @@ type (
 		EnvironmentID *string                          `json:"environmentId,omitempty" gorm:"column:environment_id;index"`
 		LastUsedAt    *time.Time                       `json:"lastUsedAt,omitempty" gorm:"column:last_used_at" sortable:"true"`
 		ExpiresAt     *time.Time                       `json:"expiresAt,omitempty" gorm:"column:expires_at" sortable:"true"`
-		IdentityUser  *userInternal.User               `json:"identityUser,omitempty" gorm:"foreignKey:IdentityUserID;constraint:OnDelete:CASCADE"`
+		IdentityUser  *database.User                   `json:"-" gorm:"foreignKey:IdentityUserID;constraint:OnDelete:CASCADE"`
 		Role          *database.Role                   `json:"role,omitempty" gorm:"foreignKey:RoleID;constraint:OnDelete:RESTRICT"`
 		Environment   *environmentInternal.Environment `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID;constraint:OnDelete:SET NULL"`
 

@@ -15,7 +15,6 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
 
@@ -126,12 +125,12 @@ func parseFilter(filter string, attributes ...string) (string, string, error) {
 	return strings.ToLower(match[1]), value, nil
 }
 
-func toResource(u *userInternal.User, baseURL string) types.ScimUser {
+func toResource(u *database.User, baseURL string) types.ScimUser {
 	displayName := kit.FromPtr(u.DisplayName)
-	name := types.ScimName{Formatted: displayName, GivenName: u.ScimGivenName, FamilyName: u.ScimFamilyName} //exhaustruct:enforce
+	name := types.ScimName{Formatted: displayName, GivenName: kit.FromPtr(u.ScimGivenName), FamilyName: kit.FromPtr(u.ScimFamilyName)} //exhaustruct:enforce
 	var emails []types.ScimEmail
 	if email := kit.FromPtr(u.Email); email != "" {
-		emails = []types.ScimEmail{{Value: email, Type: u.ScimEmailType, Primary: true}}
+		emails = []types.ScimEmail{{Value: email, Type: kit.FromPtr(u.ScimEmailType), Primary: true}}
 	}
 	return types.ScimUser{ //exhaustruct:enforce
 		Schemas:     []string{types.ScimSchemaUser},
@@ -178,13 +177,13 @@ func nameFromParts(name *types.ScimName) string {
 	return strings.TrimSpace(strings.TrimSpace(name.GivenName) + " " + strings.TrimSpace(name.FamilyName))
 }
 
-func fromResource(res types.ScimUser, defaults userDefaults) (userInternal.User, error) {
+func fromResource(res types.ScimUser, defaults userDefaults) (database.User, error) {
 	if !containsFold(res.Schemas, types.ScimSchemaUser) {
-		return userInternal.User{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaUser)
+		return database.User{}, newScimError(http.StatusBadRequest, "invalidSyntax", "schemas must include "+types.ScimSchemaUser)
 	}
 	username := strings.TrimSpace(res.UserName)
 	if username == "" {
-		return userInternal.User{}, newScimError(http.StatusBadRequest, "invalidValue", "userName is required")
+		return database.User{}, newScimError(http.StatusBadRequest, "invalidValue", "userName is required")
 	}
 	name := kit.FromPtr(res.Name)
 	disabled := defaults.disabled
@@ -201,13 +200,13 @@ func fromResource(res types.ScimUser, defaults userDefaults) (userInternal.User,
 			}
 		}
 	}
-	return userInternal.User{
+	return database.User{
 		Username:       username,
 		DisplayName:    kit.NonZeroPtr(cmp.Or(strings.TrimSpace(res.DisplayName), strings.TrimSpace(name.Formatted), defaults.displayName)),
 		Email:          kit.NonZeroPtr(email),
-		ScimEmailType:  emailType,
-		ScimGivenName:  strings.TrimSpace(name.GivenName),
-		ScimFamilyName: strings.TrimSpace(name.FamilyName),
+		ScimEmailType:  kit.NonZeroPtr(emailType),
+		ScimGivenName:  kit.NonZeroPtr(strings.TrimSpace(name.GivenName)),
+		ScimFamilyName: kit.NonZeroPtr(strings.TrimSpace(name.FamilyName)),
 		ScimExternalID: new(strings.TrimSpace(res.ExternalID)),
 		Disabled:       disabled,
 		TimeFormat:     types.TimeFormatAuto,

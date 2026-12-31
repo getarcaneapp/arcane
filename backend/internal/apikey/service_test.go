@@ -56,14 +56,14 @@ func setupAPIKeyService(t *testing.T) (*ApiKeyService, *database.DB, *userIntern
 	return service, db, userService
 }
 
-func createTestAPIKeyUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string, usernames ...string) *userInternal.User {
+func createTestAPIKeyUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string, usernames ...string) *database.User {
 	t.Helper()
 	username := "user-" + id
 	if len(usernames) > 0 {
 		username = usernames[0]
 	}
 
-	localUser := &userInternal.User{
+	localUser := &database.User{
 		ID:       id,
 		Username: username,
 	}
@@ -103,10 +103,10 @@ func invalidateAPIKey(rawKey string) string {
 	return rawKey[:len(rawKey)-1] + "0"
 }
 
-func createDefaultAdminUser(t *testing.T, ctx context.Context, service *ApiKeyService, userService *userInternal.UserService) *userInternal.User {
+func createDefaultAdminUser(t *testing.T, ctx context.Context, service *ApiKeyService, userService *userInternal.UserService) *database.User {
 	t.Helper()
 
-	localUser := &userInternal.User{
+	localUser := &database.User{
 		ID:       "default-admin-user",
 		Username: "arcane",
 	}
@@ -306,10 +306,11 @@ func TestCreatePersonalApiKeyHasNoGrantsAndCannotGainAny(t *testing.T) {
 	require.ErrorIs(t, err, ErrApiKeyPersonalNoGrants)
 
 	// Service accounts cannot mint or use personal API keys.
-	serviceAccount := &userInternal.User{
+	serviceAccount := &database.User{
 		ID:               "svc-personal-key",
 		Username:         "svc_federated_test",
 		IsServiceAccount: true,
+		TimeFormat:       types.TimeFormatAuto,
 	}
 	require.NoError(t, db.WithContext(ctx).Create(serviceAccount).Error)
 	_, err = service.CreatePersonalApiKey(ctx, serviceAccount.ID, types.ApiKey{Name: "persistent"})

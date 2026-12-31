@@ -10,7 +10,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/types/v3"
 )
 
@@ -24,12 +23,13 @@ func newPasskeyServiceForTest(t *testing.T, db *database.DB) *PasskeyService {
 	return NewPasskeyService(db, &config.Config{AppUrl: "https://arcane.example.test"}, func(string) {})
 }
 
-func createPasskeyTestUser(t *testing.T, db *database.DB, id string) *userInternal.User {
+func createPasskeyTestUser(t *testing.T, db *database.DB, id string) *database.User {
 	t.Helper()
-	user := &userInternal.User{
+	user := &database.User{
 		ID:           id,
 		Username:     id,
 		PasswordHash: "stored-password-hash",
+		TimeFormat:   types.TimeFormatAuto,
 	}
 	require.NoError(t, db.Create(user).Error)
 	return user
@@ -200,9 +200,9 @@ func TestPasskeyService_EnableAndDisableMFAManagesCodesAndSessions(t *testing.T)
 	require.NoError(t, err)
 	require.Len(t, codes, recoveryCodeCount)
 
-	var enabledUser userInternal.User
+	var enabledUser database.User
 	require.NoError(t, db.Where("id = ?", user.ID).First(&enabledUser).Error)
-	require.True(t, enabledUser.PasskeyMFAEnabled)
+	require.True(t, enabledUser.PasskeyMfaEnabled)
 	var recoveryCodeCountInDB int64
 	require.NoError(t, db.Model(&PasskeyRecoveryCode{}).Where("user_id = ? AND used_at IS NULL", user.ID).Count(&recoveryCodeCountInDB).Error)
 	require.Equal(t, int64(recoveryCodeCount), recoveryCodeCountInDB)
@@ -211,9 +211,9 @@ func TestPasskeyService_EnableAndDisableMFAManagesCodesAndSessions(t *testing.T)
 	require.NoError(t, err)
 	require.NoError(t, service.DisableMFA(ctx, user.ID, currentSession.ID, disableGrant.Token))
 
-	var disabledUser userInternal.User
+	var disabledUser database.User
 	require.NoError(t, db.Where("id = ?", user.ID).First(&disabledUser).Error)
-	require.False(t, disabledUser.PasskeyMFAEnabled)
+	require.False(t, disabledUser.PasskeyMfaEnabled)
 	require.NoError(t, db.Model(&PasskeyRecoveryCode{}).Where("user_id = ?", user.ID).Count(&recoveryCodeCountInDB).Error)
 	require.Zero(t, recoveryCodeCountInDB)
 
@@ -230,7 +230,7 @@ func TestPasskeyService_ResetMFARevokesSessionsAndPreservesPasskeys(t *testing.T
 	service := newPasskeyServiceForTest(t, db)
 	ctx := t.Context()
 	user := createPasskeyTestUser(t, db, "reset-user")
-	user.PasskeyMFAEnabled = true
+	user.PasskeyMfaEnabled = true
 	require.NoError(t, db.Save(user).Error)
 	passkey := createPasskeyTestCredential(t, db, service, user.ID, "reset-passkey")
 	sessionService := sessionInternal.NewSessionService(db)
@@ -257,9 +257,9 @@ func TestPasskeyService_ResetMFARevokesSessionsAndPreservesPasskeys(t *testing.T
 
 	require.NoError(t, service.ResetMFAForUser(ctx, user.ID))
 
-	var resetUser userInternal.User
+	var resetUser database.User
 	require.NoError(t, db.Where("id = ?", user.ID).First(&resetUser).Error)
-	require.False(t, resetUser.PasskeyMFAEnabled)
+	require.False(t, resetUser.PasskeyMfaEnabled)
 	var remaining int64
 	require.NoError(t, db.Model(&PasskeyRecoveryCode{}).Where("user_id = ?", user.ID).Count(&remaining).Error)
 	require.Zero(t, remaining)

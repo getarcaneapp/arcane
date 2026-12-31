@@ -22,7 +22,7 @@ func newResetPasswordTestDB(t *testing.T) *database.DB {
 	return databaseTesting.New(t)
 }
 
-func createGlobalAdmin(t *testing.T, db *database.DB) (*userInternal.User, *userInternal.UserService) {
+func createGlobalAdmin(t *testing.T, db *database.DB) (*database.User, *userInternal.UserService) {
 	t.Helper()
 	ctx := t.Context()
 	roleService := roleInternal.NewRoleService(db)
@@ -34,7 +34,7 @@ func createGlobalAdmin(t *testing.T, db *database.DB) (*userInternal.User, *user
 	})
 	passwordHash, err := userService.HashPassword(t.Context(), "old-password")
 	require.NoError(t, err)
-	adminUser, err := userService.CreateUser(ctx, &userInternal.User{
+	adminUser, err := userService.CreateUser(ctx, &database.User{
 		ID:                     "admin-1",
 		Username:               "arcane",
 		PasswordHash:           passwordHash,
@@ -109,7 +109,7 @@ func TestResetPasswordInternalRejectsNonAdmin(t *testing.T) {
 	_, userService := createGlobalAdmin(t, db)
 	passwordHash, err := userService.HashPassword(t.Context(), "old-password")
 	require.NoError(t, err)
-	nonAdmin, err := userService.CreateUser(ctx, &userInternal.User{
+	nonAdmin, err := userService.CreateUser(ctx, &database.User{
 		ID:                     "user-1",
 		Username:               "operator",
 		PasswordHash:           passwordHash,

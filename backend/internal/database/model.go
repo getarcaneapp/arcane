@@ -1,7 +1,10 @@
 package database
 
 import (
+	"cmp"
+	"database/sql"
 	"database/sql/driver"
+	jsonv1 "encoding/json"
 	"encoding/json/v2"
 	"fmt"
 	"time"
@@ -10,6 +13,8 @@ import (
 	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
+
+	"getarcane.dev/types/v3"
 )
 
 type (
@@ -27,6 +32,11 @@ type (
 
 	//nolint:recvcheck
 	BoolMap map[string]bool
+
+	//nolint:recvcheck
+	UserPreferences types.UserPreferences
+
+	LegacyRoles string
 )
 
 func (m *BaseModel) BeforeCreate(_ *gorm.DB) (err error) {
@@ -130,4 +140,32 @@ func (r GitRepository) HasSshKey() bool {
 
 func (r GitRepository) HasSigningKey() bool {
 	return r.SigningKey != ""
+}
+
+func (p UserPreferences) Value() (driver.Value, error) {
+	out, err := jsonv1.Marshal(p)
+	return string(out), err
+}
+
+func (p *UserPreferences) Scan(value any) error {
+	var text sql.Null[string]
+	if err := text.Scan(value); err != nil {
+		return err
+	}
+	*p = UserPreferences{}
+	if text.V == "" {
+		return nil
+	}
+	return jsonv1.Unmarshal([]byte(text.V), p)
+}
+
+func (r LegacyRoles) Value() (driver.Value, error) {
+	return cmp.Or(string(r), "[]"), nil
+}
+
+func (u *User) Actor() *types.Actor {
+	if u == nil {
+		return nil
+	}
+	return &types.Actor{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Preferences: types.UserPreferences(u.Preferences)}
 }

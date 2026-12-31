@@ -127,10 +127,13 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 
 	var created FederatedCredential
 	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		serviceUser := userInternal.User{
+		serviceUser := database.User{
+			ID:               uuid.New().String(),
 			Username:         "svc_federated_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
 			DisplayName:      kit.NonZeroPtr(strings.TrimSpace("Federated: " + normalized.Name)),
+			CreatedAt:        time.Now(),
 			IsServiceAccount: true,
+			TimeFormat:       types.TimeFormatAuto,
 		}
 		if createServiceUserErr := tx.Create(&serviceUser).Error; createServiceUserErr != nil {
 			return fmt.Errorf("failed to create federated service user: %w", createServiceUserErr)
@@ -318,7 +321,7 @@ func (s *FederatedCredentialService) Delete(ctx context.Context, id string) erro
 		if deleteErr := tx.Delete(&FederatedCredential{}, "id = ?", credential.ID).Error; deleteErr != nil {
 			return fmt.Errorf("failed to delete federated credential: %w", deleteErr)
 		}
-		if deleteErr := tx.Delete(&userInternal.User{}, "id = ?", credential.IdentityUserID).Error; deleteErr != nil {
+		if deleteErr := tx.Delete(&database.User{}, "id = ?", credential.IdentityUserID).Error; deleteErr != nil {
 			return fmt.Errorf("failed to delete federated service user: %w", deleteErr)
 		}
 		return nil
