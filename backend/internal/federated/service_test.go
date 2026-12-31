@@ -137,6 +137,7 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 	tokens := authInternal.NewTokenCache()
 	t.Cleanup(tokens.Stop)
 	authSvc := authInternal.NewAuthService(authInternal.AuthServiceParams{
+		DB:              db,
 		UserService:     userSvc,
 		SettingsService: settingsSvc,
 		EventService:    eventSvc,
@@ -257,9 +258,9 @@ func TestFederatedCredentialServiceExchangeToken(t *testing.T) {
 			require.Equal(t, "user-federated-service", localUser.ID)
 			require.Equal(t, sessionInternal.UserSessionSourceFederated, sessionSource)
 
-			var userSession sessionInternal.UserSession
-			require.NoError(t, db.WithContext(ctx).Where("id = ?", sessionID).First(&userSession).Error)
-			require.Equal(t, sessionInternal.UserSessionSourceFederated, userSession.Source)
+			userSession, err := db.GetSession(ctx, sessionID)
+			require.NoError(t, err)
+			require.Equal(t, new(sessionInternal.UserSessionSourceFederated), userSession.Source)
 			require.NotNil(t, userSession.FederatedCredentialID)
 			require.Equal(t, "cred-github-actions", *userSession.FederatedCredentialID)
 		})
@@ -337,15 +338,16 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.ErrorIs(t, err, authInternal.ErrInvalidCredentials)
 
 	// Disabling must revoke all sessions for the identity user, even those without federated_credential_id.
-	extraSession := sessionInternal.UserSession{
+	extraSession := database.CreateSessionParams{
 		ID:               "sess-non-federated",
 		UserID:           "user-federated-service",
 		RefreshTokenHash: "non-federated-refresh-hash",
-		Source:           sessionInternal.UserSessionSourceLocal,
+		CreatedAt:        time.Now(),
 		LastUsedAt:       time.Now(),
 		ExpiresAt:        time.Now().Add(time.Hour),
+		Source:           new(sessionInternal.UserSessionSourceLocal),
 	}
-	require.NoError(t, db.WithContext(ctx).Create(&extraSession).Error)
+	require.NoError(t, db.CreateSession(ctx, extraSession))
 
 	_, err = service.Update(ctx, &authz.PermissionSet{Sudo: true}, "cred-github-actions", CredentialUpdate{
 		Request:   types.FederatedCredential{},
@@ -357,8 +359,8 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "unexpected error: %v", err)
 
-	var reloaded sessionInternal.UserSession
-	require.NoError(t, db.WithContext(ctx).First(&reloaded, "id = ?", extraSession.ID).Error)
+	reloaded, err := db.GetSession(ctx, extraSession.ID)
+	require.NoError(t, err)
 	require.NotNil(t, reloaded.RevokedAt)
 }
 

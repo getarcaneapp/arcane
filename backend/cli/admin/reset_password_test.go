@@ -53,9 +53,9 @@ func TestResetPasswordInternalResetsPasswordAndRevokesSessions(t *testing.T) {
 	ctx := t.Context()
 	adminUser, userService := createGlobalAdmin(t, db)
 	sessionService := sessionInternal.NewSessionService(db)
-	firstSession, _, err := sessionService.CreateSession(ctx, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	firstSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
-	secondSession, _, err := sessionService.CreateSession(ctx, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	secondSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
 
 	require.NoError(t, resetPassword(ctx, db, "arcane", "new-password", validation.PasswordPolicy{MinLength: 8}))
@@ -79,7 +79,7 @@ func TestResetPasswordInternalRollsBackWhenSessionRevocationFails(t *testing.T) 
 	ctx := t.Context()
 	adminUser, userService := createGlobalAdmin(t, db)
 	sessionService := sessionInternal.NewSessionService(db)
-	localSession, _, err := sessionService.CreateSession(ctx, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	localSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(`
 		CREATE TRIGGER fail_user_session_revocation

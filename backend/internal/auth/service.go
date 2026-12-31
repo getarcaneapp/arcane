@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/mldsa"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -326,7 +327,22 @@ func (s *AuthService) CompleteLogin(ctx context.Context, localUser *userInternal
 		MFAVerifiedAt: cmp.Or(meta.MFAVerifiedAt, kit.Ternary(mfaMethod != "", new(time.Now()), nil)),
 	}
 
-	localSession, refreshJTI, err := s.sessionService.CreateSession(ctx, localUser.ID, time.Now().Add(s.refreshExpiry), sessionMeta)
+	var localSession *database.UserSession
+	var refreshJTI string
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		current, err := tx.GetLoginUserForUpdate(ctx, localUser.ID)
+		if err != nil {
+			return fmt.Errorf("failed to lock user for sign-in: %w", err)
+		}
+		if current.Disabled {
+			return common.ErrUserDisabled
+		}
+		if current.PasswordHash != localUser.PasswordHash {
+			return ErrInvalidCredentials
+		}
+		localSession, refreshJTI, err = s.sessionService.CreateSession(ctx, tx, localUser.ID, time.Now().Add(s.refreshExpiry), sessionMeta)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -774,12 +790,12 @@ func (s *AuthService) verifyTokenClaims(ctx context.Context, tokenHash string, c
 	s.tokens.store(gen, tokenHash, verifiedTokenEntry{
 		User:             *dbUser,
 		SessionID:        userSession.ID,
-		SessionSource:    userSession.Source,
+		SessionSource:    kit.FromPtr(userSession.Source),
 		TokenExpiresAt:   claims.ExpiresAt,
 		SessionExpiresAt: userSession.ExpiresAt,
 	})
 
-	return dbUser, userSession.ID, userSession.Source, nil
+	return dbUser, userSession.ID, kit.FromPtr(userSession.Source), nil
 }
 
 // CheckSessionActive fails once the session is revoked or expired, or its user is disabled or deleted.
@@ -855,7 +871,7 @@ func (s *AuthService) RevokeSessionByRefreshToken(ctx context.Context, refreshTo
 }
 
 func (s *AuthService) LogoutAllOtherSessions(ctx context.Context, userID, currentSessionID string) error {
-	if err := s.sessionService.RevokeAllUserSessionsExcept(ctx, userID, currentSessionID); err != nil {
+	if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, s.db.Queries, userID, currentSessionID); err != nil {
 		return err
 	}
 	s.tokens.invalidate(func(entry verifiedTokenEntry) bool {
@@ -903,7 +919,7 @@ func userIdentityClaims(localUser *userInternal.User) map[string]any {
 	return claims
 }
 
-func (s *AuthService) buildTokenPair(ctx context.Context, localUser *userInternal.User, localSession *sessionInternal.UserSession, refreshJTI string) (*TokenPair, error) {
+func (s *AuthService) buildTokenPair(ctx context.Context, localUser *userInternal.User, localSession *database.UserSession, refreshJTI string) (*TokenPair, error) {
 	minutes := s.settingsService.GetSettingsConfig().AuthSessionTimeout.AsInt()
 	sessionTimeout := kit.Ternary(minutes <= 0, 60, min(max(minutes, 15), 525600))
 	now := time.Now()
@@ -958,7 +974,18 @@ func (s *AuthService) IssueFederatedToken(ctx context.Context, localUser *userIn
 	now := time.Now()
 	accessTokenExpiry := now.Add(time.Duration(ttlSeconds) * time.Second)
 
-	federatedSession, err := s.sessionService.CreateFederatedSession(ctx, localUser.ID, accessTokenExpiry, credentialID)
+	var federatedSession *database.UserSession
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		current, err := tx.GetFederatedLoginForUpdate(ctx, database.GetFederatedLoginForUpdateParams{ID: credentialID, UserID: localUser.ID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("failed to lock federated credential: %w", err)
+		}
+		if !current.Enabled || current.Disabled {
+			return common.ErrFederatedCredentialInvalidGrant
+		}
+		federatedSession, err = s.sessionService.CreateFederatedSession(ctx, tx, localUser.ID, accessTokenExpiry, credentialID)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -214,7 +214,7 @@ func (h *PasskeyHandler) FinishPasskeyLogin(ctx context.Context, input *PasskeyL
 	meta := types.SessionMeta{UserAgent: input.UserAgent, IPAddress: middleware.GetRemoteAddrFromContext(ctx)}
 	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourcePasskey, "")
 	if err != nil {
-		return nil, huma.Error500InternalServerError("authentication failed")
+		return nil, passkeyHTTPError(err)
 	}
 	response, err := h.authenticationResponse(ctx, userModel, tokenPair)
 	if err != nil {
@@ -246,7 +246,7 @@ func (h *PasskeyHandler) ExchangeMobilePasskeyLogin(ctx context.Context, input *
 	meta := types.SessionMeta{UserAgent: input.UserAgent, IPAddress: middleware.GetRemoteAddrFromContext(ctx)}
 	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourcePasskey, "")
 	if err != nil {
-		return nil, huma.Error500InternalServerError("authentication failed")
+		return nil, passkeyHTTPError(err)
 	}
 	response, err := h.authenticationResponse(ctx, userModel, tokenPair)
 	if err != nil {
@@ -276,7 +276,7 @@ func (h *PasskeyHandler) FinishMFA(ctx context.Context, input *PasskeyMFAFinishI
 	}
 	tokenPair, err := h.authService.CompleteLogin(ctx, completion.User, completion.Meta, completion.Source, completion.Meta.MFAMethod)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("authentication failed")
+		return nil, passkeyHTTPError(err)
 	}
 	response, err := h.authenticationResponse(ctx, completion.User, tokenPair)
 	if err != nil {
@@ -307,7 +307,7 @@ func (h *PasskeyHandler) UseTOTP(ctx context.Context, input *PasskeyRecoveryInpu
 func (h *PasskeyHandler) completeMFACode(ctx context.Context, completion *AuthenticationCompletion) (*PasskeyRecoveryOutput, error) {
 	tokenPair, err := h.authService.CompleteLogin(ctx, completion.User, completion.Meta, completion.Source, completion.Meta.MFAMethod)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("authentication failed")
+		return nil, passkeyHTTPError(err)
 	}
 	response, err := h.authenticationResponse(ctx, completion.User, tokenPair)
 	if err != nil {
@@ -624,7 +624,7 @@ func passkeyHTTPError(err error) error {
 		return huma.Error409Conflict("MFA is already enabled")
 	case errors.Is(err, ErrPasskeyMFANotEnabled):
 		return huma.Error409Conflict("MFA is not enabled")
-	case errors.Is(err, ErrPasskeyCeremony), errors.Is(err, ErrPasskeyTransaction), errors.Is(err, ErrPasskeyResponse):
+	case errors.Is(err, ErrPasskeyCeremony), errors.Is(err, ErrPasskeyTransaction), errors.Is(err, ErrPasskeyResponse), errors.Is(err, authInternal.ErrInvalidCredentials):
 		return huma.Error400BadRequest("invalid or expired authentication attempt")
 	case errors.Is(err, common.ErrUserDisabled):
 		return handlerutil.APIError(err)

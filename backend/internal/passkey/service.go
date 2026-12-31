@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
@@ -296,11 +297,12 @@ func (s *PasskeyService) BeginPasskeyLogin(ctx context.Context) (*PasskeyChallen
 	}, nil
 }
 
-func (s *PasskeyService) BeginMFAAuthentication(ctx context.Context, userID string, meta types.SessionMeta, source string) (*types.MFAChallenge, error) {
+func (s *PasskeyService) BeginMFAAuthentication(ctx context.Context, user *userInternal.User, meta types.SessionMeta, source string) (*types.MFAChallenge, error) {
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	transaction := newAuthTransaction(userID, authTransactionKindMFA, source, meta, nil, nil)
+	checkedPassword := kit.Ternary(source == sessionInternal.UserSessionSourceLocal, new(kit.SHA256Hex(user.PasswordHash)), nil)
+	transaction := newAuthTransaction(user.ID, authTransactionKindMFA, source, meta, nil, checkedPassword)
 	if createMFATransactionErr := s.db.WithContext(ctx).Create(transaction).Error; createMFATransactionErr != nil {
 		return nil, fmt.Errorf("failed to create MFA transaction: %w", createMFATransactionErr)
 	}
@@ -635,6 +637,9 @@ func (s *PasskeyService) FinishMFA(ctx context.Context, transactionID string, pa
 	if err != nil {
 		return nil, err
 	}
+	if transaction.SecretHash != nil && *transaction.SecretHash != kit.SHA256Hex(user.PasswordHash) {
+		return nil, ErrPasskeyTransaction
+	}
 	if completeTransactionErr := s.completeTransaction(ctx, transaction.ID); completeTransactionErr != nil {
 		return nil, completeTransactionErr
 	}
@@ -655,6 +660,7 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 
 	hash := kit.SHA256Hex(normalized)
 	var transaction AuthTransaction
+	var owner userInternal.User
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(
 			clause.Locking{
@@ -689,12 +695,14 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 		if matched == nil {
 			return ErrPasskeyRecoveryCode
 		}
-		var owner userInternal.User
 		if err := tx.Where("id = ?", transaction.UserID).First(&owner).Error; err != nil {
 			return fmt.Errorf("failed to load user: %w", err)
 		}
 		if owner.Disabled {
 			return common.ErrUserDisabled
+		}
+		if transaction.SecretHash != nil && *transaction.SecretHash != kit.SHA256Hex(owner.PasswordHash) {
+			return ErrPasskeyTransaction
 		}
 		now := time.Now()
 		result := tx.Model(&PasskeyRecoveryCode{}).
@@ -718,13 +726,9 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 	if err != nil {
 		return nil, err
 	}
-	user, err := s.loadUserModel(ctx, transaction.UserID)
-	if err != nil {
-		return nil, err
-	}
 	now := time.Now()
 	return &AuthenticationCompletion{
-		User:   user,
+		User:   &owner,
 		Meta:   transactionSessionMeta(&transaction, sessionInternal.RecoveryCodeMFAMethod, &now),
 		Source: transaction.Source,
 	}, nil
@@ -985,7 +989,7 @@ func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, step
 		if err := disableMFAInTx(tx, userID); err != nil {
 			return err
 		}
-		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, tx, userID, sessionID); err != nil {
+		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), userID, sessionID); err != nil {
 			return fmt.Errorf("failed to revoke sessions after MFA disable: %w", err)
 		}
 		return nil
@@ -1045,7 +1049,7 @@ func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) err
 		if err := tx.Where("user_id = ?", userID).Delete(&AuthTransaction{}).Error; err != nil {
 			return fmt.Errorf("failed to delete authentication transactions: %w", err)
 		}
-		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, tx, userID, ""); err != nil {
+		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), userID, ""); err != nil {
 			return fmt.Errorf("failed to revoke sessions after MFA reset: %w", err)
 		}
 		return nil
@@ -1259,14 +1263,15 @@ func (s *PasskeyService) ensureActiveSession(ctx context.Context, userID, sessio
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(sessionID) == "" {
 		return ErrPasskeyStepUpRequired
 	}
-	var localSession sessionInternal.UserSession
-	if err := s.db.WithContext(ctx).
-		Where("id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", sessionID, userID, time.Now()).
-		First(&localSession).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrPasskeyStepUpRequired
-		}
+	localSession, err := s.db.GetSession(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrPasskeyStepUpRequired
+	}
+	if err != nil {
 		return fmt.Errorf("failed to validate active session: %w", err)
+	}
+	if localSession.UserID != userID || sessionInternal.ValidateActive(&localSession) != nil {
+		return ErrPasskeyStepUpRequired
 	}
 	return nil
 }

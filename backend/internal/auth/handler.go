@@ -42,7 +42,7 @@ type (
 		signIn                 signInProvider
 		userService            *userInternal.UserService
 		authService            *AuthService
-		beginMFAAuthentication func(context.Context, string, types.SessionMeta, string) (*types.MFAChallenge, error)
+		beginMFAAuthentication func(context.Context, *userInternal.User, types.SessionMeta, string) (*types.MFAChallenge, error)
 		settingsService        *settingsInternal.SettingsService
 	}
 
@@ -156,20 +156,11 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 	meta := handlerutil.SessionMetaFromContext(ctx, input.UserAgent)
 	userModel, err := h.authService.AuthenticateLocalPrimary(ctx, input.Body.Username, input.Body.Password)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrInvalidCredentials):
-			return nil, huma.Error401Unauthorized("Invalid username or password")
-		case errors.Is(err, ErrLocalAuthDisabled):
-			return nil, huma.Error400BadRequest("Local authentication is disabled")
-		case errors.Is(err, common.ErrUserDisabled):
-			return nil, handlerutil.APIError(err)
-		default:
-			return nil, huma.Error500InternalServerError("Authentication failed")
-		}
+		return nil, loginHTTPError(err)
 	}
 
 	if userModel.PasskeyMFAEnabled {
-		challenge, beginMFAAuthenticationErr := h.beginMFAAuthentication(ctx, userModel.ID, meta, sessionInternal.UserSessionSourceLocal)
+		challenge, beginMFAAuthenticationErr := h.beginMFAAuthentication(ctx, userModel, meta, sessionInternal.UserSessionSourceLocal)
 		if beginMFAAuthenticationErr != nil {
 			return nil, huma.Error500InternalServerError("Authentication failed")
 		}
@@ -187,10 +178,23 @@ func (h *AuthHandler) Login(ctx context.Context, input *LoginInput) (*LoginOutpu
 
 	tokenPair, err := h.authService.CompleteLogin(ctx, userModel, meta, sessionInternal.UserSessionSourceLocal, "")
 	if err != nil {
-		return nil, huma.Error500InternalServerError("Authentication failed")
+		return nil, loginHTTPError(err)
 	}
 
 	return h.loginResponse(ctx, userModel, tokenPair)
+}
+
+func loginHTTPError(err error) error {
+	switch {
+	case errors.Is(err, ErrInvalidCredentials):
+		return huma.Error401Unauthorized("Invalid username or password")
+	case errors.Is(err, ErrLocalAuthDisabled):
+		return huma.Error400BadRequest("Local authentication is disabled")
+	case errors.Is(err, common.ErrUserDisabled):
+		return handlerutil.APIError(err)
+	default:
+		return huma.Error500InternalServerError("Authentication failed")
+	}
 }
 
 func (h *AuthHandler) PluginSignIn(ctx context.Context, input *PluginSignInInput) (*LoginOutput, error) {

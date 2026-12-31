@@ -61,7 +61,7 @@ type (
 		roleService          *roleInternal.RoleService
 		argon2Params         *Argon2Params
 		argon2Slots          chan struct{}
-		revokeSessionsExcept func(context.Context, *gorm.DB, string, string) error
+		revokeSessionsExcept func(context.Context, *database.Queries, string, string) error
 		settingsService      *settingsInternal.SettingsService
 		userCache            *cache.Cache[string, User]
 		cacheGen             atomic.Uint64
@@ -72,7 +72,7 @@ type (
 		DB                   *database.DB
 		RoleService          *roleInternal.RoleService
 		SettingsService      *settingsInternal.SettingsService
-		RevokeSessionsExcept func(context.Context, *gorm.DB, string, string) error
+		RevokeSessionsExcept func(context.Context, *database.Queries, string, string) error
 	}
 
 	DefaultAdminOptions struct {
@@ -513,7 +513,7 @@ func (s *UserService) updateUserInTx(ctx context.Context, userID string, actorPe
 			return duplicateUserError(tx, updateErr, "failed to update user")
 		}
 		if source == ScimProvisioning && localUser.Disabled {
-			if revokeErr := s.revokeSessionsExcept(ctx, tx, userID, ""); revokeErr != nil {
+			if revokeErr := s.revokeSessionsExcept(ctx, database.New(tx.Statement.ConnPool), userID, ""); revokeErr != nil {
 				return revokeErr
 			}
 			if adminErr := s.roleService.AssertGlobalAdminExists(ctx, tx); adminErr != nil {
@@ -692,7 +692,7 @@ func (s *UserService) SetPasswordAndRevokeSessionsExcept(ctx context.Context, lo
 		if updatePasswordErr := tx.Save(&updatedUser).Error; updatePasswordErr != nil {
 			return fmt.Errorf("failed to update user password: %w", updatePasswordErr)
 		}
-		return s.revokeSessionsExcept(ctx, tx, updatedUser.ID, exceptSessionID)
+		return s.revokeSessionsExcept(ctx, database.New(tx.Statement.ConnPool), updatedUser.ID, exceptSessionID)
 	})
 	if err != nil {
 		return nil, err

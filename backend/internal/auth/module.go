@@ -19,7 +19,7 @@ type (
 		service                *AuthService
 		user                   *userInternal.UserService
 		settings               *settingsInternal.SettingsService
-		beginMFAAuthentication func(context.Context, string, types.SessionMeta, string) (*types.MFAChallenge, error)
+		beginMFAAuthentication func(context.Context, *userInternal.User, types.SessionMeta, string) (*types.MFAChallenge, error)
 	}
 )
 
@@ -31,7 +31,7 @@ func New(
 	settingsService *settingsInternal.SettingsService,
 	beginMFAAuthentication func(
 		context.Context,
-		string,
+		*userInternal.User,
 		types.SessionMeta,
 		string,
 	) (

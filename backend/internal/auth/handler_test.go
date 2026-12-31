@@ -144,7 +144,7 @@ func TestNewHumaMiddleware_UsesBearerWhenLoopbackProxySendsEnvironmentAccessToke
 		SessionService: sessionSvc,
 		Config:         &config.Config{JWTRefreshExpiry: 24 * time.Hour},
 	}).WithSigningKey(signingKey)
-	bearerToken := mintHumaMiddlewareTestToken(t, userSvc, sessionSvc, signingKey, "u-loopback")
+	bearerToken := mintHumaMiddlewareTestToken(t, userSvc, db, sessionSvc, signingKey, "u-loopback")
 
 	ps := authz.NewPermissionSet()
 	ps.AddEnv("0", authz.PermContainersStart)
@@ -331,7 +331,7 @@ func TestNewHumaMiddleware_OpportunisticAuthOnPublicRoute(t *testing.T) {
 	require.NoError(t, err)
 
 	exp := time.Now().Add(5 * time.Minute)
-	localSession, _, err := sessionSvc.CreateSession(t.Context(), "u-logout", exp, types.SessionMeta{})
+	localSession, _, err := sessionSvc.CreateSession(t.Context(), db.Queries, "u-logout", exp, types.SessionMeta{})
 	require.NoError(t, err)
 
 	claims := map[string]any{
@@ -419,7 +419,7 @@ func TestNewHumaMiddleware_VersionMismatchIsRecoverable(t *testing.T) {
 	require.NoError(t, err)
 
 	exp := time.Now().Add(5 * time.Minute)
-	localSession, _, err := sessionSvc.CreateSession(t.Context(), "u-ver", exp, types.SessionMeta{})
+	localSession, _, err := sessionSvc.CreateSession(t.Context(), db.Queries, "u-ver", exp, types.SessionMeta{})
 	require.NoError(t, err)
 
 	// An empty appVersion omits the claim, which passes the version check (no pin).
@@ -504,7 +504,7 @@ func setupAuthMiddlewareTestDB(t *testing.T) *database.DB {
 	return databaseTesting.New(t)
 }
 
-func mintHumaMiddlewareTestToken(t *testing.T, userSvc *userInternal.UserService, sessionSvc *sessionInternal.SessionService, signingKey *mldsa.PrivateKey, userID string) string {
+func mintHumaMiddlewareTestToken(t *testing.T, userSvc *userInternal.UserService, db *database.DB, sessionSvc *sessionInternal.SessionService, signingKey *mldsa.PrivateKey, userID string) string {
 	t.Helper()
 
 	_, err := userSvc.CreateUser(t.Context(), &userInternal.User{
@@ -514,7 +514,7 @@ func mintHumaMiddlewareTestToken(t *testing.T, userSvc *userInternal.UserService
 	require.NoError(t, err)
 
 	exp := time.Now().Add(5 * time.Minute)
-	localSession, _, err := sessionSvc.CreateSession(t.Context(), userID, exp, types.SessionMeta{})
+	localSession, _, err := sessionSvc.CreateSession(t.Context(), db.Queries, userID, exp, types.SessionMeta{})
 	require.NoError(t, err)
 
 	claims := map[string]any{
@@ -629,7 +629,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 		_, err = userSvc.CreateUser(ctx, browserUser)
 		require.NoError(t, err)
 		expiresAt := time.Now().Add(time.Hour)
-		browserSession, refreshJTI, err := sessionSvc.CreateSession(ctx, browserUser.ID, expiresAt, types.SessionMeta{})
+		browserSession, refreshJTI, err := sessionSvc.CreateSession(ctx, db.Queries, browserUser.ID, expiresAt, types.SessionMeta{})
 		require.NoError(t, err)
 		tokenPair, err := authSvc.buildTokenPair(ctx, browserUser, browserSession, refreshJTI)
 		require.NoError(t, err)

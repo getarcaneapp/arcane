@@ -268,12 +268,14 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 		Username:  "dave",
 		Email:     new("dave@example.com"),
 	})
-	require.NoError(t, env.db.Create(&sessionInternal.UserSession{
+	require.NoError(t, env.db.CreateSession(ctx, database.CreateSessionParams{
+		ID:               "missing-session",
 		UserID:           "missing-id",
-		ExpiresAt:        time.Now().Add(time.Hour),
-		LastUsedAt:       time.Now(),
 		RefreshTokenHash: "missing-refresh",
-	}).Error)
+		CreatedAt:        time.Now(),
+		LastUsedAt:       time.Now(),
+		ExpiresAt:        time.Now().Add(time.Hour),
+	}))
 	_, err := env.roles.CreateOidcMapping(ctx, "admins", authz.BuiltInRoleAdmin, nil)
 	require.NoError(t, err)
 	_, err = env.roles.CreateOidcMapping(ctx, "devs", authz.BuiltInRoleViewer, nil)
@@ -311,8 +313,8 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Nil(t, env.findUser(t, "id = ?", "dave-local").LdapID)
 
 	assert.True(t, env.findUser(t, "id = ?", "missing-id").Disabled)
-	var missingSession sessionInternal.UserSession
-	require.NoError(t, env.db.Where("user_id = ?", "missing-id").First(&missingSession).Error)
+	missingSession, err := env.db.GetSession(ctx, "missing-session")
+	require.NoError(t, err)
 	assert.NotNil(t, missingSession.RevokedAt)
 
 	assert.Equal(t, []string{"manual:" + authz.BuiltInRoleAdmin}, env.assignments(t, "root"))

@@ -494,7 +494,7 @@ func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing
 			if err := tx.Model(&userInternal.User{}).Where("id = ?", u.ID).Update("disabled", true).Error; err != nil {
 				return nil, fmt.Errorf("failed to disable LDAP user %s: %w", u.Username, err)
 			}
-			if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, tx, u.ID, ""); err != nil {
+			if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), u.ID, ""); err != nil {
 				return nil, fmt.Errorf("failed to revoke sessions of LDAP user %s: %w", u.Username, err)
 			}
 			if err := s.roleService.ReplaceUserAssignmentsInDB(ctx, tx, u.ID, roleInternal.RoleAssignmentSourceLdap, nil); err != nil {
