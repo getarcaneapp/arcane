@@ -1218,7 +1218,8 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			return nil, nil
 		}
 		// The manager's newest release outranks the agent's own check, so the recorded target tracks what was sent.
-		newest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx, false).NewestVersion)
+		managerNewest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx, false).NewestVersion)
+		newest := managerNewest
 		if info.CurrentTag == "" && info.CurrentDigest == "" && (!semver.IsStable(newest) || semver.Compare(newest, info.NewestVersion) < 0) {
 			newest = info.NewestVersion
 		}
@@ -1262,7 +1263,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			return nil, nil
 		}
 		if service, ok := s.agentSwarmService(ctx, info.SwarmServiceID); ok {
-			update, updateErr := s.updateAgentSwarmService(ctx, job.ID, service, newest)
+			update, updateErr := s.updateAgentSwarmService(ctx, job.ID, service, managerNewest)
 			if updateErr != nil {
 				settle(UpgradeResultStatusFailed, updateErr.Error())
 				return nil, nil
@@ -1369,12 +1370,12 @@ func (s *Service) agentSwarmService(ctx context.Context, serviceID string) (moby
 	})
 }
 
-func (s *Service) updateAgentSwarmService(ctx context.Context, jobID string, service mobySwarm.Service, newestVersion string) (swarmUpdate, error) {
+func (s *Service) updateAgentSwarmService(ctx context.Context, jobID string, service mobySwarm.Service, managerNewest string) (swarmUpdate, error) {
 	start, _ := s.swarmUpdates.LoadOrStore(swarmUpdateKey{jobID: jobID, serviceID: service.ID}, sync.OnceValues(func() (swarmUpdate, error) {
-		// The only newest digest known here comes from an agent, which must not choose the image of the others.
-		targetImage, err := resolveSelfUpgradeTargetImage(swarm.TagOnlyImage(service.Spec.TaskTemplate.ContainerSpec.Image), &types.VersionInfo{NewestVersion: newestVersion})
+		// Only the manager's own newest release counts: an agent must not choose the image of the others.
+		targetImage, err := resolveSelfUpgradeTargetImage(swarm.TagOnlyImage(service.Spec.TaskTemplate.ContainerSpec.Image), &types.VersionInfo{NewestVersion: managerNewest})
 		if err != nil {
-			return swarmUpdate{}, fmt.Errorf("resolve upgrade target image: %w", err)
+			return swarmUpdate{}, fmt.Errorf("choose a release for Swarm service %s: %w. Enable update checks on this manager or use docker service update --image", service.Spec.Name, err)
 		}
 		var logs []string
 		update, err := s.startSwarmUpdate(ctx, service, targetImage, func(line string) { logs = append(logs, line) })
