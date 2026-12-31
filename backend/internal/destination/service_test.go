@@ -12,18 +12,18 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/types/v3"
 )
 
-func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService, *gorm.DB) {
+func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService, *database.DB) {
 	t.Helper()
 
 	db := databaseTesting.New(t)
@@ -32,7 +32,7 @@ func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService,
 		Environment:   "test",
 	})
 	noReferences := func(context.Context, string) error { return nil }
-	return NewRemoteDestinationService(RemoteDestinationServiceParams{DB: db, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), db.DB
+	return NewRemoteDestinationService(RemoteDestinationServiceParams{DB: db, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), db
 }
 
 func TestRemoteDestinationService_CRUD(t *testing.T) {
@@ -92,7 +92,7 @@ func TestRemoteDestinationService_CRUD(t *testing.T) {
 }
 
 func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, db := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 	destination, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "Dead bucket",
@@ -105,9 +105,9 @@ func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
 	require.NoError(t, err)
 	insert := `INSERT INTO volume_backups (volume_name, size, created_at, s3_destination_id, remote_snapshot_id, local_snapshot_id, destination, status)
 		VALUES ('data', 0, CURRENT_TIMESTAMP, ?, ?, ?, ?, 'succeeded')`
-	require.NoError(t, gormDB.Exec(insert, destination.ID, "remote-1", nil, "s3").Error)
-	require.NoError(t, gormDB.Exec(insert, destination.ID, "remote-2", "local-2", "local_s3").Error)
-	require.NoError(t, gormDB.Exec(insert, "other", "remote-3", "", "s3").Error)
+	require.NoError(t, db.Exec(insert, destination.ID, "remote-1", nil, "s3").Error)
+	require.NoError(t, db.Exec(insert, destination.ID, "remote-2", "local-2", "local_s3").Error)
+	require.NoError(t, db.Exec(insert, "other", "remote-3", "", "s3").Error)
 	require.ErrorIs(t, service.DeleteRemoteDestination(ctx, destination.ID), ErrRemoteDestinationInUse)
 
 	require.NoError(t, service.ForgetRemoteDestination(ctx, destination.ID))
@@ -115,7 +115,7 @@ func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
 	_, err = service.GetRemoteDestination(ctx, destination.ID)
 	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 	var rows []struct{ S3DestinationID, RemoteSnapshotID, LocalSnapshotID, Destination string }
-	require.NoError(t, gormDB.Table("volume_backups").Order("remote_snapshot_id").Find(&rows).Error)
+	require.NoError(t, db.Table("volume_backups").Order("remote_snapshot_id").Find(&rows).Error)
 	require.Len(t, rows, 2)
 	require.Equal(t, "local-2", rows[0].LocalSnapshotID)
 	require.Equal(t, "local", rows[0].Destination)
@@ -124,7 +124,7 @@ func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
 }
 
 func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, db := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 	destination, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "In use",
@@ -135,7 +135,7 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		UseSSL:          true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.Exec(
+	require.NoError(t, db.Exec(
 		"INSERT INTO volume_backups (volume_name, size, created_at, s3_destination_id, remote_snapshot_id) VALUES ('data', 0, CURRENT_TIMESTAMP, ?, ?)",
 		destination.ID, "snapshot-1",
 	).Error)
@@ -164,7 +164,7 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 }
 
 func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, db := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 
 	legacy, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
@@ -207,7 +207,7 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 
 	for _, id := range []string{"system:s3:destination-1", "volumes:s3:destination-1:inst-1", "system:local", "volumes:s3:other:inst-1"} {
-		require.NoError(t, gormDB.Exec("INSERT INTO backup_repository_stats (id) VALUES (?)", id).Error)
+		require.NoError(t, db.Exec("INSERT INTO backup_repository_stats (id) VALUES (?)", id).Error)
 	}
 	require.NoError(t, service.SyncRemoteDestinations(ctx, []types.RemoteDestination{
 		{
@@ -222,7 +222,7 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 	}))
 
 	var remainingStats []string
-	require.NoError(t, gormDB.Table("backup_repository_stats").Order("id").Pluck("id", &remainingStats).Error)
+	require.NoError(t, db.Table("backup_repository_stats").Order("id").Pluck("id", &remainingStats).Error)
 	require.Equal(t, []string{"system:local", "volumes:s3:other:inst-1"}, remainingStats)
 
 	synced, err = service.db.GetRemoteDestination(ctx, "destination-1")

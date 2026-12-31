@@ -442,10 +442,6 @@ func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel
 	return fmt.Errorf("manager event sync failed: %w", &agent.StatusError{StatusCode: resp.StatusCode, Body: bodyBytes})
 }
 
-func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
-	return s.paginateEvents(ctx, filterValues(params.Filters["environmentId"]), params)
-}
-
 func (s *EventService) ListRecentEnvironmentEvents(ctx context.Context, environmentID string, typeFilters []string, limit int) ([]types.Event, error) {
 	var recent []types.Event
 	for _, typeFilter := range kit.Ternary(len(typeFilters) > 0, typeFilters, []string{""}) {
@@ -481,18 +477,7 @@ func (s *EventService) AggregateRecentEnvironmentEvents(ctx context.Context) (ty
 	}, nil
 }
 
-func filterValues(value string) database.IDs {
-	switch {
-	case value == "":
-		return nil
-	case strings.Contains(value, ","):
-		return kit.TrimNonEmpty(strings.Split(value, ","))
-	default:
-		return database.IDs{value}
-	}
-}
-
-func (s *EventService) paginateEvents(ctx context.Context, environments database.IDs, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
+func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
 	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
 		search = new("%" + term + "%")
@@ -511,9 +496,10 @@ func (s *EventService) paginateEvents(ctx context.Context, environments database
 		exactTypes = database.IDs{}
 	}
 
-	severities := filterValues(params.Filters["severity"])
-	resourceTypes := filterValues(params.Filters["resourceType"])
-	usernames := filterValues(params.Filters["username"])
+	environments := pagination.FilterValues(params.Filters["environmentId"])
+	severities := pagination.FilterValues(params.Filters["severity"])
+	resourceTypes := pagination.FilterValues(params.Filters["resourceType"])
+	usernames := pagination.FilterValues(params.Filters["username"])
 	offset, limit := params.OffsetLimit()
 	pageSize := kit.Ternary(limit < 0, math.MaxInt64, int64(limit))
 
@@ -615,7 +601,7 @@ func (s *EventService) paginateEvents(ctx context.Context, environments database
 }
 
 func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID string) (types.EventSeverityCounts, error) {
-	rows, err := s.db.CountEventsBySeverity(ctx, filterValues(environmentID))
+	rows, err := s.db.CountEventsBySeverity(ctx, pagination.FilterValues(environmentID))
 	if err != nil {
 		return types.EventSeverityCounts{}, fmt.Errorf("failed to count events by severity: %w", err)
 	}
@@ -654,7 +640,7 @@ func (s *EventService) DeleteEvent(ctx context.Context, eventID string) error {
 
 // DeleteEvents deletes every event, or only those of the comma-separated environment IDs.
 func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) error {
-	environments := filterValues(environmentID)
+	environments := pagination.FilterValues(environmentID)
 	var affected []string
 	err := s.db.InTx(ctx, func(tx *database.Queries) (err error) {
 		affected, err = tx.ListEventEnvironments(ctx, environments)

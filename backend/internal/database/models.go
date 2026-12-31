@@ -77,6 +77,43 @@ type Event struct {
 	DeduplicationKey *string
 }
 
+type ImageBuild struct {
+	ID              string
+	EnvironmentID   string
+	UserID          *string
+	Username        *string
+	Status          string
+	Provider        *string
+	ContextDir      string
+	Dockerfile      *string
+	Target          *string
+	Tags            StringSlice
+	Platforms       StringSlice
+	BuildArgs       JSON
+	Labels          JSON
+	CacheFrom       StringSlice
+	CacheTo         StringSlice
+	NoCache         bool
+	Pull            bool
+	BuildNetwork    *string
+	Isolation       *string
+	ShmSize         *int64
+	Ulimits         JSON
+	Entitlements    StringSlice
+	Privileged      bool
+	ExtraHosts      StringSlice
+	Push            bool
+	Load            bool
+	Digest          *string
+	ErrorMessage    *string
+	Output          *string
+	OutputTruncated bool
+	CompletedAt     *time.Time
+	DurationMs      *int64
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+}
+
 type KVEntry struct {
 	Key       string
 	Value     string

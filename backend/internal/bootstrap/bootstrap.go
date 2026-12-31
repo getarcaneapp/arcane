@@ -27,6 +27,7 @@ import (
 
 	"getarcane.dev/arcane/v3/buildables"
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
@@ -76,6 +77,7 @@ type (
 		Project     *projectInternal.ProjectService
 		Container   *containerInternal.ContainerService
 		Image       *imageInternal.ImageService
+		Build       *buildInternal.BuildService
 		KV          *kvInternal.KVService
 		Docker      *dockerInternal.DockerClientService
 	}
@@ -486,6 +488,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		{name: "recover stuck project statuses", run: p.Project.RecoverStuckProjectStatuses},
 		{name: "remove interrupted project restore directories", run: p.Project.RemoveRestoreScratchDirectories},
 		{name: "fail interrupted image patches", run: p.Image.RecoverInterruptedPatches},
+		{name: "fail interrupted image builds", run: p.Build.FailInterruptedBuilds},
 	} {
 		taskCtx, cancelTask := context.WithTimeout(p.AppCtx, startupTaskTimeout)
 		if err := task.run(taskCtx); err != nil {
