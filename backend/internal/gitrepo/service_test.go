@@ -259,12 +259,13 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 			},
 		},
 	}))
-	require.NoError(t, svc.db.WithContext(ctx).Exec("INSERT INTO environments (id, api_url) VALUES ('0', '')").Error)
-	require.NoError(t, svc.db.WithContext(ctx).Exec(`INSERT INTO gitops_syncs (id, name, environment_id, repository_id, branch, compose_path, project_name)
-		VALUES (?, '', '0', ?, '', '', '')`, "sync-1", "repo-in-use").Error)
+	_, err := svc.db.CreateEnvironment(ctx, database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, err)
+	databaseTesting.Exec(t, svc.db, `INSERT INTO gitops_syncs (id, name, environment_id, repository_id, branch, compose_path, project_name)
+		VALUES (?, '', '0', ?, '', '', '')`, "sync-1", "repo-in-use")
 
 	// Removing both from the manager payload deletes the unused repo, keeps the referenced repo + sync, and reports conflict.
-	err := svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{})
+	err = svc.SyncRepositories(ctx, types.GitRepositorySyncRequest{})
 	require.ErrorIs(t, err, common.ErrConflict)
 	assert.Contains(t, err.Error(), "repo-in-use")
 
@@ -278,14 +279,14 @@ func TestGitRepositoryService_PreservesReferencedRepositoriesOnSyncAndDelete(t *
 	require.ErrorIs(t, err, common.ErrNotFound)
 
 	var syncCount int64
-	require.NoError(t, svc.db.WithContext(ctx).Table("gitops_syncs").Where("id = ?", "sync-1").Count(&syncCount).Error)
+	require.NoError(t, svc.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM gitops_syncs WHERE id = ?", "sync-1").Scan(&syncCount))
 	assert.Equal(t, int64(1), syncCount)
 
 	// DeleteRepository refuses while referenced locally or remotely.
 	err = svc.DeleteRepository(ctx, "repo-in-use", types.Actor{ID: "admin-1", Username: "admin"})
 	require.ErrorIs(t, err, common.ErrConflict)
 
-	require.NoError(t, svc.db.WithContext(ctx).Exec("DELETE FROM gitops_syncs WHERE id = ?", "sync-1").Error)
+	databaseTesting.Exec(t, svc.db, "DELETE FROM gitops_syncs WHERE id = ?", "sync-1")
 
 	remoteCheckErr = common.Classify(common.ErrConflict, errors.New("still referenced by environment edge-1"))
 	err = svc.DeleteRepository(ctx, "repo-in-use", types.Actor{ID: "admin-1", Username: "admin"})

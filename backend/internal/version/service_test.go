@@ -98,7 +98,7 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 	}))
 	defer server.Close()
 
-	require.NoError(t, db.WithContext(ctx).Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(ctx, database.SaveImageUpdateParams{
 		ID:             imageID,
 		Repository:     "ghcr.io/getarcaneapp/arcane",
 		Tag:            "latest",
@@ -108,7 +108,7 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 		CurrentDigest:  &currentDigest,
 		LatestDigest:   &latestDigest,
 		CheckTime:      time.Now().UTC(),
-	}).Error)
+	}))
 
 	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{

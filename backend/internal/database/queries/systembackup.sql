@@ -34,7 +34,7 @@ SELECT * FROM system_backup_runs WHERE id IN (SELECT key FROM json_each(sqlc.nar
 SELECT id, size, created_at, local_snapshot_id, remote_snapshot_id, s3_destination_id FROM system_backup_runs WHERE status = 'running';
 
 -- name: CompleteRestoredSystemBackupRun :exec
-UPDATE system_backup_runs SET status = 'succeeded', error = '', size = @size, local_snapshot_id = @local_snapshot_id, remote_snapshot_id = @remote_snapshot_id, s3_destination_id = @s3_destination_id, updated_at = @updated_at
+UPDATE system_backup_runs SET status = 'succeeded', error = '', size = @size, destination = @destination, local_snapshot_id = @local_snapshot_id, remote_snapshot_id = @remote_snapshot_id, s3_destination_id = @s3_destination_id, updated_at = @updated_at
 WHERE id = @id;
 
 -- name: ListSystemRunsWithoutPolicy :many

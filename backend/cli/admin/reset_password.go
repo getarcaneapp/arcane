@@ -187,10 +187,25 @@ func resetPassword(ctx context.Context, db *database.DB, username, password stri
 		return err
 	}
 
+	env, err := settingsInternal.LoadEnv()
+	if err != nil {
+		return fmt.Errorf("failed to load settings: %w", err)
+	}
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    env,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to load settings: %w", err)
+	}
+	defer func() { _ = settingsService.Stop(context.WithoutCancel(ctx)) }()
 	roleService := roleInternal.NewRoleService(db)
 	userService := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
 		RoleService:          roleService,
+		SettingsService:      settingsService,
 		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
 	target, err := userService.GetUserByUsername(ctx, username)

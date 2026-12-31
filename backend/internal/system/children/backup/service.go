@@ -1273,6 +1273,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 		RemoteSnapshotID: run.RemoteSnapshotID,
 		S3DestinationID:  run.S3DestinationID,
 		Size:             run.Size,
+		DataDirectory:    source.DataDirectory,
 		// Rustic needs a named network to reach network-local S3 once Arcane stops; bridge and none carry no DNS.
 		NetworkMode: func() string {
 			names := slices.Sorted(maps.Keys(kit.FromPtr(current.NetworkSettings).Networks))

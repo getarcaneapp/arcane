@@ -123,7 +123,8 @@ func TestEnrollmentTokens_ConcurrentConsumeNeverExceedsMaxUses(t *testing.T) {
 func TestEnrollmentTokens_BoundTokenReplacesPreviousBoundTokens(t *testing.T) {
 	ctx := t.Context()
 	svc, db := newEnrollmentTestService(t)
-	require.NoError(t, db.Create(&database.Environment{ID: "env-1", Name: "Production"}).Error)
+	_, err := db.CreateEnvironment(ctx, database.CreateEnvironmentParams{ID: "env-1", Name: "Production"})
+	require.NoError(t, err)
 
 	unbound, err := svc.mintEnrollmentToken(ctx, mintEnrollmentTokenParams{Name: "fleet"})
 	require.NoError(t, err)

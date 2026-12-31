@@ -290,19 +290,19 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "notification errors: telegram: telegram bot token not configured")
 
-	var events []struct {
-		Severity    eventInternal.EventSeverity
-		Title       string
-		Description string
-	}
-	require.NoError(t, db.WithContext(ctx).Table("events").Where("type = ?", eventInternal.EventTypeNotificationSend).Order("title DESC").Find(&events).Error)
+	events, err := db.ListEvents(ctx, database.ListEventsParams{
+		Types:    database.IDs{string(eventInternal.EventTypeNotificationSend)},
+		SortDesc: "title",
+		PageSize: 10,
+	})
+	require.NoError(t, err)
 	require.Len(t, events, 2)
-	require.Equal(t, eventInternal.EventSeveritySuccess, events[0].Severity)
+	require.Equal(t, string(eventInternal.EventSeveritySuccess), events[0].Severity)
 	require.Equal(t, "Notification sent via generic", events[0].Title)
-	require.Equal(t, "loop-test", events[0].Description)
-	require.Equal(t, eventInternal.EventSeverityError, events[1].Severity)
+	require.Equal(t, "loop-test", *events[0].Description)
+	require.Equal(t, string(eventInternal.EventSeverityError), events[1].Severity)
 	require.Equal(t, "Notification failed via telegram", events[1].Title)
-	require.Contains(t, events[1].Description, "telegram bot token not configured")
+	require.Contains(t, *events[1].Description, "telegram bot token not configured")
 
 	// A retry must reach the failed Telegram provider without repeating the successful webhook.
 	delivered, err = svc.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "loop-test", database.JSON{"eventType": "prune_report"}, content, &progress)

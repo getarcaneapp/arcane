@@ -79,7 +79,8 @@ func listAPIKeysForUser(t *testing.T, db *database.DB, userID string) []database
 
 func createTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Exec("INSERT INTO environments (id, api_url) VALUES (?, ?)", id, "agent://"+id).Error)
+	_, err := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: id, ApiURL: "agent://" + id})
+	require.NoError(t, err)
 }
 
 func invalidateAPIKey(rawKey string) string {
@@ -179,7 +180,7 @@ func TestUpdateApiKeyRollsBackMetadataWhenPermissionUpdateFails(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.NoError(t, db.Exec("CREATE TRIGGER reject_containers_read BEFORE INSERT ON api_key_permissions WHEN NEW.permission = 'containers:read' BEGIN SELECT RAISE(ABORT, 'rejected'); END").Error)
+	databaseTesting.Exec(t, db, "CREATE TRIGGER reject_containers_read BEFORE INSERT ON api_key_permissions WHEN NEW.permission = 'containers:read' BEGIN SELECT RAISE(ABORT, 'rejected'); END")
 	updated, err := service.UpdateApiKey(ctx, authz.SudoPermissionSet(), created.ID, ApiKeyUpdate{
 		Request: types.ApiKey{
 			Name:        "renamed",
@@ -297,13 +298,13 @@ func TestCreatePersonalApiKeyHasNoGrantsAndCannotGainAny(t *testing.T) {
 	require.ErrorIs(t, err, ErrApiKeyPersonalNoGrants)
 
 	// Service accounts cannot mint or use personal API keys.
-	serviceAccount := &database.User{
+	serviceAccount := database.CreateUserParams{
 		ID:               "svc-personal-key",
 		Username:         "svc_federated_test",
 		IsServiceAccount: true,
 		TimeFormat:       types.TimeFormatAuto,
 	}
-	require.NoError(t, db.WithContext(ctx).Create(serviceAccount).Error)
+	require.NoError(t, db.CreateUser(ctx, serviceAccount))
 	_, err = service.CreatePersonalApiKey(ctx, serviceAccount.ID, types.ApiKey{Name: "persistent"})
 	require.ErrorIs(t, err, common.ErrForbidden)
 
@@ -467,7 +468,8 @@ func TestApiKeyProtectedWhileEnvironmentReferenced(t *testing.T) {
 	createTestEnvironment(t, db, envID)
 	created, err := service.CreateEnvironmentApiKey(ctx, envID)
 	require.NoError(t, err)
-	require.NoError(t, db.Exec("UPDATE environments SET api_key_id = ? WHERE id = ?", created.ID, envID).Error)
+	_, err = db.LinkEnvironmentApiKey(ctx, database.LinkEnvironmentApiKeyParams{ID: envID, ApiKeyID: &created.ID})
+	require.NoError(t, err)
 
 	require.ErrorIs(t, service.DeleteApiKey(ctx, created.ID), ErrApiKeyProtected)
 	_, err = service.UpdateApiKey(ctx, authz.SudoPermissionSet(), created.ID, ApiKeyUpdate{
@@ -488,7 +490,8 @@ func TestApiKeyProtectedWhileEnvironmentReferenced(t *testing.T) {
 		UserID:        &legacyUserID,
 		EnvironmentID: new("env-referenced"),
 	}))
-	require.NoError(t, db.Exec("UPDATE environments SET api_key_id = 'legacy-key' WHERE id = ?", envID).Error)
+	_, err = db.LinkEnvironmentApiKey(ctx, database.LinkEnvironmentApiKeyParams{ID: envID, ApiKeyID: new("legacy-key"), PreviousApiKeyID: &created.ID})
+	require.NoError(t, err)
 	require.ErrorIs(t, service.DeleteApiKey(ctx, "legacy-key"), ErrApiKeyProtected)
 
 	// The first key is no longer referenced (simulates regeneration): stale

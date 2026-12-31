@@ -11,12 +11,13 @@ import (
 )
 
 const completeRestoredSystemBackupRun = `-- name: CompleteRestoredSystemBackupRun :exec
-UPDATE system_backup_runs SET status = 'succeeded', error = '', size = $1, local_snapshot_id = $2, remote_snapshot_id = $3, s3_destination_id = $4, updated_at = $5
-WHERE id = $6
+UPDATE system_backup_runs SET status = 'succeeded', error = '', size = $1, destination = $2, local_snapshot_id = $3, remote_snapshot_id = $4, s3_destination_id = $5, updated_at = $6
+WHERE id = $7
 `
 
 type CompleteRestoredSystemBackupRunParams struct {
 	Size             int64
+	Destination      string
 	LocalSnapshotID  *string
 	RemoteSnapshotID *string
 	S3DestinationID  *string
@@ -27,6 +28,7 @@ type CompleteRestoredSystemBackupRunParams struct {
 func (q *Queries) CompleteRestoredSystemBackupRun(ctx context.Context, arg CompleteRestoredSystemBackupRunParams) error {
 	_, err := q.db.ExecContext(ctx, completeRestoredSystemBackupRun,
 		arg.Size,
+		arg.Destination,
 		arg.LocalSnapshotID,
 		arg.RemoteSnapshotID,
 		arg.S3DestinationID,

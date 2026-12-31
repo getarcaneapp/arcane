@@ -348,6 +348,15 @@ func ParseSQLiteConnectionString(connString string) (string, error) {
 	if !sqliteutil.HasPragma(qs, "busy_timeout") {
 		qs.Add("_pragma", "busy_timeout(10000)")
 	}
+	for key, value := range map[string]string{
+		"_texttotime":  "1",
+		"_inttotime":   "1",
+		"_time_format": "sqlite",
+	} {
+		if !qs.Has(key) {
+			qs.Set(key, value)
+		}
+	}
 	if !slices.Contains([]string{"ro", "memory"}, qs.Get("mode")) && !strings.HasPrefix(cmp.Or(connStringUrl.Opaque, connStringUrl.Path), ":memory:") {
 		if !sqliteutil.HasPragma(qs, "journal_mode") {
 			qs.Add("_pragma", "journal_mode(WAL)")

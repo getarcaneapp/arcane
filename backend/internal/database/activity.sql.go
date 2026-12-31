@@ -242,6 +242,44 @@ func (q *Queries) FailAbandonedActivities(ctx context.Context, arg FailAbandoned
 	return items, nil
 }
 
+const finishRestoredActivity = `-- name: FinishRestoredActivity :exec
+UPDATE activities
+SET status = $1,
+  progress = COALESCE($2, progress),
+  step = COALESCE($3, step),
+  latest_message = $4,
+  error = $5,
+  ended_at = $6,
+  duration_ms = $7,
+  updated_at = $6
+WHERE id = $8
+`
+
+type FinishRestoredActivityParams struct {
+	Status        string
+	Progress      *int
+	Step          *string
+	LatestMessage *string
+	Error         *string
+	EndedAt       *time.Time
+	DurationMs    *int64
+	ID            string
+}
+
+func (q *Queries) FinishRestoredActivity(ctx context.Context, arg FinishRestoredActivityParams) error {
+	_, err := q.db.ExecContext(ctx, finishRestoredActivity,
+		arg.Status,
+		arg.Progress,
+		arg.Step,
+		arg.LatestMessage,
+		arg.Error,
+		arg.EndedAt,
+		arg.DurationMs,
+		arg.ID,
+	)
+	return err
+}
+
 const getActivity = `-- name: GetActivity :one
 SELECT id, created_at, updated_at, environment_id, type, status, resource_type, resource_id, resource_name, progress, step, latest_message, started_by_user_id, started_by_username, started_by_display_name, started_at, ended_at, duration_ms, error, metadata, batch_id FROM activities WHERE id = $1
 `
@@ -569,6 +607,39 @@ func (q *Queries) ListRecentActivities(ctx context.Context, arg ListRecentActivi
 			&i.Metadata,
 			&i.BatchID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunningActivities = `-- name: ListRunningActivities :many
+SELECT id, started_at, metadata FROM activities WHERE status = 'running' ORDER BY id
+`
+
+type ListRunningActivitiesRow struct {
+	ID        string
+	StartedAt time.Time
+	Metadata  JSON
+}
+
+func (q *Queries) ListRunningActivities(ctx context.Context) ([]ListRunningActivitiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRunningActivities)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRunningActivitiesRow
+	for rows.Next() {
+		var i ListRunningActivitiesRow
+		if err := rows.Scan(&i.ID, &i.StartedAt, &i.Metadata); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
