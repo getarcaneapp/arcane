@@ -124,10 +124,13 @@ func (s *Service) GetBackupPolicies(ctx context.Context, volumeName string) (*ty
 
 func (s *Service) UpdateBackupPolicies(ctx context.Context, volumeName string, updates []types.UpdateBackupPolicy) (*types.VolumeBackupPolicyCollection, error) {
 	reconcile := backupInternal.PolicyReconciliation[types.UpdateBackupPolicy]{
-		Kind:      backupInternal.PolicyVolume,
-		SubjectID: volumeName,
-		Domain:    "volume",
-		UpdateID:  func(update types.UpdateBackupPolicy) string { return update.ID },
+		Kind:               backupInternal.PolicyVolume,
+		SubjectID:          volumeName,
+		Domain:             "volume",
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Fields: func(update types.UpdateBackupPolicy) types.UpdateBackupPolicy {
+			return update
+		},
 		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateBackupPolicy) error {
 			normalized, validatePolicyUpdateErr := backupInternal.ValidatePolicyUpdate(ctx, "volume", update, s.deps.RemoteDestinations)
 			if validatePolicyUpdateErr != nil {

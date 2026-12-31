@@ -21,7 +21,7 @@ type (
 
 	DiscoverBackupsRequest struct {
 		Destination     VolumeBackupDestination `json:"destination,omitempty" enum:"local,s3" doc:"Repository to scan; s3 when omitted"`
-		S3DestinationID string                  `json:"s3DestinationId,omitempty" doc:"S3 destination to scan for this instance's existing backups"`
+		S3DestinationID string                  `json:"s3DestinationId,omitempty" trim:"true" doc:"S3 destination to scan for this instance's existing backups"`
 	}
 
 	BackupRepositoryObservation struct {
@@ -120,7 +120,7 @@ type (
 	UpdateBackupPolicy struct {
 		ID              string `json:"id,omitempty"`
 		Schedule        string `json:"schedule"`
-		S3DestinationID string `json:"s3DestinationId,omitempty"`
+		S3DestinationID string `json:"s3DestinationId,omitempty" trim:"true"`
 		RetentionCount  int    `json:"retentionCount"`
 		Enabled         bool   `json:"enabled"`
 		StopContainers  bool   `json:"stopContainers,omitempty"`
@@ -179,7 +179,7 @@ type (
 	CreateSystemBackupRequest struct {
 		ID              string                    `json:"id,omitempty"`
 		Destination     SystemBackupDestination   `json:"destination,omitempty"`
-		S3DestinationID string                    `json:"s3DestinationId,omitempty"`
+		S3DestinationID string                    `json:"s3DestinationId,omitempty" trim:"true"`
 		RecoveryKey     string                    `json:"recoveryKey,omitempty"`
 		PolicyID        string                    `json:"policyId,omitempty"`
 		SelectionMode   SystemVolumeSelectionMode `json:"selectionMode,omitempty"`
@@ -192,7 +192,7 @@ type (
 	}
 
 	UploadSystemBackupRequest struct {
-		S3DestinationID string `json:"s3DestinationId"`
+		S3DestinationID string `json:"s3DestinationId" trim:"true"`
 		RecoveryKey     string `json:"recoveryKey"`
 	}
 
@@ -202,7 +202,7 @@ type (
 
 	DiscoverSystemBackupsRequest struct {
 		Destination     SystemBackupDestination `json:"destination,omitempty" enum:"local,s3" doc:"Repository to scan; s3 when omitted"`
-		S3DestinationID string                  `json:"s3DestinationId"`
+		S3DestinationID string                  `json:"s3DestinationId" trim:"true"`
 		RecoveryKey     string                  `json:"recoveryKey"`
 	}
 
@@ -246,7 +246,7 @@ type (
 
 	SystemVolumeBackupCustomRun struct {
 		Destination     SystemBackupDestination   `json:"destination"`
-		S3DestinationID string                    `json:"s3DestinationId,omitempty"`
+		S3DestinationID string                    `json:"s3DestinationId,omitempty" trim:"true"`
 		SelectionMode   SystemVolumeSelectionMode `json:"selectionMode"`
 		VolumeNames     []string                  `json:"volumeNames"`
 		StopContainers  bool                      `json:"stopContainers"`

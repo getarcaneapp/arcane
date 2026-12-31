@@ -17,9 +17,10 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
-        initialisms: [id, url, aws, ecr]
+        initialisms: [id, url, aws, ecr, ssl]
         rename:
           kv: KVEntry
+          s3_destination: RemoteDestination
         overrides:
           - db_type: pg_catalog.timestamptz
             nullable: true

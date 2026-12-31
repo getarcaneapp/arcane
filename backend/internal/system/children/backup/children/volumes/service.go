@@ -255,9 +255,12 @@ func (s *Service) normalizeSystemVolumePolicyUpdate(ctx context.Context, input t
 
 func (s *Service) UpdateConfig(ctx context.Context, updates []types.UpdateSystemVolumeBackupPolicy) (*types.SystemVolumeBackupPolicyCollection, error) {
 	if runErr := s.policies.Reconcile(ctx, backupInternal.PolicyReconciliation[types.UpdateSystemVolumeBackupPolicy]{
-		Kind:     backupInternal.PolicyVolume,
-		Domain:   "system-managed volume",
-		UpdateID: func(update types.UpdateSystemVolumeBackupPolicy) string { return update.ID },
+		Kind:               backupInternal.PolicyVolume,
+		Domain:             "system-managed volume",
+		RemoteDestinations: s.remoteDestinations,
+		Fields: func(update types.UpdateSystemVolumeBackupPolicy) types.UpdateBackupPolicy {
+			return update.UpdateBackupPolicy
+		},
 		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateSystemVolumeBackupPolicy) error {
 			normalized, normalizeErr := s.normalizeSystemVolumePolicyUpdate(ctx, update)
 			if normalizeErr != nil {

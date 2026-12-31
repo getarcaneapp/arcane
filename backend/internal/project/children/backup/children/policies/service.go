@@ -185,10 +185,13 @@ func (s *Service) UpdatePolicies(ctx context.Context, requester types.BackupRequ
 		return types.ProjectBackupPolicyCollection{}, err
 	}
 	reconcile := backupInternal.PolicyReconciliation[types.UpdateProjectBackupPolicy]{
-		Kind:      backupInternal.PolicyProject,
-		SubjectID: projectID,
-		Domain:    "project",
-		UpdateID:  func(update types.UpdateProjectBackupPolicy) string { return update.ID },
+		Kind:               backupInternal.PolicyProject,
+		SubjectID:          projectID,
+		Domain:             "project",
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Fields: func(update types.UpdateProjectBackupPolicy) types.UpdateBackupPolicy {
+			return update.UpdateBackupPolicy
+		},
 		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateProjectBackupPolicy) error {
 			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.RemoteDestinations)
 			if validateErr != nil {
@@ -550,10 +553,13 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 
 func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.BackupRequester, updates []types.UpdateGlobalProjectBackupPolicy) (types.GlobalProjectBackupPolicyCollection, error) {
 	reconcile := backupInternal.PolicyReconciliation[types.UpdateGlobalProjectBackupPolicy]{
-		Kind:              backupInternal.PolicyProject,
-		Domain:            "global project",
-		AllowCreateWithID: s.deps.Config.AgentEnabled,
-		UpdateID:          func(update types.UpdateGlobalProjectBackupPolicy) string { return update.ID },
+		Kind:               backupInternal.PolicyProject,
+		Domain:             "global project",
+		AllowCreateWithID:  s.deps.Config.AgentEnabled,
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Fields: func(update types.UpdateGlobalProjectBackupPolicy) types.UpdateBackupPolicy {
+			return update.UpdateBackupPolicy
+		},
 		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateGlobalProjectBackupPolicy) error {
 			if !update.SelectionMode.Valid() {
 				return common.Classify(common.ErrValidation, errors.New("selectionMode must be all, allowlist, or blocklist"))

@@ -93,6 +93,23 @@ type NotificationSetting struct {
 	UpdatedAt *time.Time
 }
 
+type RemoteDestination struct {
+	ID              string
+	Name            string
+	Endpoint        *string
+	Bucket          string
+	Region          string
+	AccessKeyID     string
+	SecretAccessKey string
+	Prefix          *string
+	UseSSL          bool
+	ForcePathStyle  bool
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+	Type            string
+	HostKey         string
+}
+
 type TemplateRegistry struct {
 	ID          string
 	Name        string

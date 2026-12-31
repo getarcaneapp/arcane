@@ -23,7 +23,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
@@ -1144,11 +1143,13 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 				}).Error)
 				syncResource = service.SyncRepositoriesToEnvironment
 			case "S3 secret":
-				require.NoError(t, db.Create(&destinationInternal.RemoteDestination{
+				require.NoError(t, db.SaveRemoteDestination(t.Context(), database.SaveRemoteDestinationParams{
 					ID:              "bad-credential",
 					Name:            "Backup",
+					Type:            types.RemoteDestinationTypeS3,
 					SecretAccessKey: "invalid-ciphertext",
-				}).Error)
+					CreatedAt:       time.Now(),
+				}))
 				syncResource = service.SyncRemoteDestinationsToEnvironment
 			}
 			err := syncResource(t.Context(), "remote")

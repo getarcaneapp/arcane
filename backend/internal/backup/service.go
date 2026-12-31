@@ -191,14 +191,15 @@ type (
 	}
 
 	PolicyReconciliation[U any] struct {
-		UpdateID          func(U) string
-		Build             func(ctx context.Context, policy *Policy, update U) error
-		Unregister        func(ctx context.Context, policyID string)
-		Reschedule        func(ctx context.Context, policy *Policy)
-		Kind              string
-		SubjectID         string
-		Domain            string
-		AllowCreateWithID bool
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Fields             func(U) types.UpdateBackupPolicy
+		Build              func(ctx context.Context, policy *Policy, update U) error
+		Unregister         func(ctx context.Context, policyID string)
+		Reschedule         func(ctx context.Context, policy *Policy)
+		Kind               string
+		SubjectID          string
+		Domain             string
+		AllowCreateWithID  bool
 	}
 
 	ScheduledRemoteRequest struct {
@@ -1309,6 +1310,13 @@ func (p *Policies) List(ctx context.Context, kind, subjectID string) ([]Policy, 
 }
 
 func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[U], updates []U) error {
+	var destinationIDs []string
+	for _, update := range updates {
+		if fields := r.Fields(update); fields.S3Enabled {
+			destinationIDs = append(destinationIDs, fields.S3DestinationID)
+		}
+	}
+	defer r.RemoteDestinations.Hold(destinationIDs...)()
 	p.Lock()
 	defer p.Unlock()
 	existing, err := p.List(ctx, r.Kind, r.SubjectID)
@@ -1323,7 +1331,7 @@ func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[
 	kept := make(map[string]struct{}, len(updates))
 	for _, update := range updates {
 		policy := Policy{SubjectKind: r.Kind, SubjectID: r.SubjectID}
-		if updateID := r.UpdateID(update); updateID != "" {
+		if updateID := r.Fields(update).ID; updateID != "" {
 			var ok bool
 			policy, ok = byID[updateID]
 			if !ok {

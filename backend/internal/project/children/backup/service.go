@@ -174,7 +174,15 @@ type (
 		Local            bool
 	}
 
+	searchedRepository struct {
+		s3DestinationID string
+		instanceID      string
+		repository      backupInternal.Repository
+		configuration   remotestore.Configuration
+	}
+
 	foundSnapshot struct {
+		configuration   remotestore.Configuration
 		source          snapshotSource
 		s3DestinationID string
 		instanceID      string
@@ -271,6 +279,7 @@ func (s *Service) StartBackup(ctx context.Context, opts StartOptions) (types.Pro
 	if err != nil {
 		return types.ProjectBackup{}, err
 	}
+	defer s.deps.RemoteDestinations.Hold(opts.Request.S3DestinationID)()
 	p, err := s.resolvePlan(ctx, project, opts.Request, opts.User, false)
 	if err != nil {
 		return types.ProjectBackup{}, err
@@ -1050,18 +1059,24 @@ func (s *Service) resumeScheduled(ctx context.Context, previous types.SchedulerR
 }
 
 func (s *Service) backUpScheduled(ctx context.Context, run policies.ScheduledBackup) error {
-	admitted, err := s.admitScheduled(ctx, run.ProjectID, run.SeriesID, run.Read)
+	var releaseDestination func()
+	defer func() {
+		if releaseDestination != nil {
+			releaseDestination()
+		}
+	}()
+	admitted, err := s.admitScheduled(ctx, func(destinationID string) { releaseDestination = s.deps.RemoteDestinations.Hold(destinationID) }, run.ProjectID, run.SeriesID, run.Read)
 	if err != nil {
 		return err
 	}
 	defer release(context.WithoutCancel(ctx), admitted.leases)
-	err = s.backUpAdmitted(ctx, admitted, run.Requester)
+	err = s.backUpAdmitted(ctx, admitted, run.Requester, releaseDestination)
 	run.Retain(ctx)
 	return err
 }
 
 func (s *Service) admitScheduled(
-	ctx context.Context, projectID, policyID string, read func(context.Context) (types.CreateProjectBackupRequest, error),
+	ctx context.Context, hold func(destinationID string), projectID, policyID string, read func(context.Context) (types.CreateProjectBackupRequest, error),
 ) (admittedRun, error) {
 	projectLease, err := s.deps.Engine.AwaitRun(ctx, admissionScope, projectID)
 	if err != nil {
@@ -1095,6 +1110,7 @@ func (s *Service) admitScheduled(
 	if err != nil {
 		return fail(err)
 	}
+	hold(request.S3DestinationID)
 	current, err := s.resolvePlan(ctx, project, request, types.SystemUser, true)
 	if err != nil {
 		return fail(err)
@@ -1105,7 +1121,7 @@ func (s *Service) admitScheduled(
 	return admittedRun{policyID: policyID, project: project, plan: current, leases: leases}, nil
 }
 
-func (s *Service) backUpAdmitted(ctx context.Context, admitted admittedRun, requester *types.BackupRequester) (err error) {
+func (s *Service) backUpAdmitted(ctx context.Context, admitted admittedRun, requester *types.BackupRequester, recorded func()) (err error) {
 	p := admitted.plan
 	entry := &ProjectBackup{ //exhaustruct:enforce
 		BaseModel:         database.BaseModel{ID: p.BackupID, CreatedAt: time.Now(), UpdatedAt: nil},
@@ -1127,7 +1143,9 @@ func (s *Service) backUpAdmitted(ctx context.Context, admitted admittedRun, requ
 		Files:             p.Files,
 		RemoteInstanceID:  "",
 	}
-	if createErr := s.deps.DB.WithContext(ctx).Create(entry).Error; createErr != nil {
+	createErr := s.deps.DB.WithContext(ctx).Create(entry).Error
+	recorded()
+	if createErr != nil {
 		return fmt.Errorf("failed to save project backup: %w", createErr)
 	}
 	defer func() {
@@ -1136,7 +1154,7 @@ func (s *Service) backUpAdmitted(ctx context.Context, admitted admittedRun, requ
 		})
 	}()
 	if recordErr := s.record(ctx, p.ProjectID, checkpoint{Plan: p}); recordErr != nil {
-		return recordErr
+		return errors.Join(recordErr, s.fail(context.WithoutCancel(ctx), entry.ID, recordErr.Error()))
 	}
 	localChecked, executeErr := s.execute(ctx, entry, p, requester)
 	if ctx.Err() != nil {
@@ -1247,15 +1265,15 @@ func (s *Service) DiscoverBackups(ctx context.Context, opts DiscoverOptions) (in
 	if err != nil {
 		return 0, nil, err
 	}
-	var repositories []backupInternal.Repository
-	var destinationIDs, instanceIDs, warnings []string
+	var searched []searchedRepository
+	var warnings []string
 	var listErr error
 	if opts.Local {
 		local, localErr := s.deps.Repository.Local(ctx, dockerClient, backupInternal.LocalRepositoryOptions{ReadOnly: true})
 		if localErr != nil {
 			listErr = fmt.Errorf("open the local repository: %w", localErr)
 		} else {
-			repositories, destinationIDs, instanceIDs = append(repositories, local), append(destinationIDs, ""), append(instanceIDs, "")
+			searched = append(searched, searchedRepository{repository: local})
 		}
 	}
 	ownInstance := s.deps.Settings.GetSettingsConfig().InstanceID.Value
@@ -1276,37 +1294,43 @@ func (s *Service) DiscoverBackups(ctx context.Context, opts DiscoverOptions) (in
 				warnings = append(warnings, fmt.Sprintf("open remote destination %s instance %s: %v", destinationID, root, remoteErr))
 				continue
 			}
-			repositories, destinationIDs, instanceIDs = append(repositories, remote), append(destinationIDs, destinationID), append(instanceIDs, kit.Ternary(root == ownInstance, "", root))
+			searched = append(searched, searchedRepository{
+				configuration:   configuration,
+				repository:      remote,
+				s3DestinationID: destinationID,
+				instanceID:      kit.Ternary(root == ownInstance, "", root),
+			})
 		}
 	}
 	var found []foundSnapshot
-	for index, repository := range repositories {
-		access, snapshotsErr := s.deps.Repository.Open(ctx, dockerClient, repository, backupInternal.PasswordOptions{ReadOnly: instanceIDs[index] != ""})
+	for _, source := range searched {
+		access, snapshotsErr := s.deps.Repository.Open(ctx, dockerClient, source.repository, backupInternal.PasswordOptions{ReadOnly: source.instanceID != ""})
 		listed := access.Snapshots
 		if snapshotsErr == nil && listed == nil {
-			listed, snapshotsErr = s.deps.Engine.ListSnapshots(ctx, dockerClient, repository, access.Password)
+			listed, snapshotsErr = s.deps.Engine.ListSnapshots(ctx, dockerClient, source.repository, access.Password)
 		}
 		switch {
 		case snapshotsErr == nil:
 		case errors.Is(snapshotsErr, backupInternal.ErrRepositoryMissing):
 			continue
-		case instanceIDs[index] != "":
-			slog.WarnContext(ctx, "Skipped another Arcane instance's backup repository that this instance cannot open", "repository", repository.ID, "error", snapshotsErr)
+		case source.instanceID != "":
+			slog.WarnContext(ctx, "Skipped another Arcane instance's backup repository that this instance cannot open", "repository", source.repository.ID, "error", snapshotsErr)
 			continue
-		case destinationIDs[index] == "":
-			listErr = errors.Join(listErr, fmt.Errorf("list project snapshots in %s: %w", repository.ID, snapshotsErr))
+		case source.s3DestinationID == "":
+			listErr = errors.Join(listErr, fmt.Errorf("list project snapshots in %s: %w", source.repository.ID, snapshotsErr))
 			continue
 		default:
-			warnings = append(warnings, fmt.Sprintf("list project snapshots in %s: %v", repository.ID, snapshotsErr))
+			warnings = append(warnings, fmt.Sprintf("list project snapshots in %s: %v", source.repository.ID, snapshotsErr))
 			continue
 		}
 		for _, snapshot := range listed {
 			if slices.Contains(snapshot.Tags, backupInternal.ProjectSnapshotTag) {
 				found = append(found, foundSnapshot{
+					configuration:   source.configuration,
 					snapshot:        snapshot,
-					s3DestinationID: destinationIDs[index],
-					instanceID:      instanceIDs[index],
-					source:          snapshotSource{password: access.Password, id: snapshot.ID, repository: repository},
+					s3DestinationID: source.s3DestinationID,
+					instanceID:      source.instanceID,
+					source:          snapshotSource{password: access.Password, id: snapshot.ID, repository: source.repository},
 				})
 			}
 		}
@@ -1459,15 +1483,44 @@ func (s *Service) importSnapshots(ctx context.Context, dockerClient *mobyClient.
 			Files:             !slices.Contains(first.snapshot.Tags, volumesOnlyTag),
 			RemoteInstanceID:  remoteSnapshot.instanceID,
 		}
-		createErr := s.deps.DB.WithContext(ctx).Create(&entry).Error
+		created, goneWarning, createErr := s.createFound(ctx, &entry, remoteSnapshot)
 		releaseBackups(ctx)
+		if goneWarning != "" {
+			warnings = append(warnings, goneWarning)
+		}
 		if createErr != nil {
 			importErr = errors.Join(importErr, createErr)
 			continue
 		}
-		recorded++
+		recorded += kit.Ternary(created, 1, 0)
 	}
 	return recorded, warnings, importErr
+}
+
+func (s *Service) checkFoundDestination(ctx context.Context, found foundSnapshot) error {
+	current, err := s.deps.RemoteDestinations.Configuration(ctx, found.s3DestinationID)
+	if err != nil {
+		return err
+	}
+	if !remotestore.SameLocation(found.configuration, current) {
+		return errors.New("remote destination was moved while its backups were listed")
+	}
+	return nil
+}
+
+func (s *Service) createFound(ctx context.Context, entry *ProjectBackup, remote foundSnapshot) (created bool, warning string, err error) {
+	defer s.deps.RemoteDestinations.Hold(entry.S3DestinationID)()
+	if entry.RemoteSnapshotID != "" {
+		if destinationErr := s.checkFoundDestination(ctx, remote); destinationErr != nil {
+			warning = fmt.Sprintf("open the remote destination of project backup %s: %v", entry.ID, destinationErr)
+			if entry.LocalSnapshotID == "" {
+				return false, warning, nil
+			}
+			entry.Destination, entry.RemoteSnapshotID, entry.S3DestinationID, entry.RemoteInstanceID = types.VolumeBackupDestinationLocal, "", "", ""
+		}
+	}
+	err = s.deps.DB.WithContext(ctx).Create(entry).Error
+	return err == nil, warning, err
 }
 
 func (s *Service) addFoundCopies(ctx context.Context, dockerClient *mobyClient.Client, entry ProjectBackup, localSnapshot, remoteSnapshot foundSnapshot, size int64) (int64, []string, error) {
@@ -1490,6 +1543,13 @@ func (s *Service) addFoundCopies(ctx context.Context, dockerClient *mobyClient.C
 		if readErr != nil {
 			warnings = append(warnings, fmt.Sprintf("read the manifest of project backup %s: %v", entry.ID, readErr))
 			*copied = foundSnapshot{}
+		}
+	}
+	defer s.deps.RemoteDestinations.Hold(remoteSnapshot.s3DestinationID)()
+	if remoteSnapshot.snapshot.ID != "" {
+		if destinationErr := s.checkFoundDestination(ctx, remoteSnapshot); destinationErr != nil {
+			warnings = append(warnings, fmt.Sprintf("open the remote destination of project backup %s: %v", entry.ID, destinationErr))
+			remoteSnapshot = foundSnapshot{}
 		}
 	}
 	hasLocal, hasRemote := localSnapshot.snapshot.ID != "", remoteSnapshot.snapshot.ID != ""
