@@ -14,6 +14,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -60,6 +61,13 @@ func (h *Handler) CheckUpgradeAvailable(ctx context.Context, input *types.Enviro
 		}
 		return &CheckUpgradeOutput{Body: body}, nil
 	}
+	if !h.cfg.AgentEnabled && input.EnvironmentID != environmentInternal.LocalEnvironmentID {
+		body, err := h.service.CheckAgentUpgrade(ctx, input.EnvironmentID)
+		if err != nil {
+			return nil, handlerutil.TranslateRemoteProxyError(err)
+		}
+		return &CheckUpgradeOutput{Body: body}, nil
+	}
 	canUpgrade, err := h.service.CanUpgrade(ctx)
 	if err != nil {
 		slog.DebugContext(ctx, "System upgrade check failed", "error", err)
@@ -76,7 +84,7 @@ func (h *Handler) CheckUpgradeAvailable(ctx context.Context, input *types.Enviro
 		Body: types.UpgradeCheckResult{
 			CanUpgrade: canUpgrade,
 			Error:      false,
-			Message:    "System can be upgraded",
+			Message:    upgradeAvailableMessage,
 		},
 	}, nil
 }

@@ -79,12 +79,9 @@
 		return '';
 	});
 
-	// The manager updates a remote Swarm agent through its service, so the agent's own check does not apply.
-	const updatesThroughSwarm = $derived(!isLocalEnvironment && !!versionInfo.swarmServiceId);
 	const shouldShowUpgrade = $derived(
 		canUpgradePermission &&
-			(debug ||
-				(versionInfo.updateAvailable && (updatesThroughSwarm || (!!upgradeCheck?.canUpgrade && !upgradeCheck.error))))
+			(debug || (versionInfo.updateAvailable && !!upgradeCheck?.canUpgrade && !upgradeCheck.error))
 	);
 
 	const upgradeButtonText = $derived.by(() => {

@@ -196,6 +196,7 @@ const (
 	upgradeJobMaxParallelAgents                  = 16
 	upgradeJobWorkflowName                       = "update-all"
 	upgraderUnchangedMessage                     = "already up to date"
+	upgradeAvailableMessage                      = "System can be upgraded"
 	upgradeJobManagerWatchTimeout                = 15 * time.Minute
 	upgradeJobManagerNoRestartGrace              = 15 * time.Second
 	swarmServicePollInterval                     = 3 * time.Second
@@ -264,6 +265,32 @@ func (s *Service) AggregateUpgradeChecks(ctx context.Context) (types.UpgradeChec
 		Environments:       environments,
 		FailedEnvironments: collection.Failures,
 	}, nil
+}
+
+// CheckAgentUpgrade corrects an agent's refusal when this manager can update the agent's Swarm service itself.
+func (s *Service) CheckAgentUpgrade(ctx context.Context, environmentID string) (types.UpgradeCheckResult, error) {
+	env, err := s.environments.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return types.UpgradeCheckResult{}, err
+	}
+	if !env.Enabled {
+		return types.UpgradeCheckResult{}, common.Classify(common.ErrBadRequest, errors.New("agent is disabled"))
+	}
+	ctx, cancel := context.WithTimeout(ctx, upgradeJobAgentRequestTimeout)
+	defer cancel()
+	var result types.UpgradeCheckResult
+	if checkErr := s.environments.ProxyJSONRequest(ctx, env.ID, http.MethodGet, "/api/agents/0/system/upgrade/check", nil, &result); checkErr != nil || result.CanUpgrade {
+		return result, checkErr
+	}
+	var info types.VersionInfo
+	if versionErr := s.environments.ProxyJSONRequest(ctx, env.ID, http.MethodGet, "/api/app/version?releaseNotes=false", nil, &info); versionErr != nil {
+		slog.DebugContext(ctx, "Failed to check whether the agent runs in a Swarm service", "environmentId", env.ID, "error", versionErr)
+		return result, nil
+	}
+	if _, managed := s.agentSwarmService(ctx, info.SwarmServiceID); managed {
+		return types.UpgradeCheckResult{CanUpgrade: true, Message: upgradeAvailableMessage}, nil
+	}
+	return result, nil
 }
 
 func (s *Service) CanUpgrade(ctx context.Context) (bool, error) {
