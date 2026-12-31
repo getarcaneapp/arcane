@@ -94,22 +94,20 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 	customComposePath := filepath.Join(templatesDir, "nginx", "compose.yaml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(customComposePath), 0o755))
 	require.NoError(t, os.WriteFile(customComposePath, []byte(customCompose), 0o600))
-	custom := &ComposeTemplate{
+	custom := database.SaveComposeTemplateParams{
 		ID:          "custom-nginx",
 		Name:        "nginx",
-		Description: "Imported from " + customComposePath,
-		Content:     customCompose,
+		Description: new("Imported from " + customComposePath),
+		Content:     &customCompose,
 		IsCustom:    true,
 	}
-	require.NoError(t, service.db.WithContext(t.Context()).Create(custom).Error)
+	require.NoError(t, service.db.SaveComposeTemplate(t.Context(), custom))
 
 	remoteTemplate := &ComposeTemplate{
-		ID:       "remote:reg-1:nginx",
-		Name:     "nginx",
-		IsRemote: true,
-		Metadata: &ComposeTemplateMetadata{
-			RemoteURL: new(baseURL + "/compose.yaml"),
-		},
+		ID:            "remote:reg-1:nginx",
+		Name:          "nginx",
+		IsRemote:      true,
+		MetaRemoteURL: new(baseURL + "/compose.yaml"),
 	}
 
 	downloaded, err := service.DownloadTemplate(t.Context(), remoteTemplate)
@@ -121,9 +119,9 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, customCompose, string(onDisk))
 
-	var stored ComposeTemplate
-	require.NoError(t, service.db.WithContext(t.Context()).First(&stored, "id = ?", custom.ID).Error)
-	require.Equal(t, customCompose, stored.Content)
+	stored, err := service.db.GetComposeTemplate(t.Context(), custom.ID)
+	require.NoError(t, err)
+	require.Equal(t, &customCompose, stored.Content)
 
 	redownloaded, err := service.DownloadTemplate(t.Context(), remoteTemplate)
 	require.NoError(t, err)
@@ -131,10 +129,10 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 
 	movedDir := filepath.Join(templatesDir, "nginx-3")
 	require.NoError(t, os.Rename(filepath.Join(templatesDir, "nginx-2"), movedDir))
-	require.NoError(t, service.db.WithContext(t.Context()).Model(&ComposeTemplate{}).Where("id = ?", downloaded.ID).Updates(map[string]any{
-		"name":        "nginx-3",
-		"description": "Imported from " + filepath.Join(movedDir, "compose.yaml"),
-	}).Error)
+	moved := database.SaveComposeTemplateParams(downloaded.ComposeTemplate)
+	moved.Name = "nginx-3"
+	moved.Description = new("Imported from " + filepath.Join(movedDir, "compose.yaml"))
+	require.NoError(t, service.db.SaveComposeTemplate(t.Context(), moved))
 
 	movedDownload, err := service.DownloadTemplate(t.Context(), remoteTemplate)
 	require.NoError(t, err)

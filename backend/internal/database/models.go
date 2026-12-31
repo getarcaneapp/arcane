@@ -8,6 +8,27 @@ import (
 	"time"
 )
 
+type ComposeTemplate struct {
+	ID                   string
+	Name                 string
+	Description          *string
+	Content              *string
+	EnvContent           *string
+	IsCustom             bool
+	IsRemote             bool
+	RegistryID           *string
+	MetaVersion          *string
+	MetaAuthor           *string
+	MetaTags             StringSlice
+	MetaRemoteURL        *string
+	MetaEnvURL           *string
+	MetaDocumentationURL *string
+	MetaIconURL          *string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	MetaRegistryIconURL  *string
+}
+
 type ContainerRegistry struct {
 	ID                  string
 	URL                 string
@@ -61,4 +82,14 @@ type KVEntry struct {
 	Value     string
 	CreatedAt time.Time
 	UpdatedAt *time.Time
+}
+
+type TemplateRegistry struct {
+	ID          string
+	Name        string
+	URL         string
+	Enabled     bool
+	Description *string
+	CreatedAt   time.Time
+	UpdatedAt   *time.Time
 }
