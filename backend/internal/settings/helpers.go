@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,8 +15,6 @@ import (
 	"slices"
 	"strings"
 	"uuid"
-
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -37,20 +36,20 @@ func ResolveEncryptionKey(ctx context.Context, db *database.DB, cfg *config.Conf
 	if !cfg.AgentEnabled && cfg.Environment.IsProdEnvironment() {
 		return cfg.EncryptionKey, nil
 	}
-	var stored SettingVariable
-	if err := db.WithContext(ctx).Where("key = ?", "encryptionKey").Limit(1).Find(&stored).Error; err != nil {
+	stored, err := db.GetSetting(ctx, "encryptionKey")
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("failed to load encryption key: %w", err)
 	}
 	switch {
-	case stored.Value == "" && cfg.EncryptionKey == "":
+	case stored == "" && cfg.EncryptionKey == "":
 		return ensureSettingValue(ctx, db, "encryptionKey", "encryption key", func() (string, error) {
 			sum := sha256.Sum256([]byte(uuid.New().String()))
 			return base64.StdEncoding.EncodeToString(sum[:]), nil
 		})
-	case stored.Value != "" && cfg.EncryptionKey != "" && stored.Value != cfg.EncryptionKey:
+	case stored != "" && cfg.EncryptionKey != "" && stored != cfg.EncryptionKey:
 		slog.WarnContext(ctx, "Ignoring ARCANE_ENCRYPTION_KEY because existing secrets are encrypted with the stored encryption key")
 	}
-	return cmp.Or(stored.Value, cfg.EncryptionKey), nil
+	return cmp.Or(stored, cfg.EncryptionKey), nil
 }
 
 func EnvNames() []string {
@@ -66,13 +65,13 @@ func EnvNames() []string {
 
 func ensureSettingValue(ctx context.Context, db *database.DB, key, label string, generate func() (string, error)) (string, error) {
 	var value string
-	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var setting SettingVariable
-		if err := tx.Where("key = ?", key).Limit(1).Find(&setting).Error; err != nil {
+	err := db.InTx(ctx, func(tx *database.Queries) error {
+		stored, err := tx.GetSetting(ctx, key)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("failed to load %s: %w", label, err)
 		}
-		if setting.Value != "" {
-			value = setting.Value
+		if stored != "" {
+			value = stored
 			return nil
 		}
 
@@ -80,10 +79,10 @@ func ensureSettingValue(ctx context.Context, db *database.DB, key, label string,
 		if err != nil {
 			return err
 		}
-		if saveErr := tx.Save(&SettingVariable{Key: key, Value: generated}).Error; saveErr != nil {
-			return fmt.Errorf("failed to persist %s: %w", label, saveErr)
+		value, err = tx.SetSettingIfEmpty(ctx, database.SetSettingIfEmptyParams{Key: key, Value: generated})
+		if err != nil {
+			return fmt.Errorf("failed to persist %s: %w", label, err)
 		}
-		value = generated
 		return nil
 	})
 	return value, err

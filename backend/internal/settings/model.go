@@ -26,7 +26,7 @@ import (
 
 type (
 	SettingVariable struct {
-		Key   string `gorm:"primaryKey"`
+		Key   string
 		Value string
 	}
 
@@ -341,10 +341,6 @@ func (s SettingVariable) AsInt() int {
 func (s SettingVariable) AsDurationSeconds() time.Duration {
 	val, err := strconv.Atoi(s.Value)
 	return kit.Ternary(err != nil, 0, time.Duration(val)*time.Second)
-}
-
-func (SettingVariable) TableName() string {
-	return "settings"
 }
 
 func buildSettingsFieldCache() {

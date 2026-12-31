@@ -10,9 +10,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
+	"uuid"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/semver"
+
+	"getarcane.dev/arcane/v3/internal/database"
 )
 
 func isStableVersion(version string) bool {
@@ -36,13 +40,16 @@ func detectImageMimeType(data []byte) string {
 	}
 }
 
-func customImagesForSlot(slot ImageSlot, data []byte, mimeType string) ([]CustomImage, error) {
+func customImagesForSlot(slot ImageSlot, data []byte, mimeType string) ([]database.CustomImage, error) {
 	if slot != ImageSlotPWA {
-		return []CustomImage{{
-			Slot:     string(slot),
-			Size:     customImageSize,
-			MimeType: mimeType,
-			Data:     data,
+		return []database.CustomImage{{
+			ID:        uuid.New().String(),
+			Slot:      string(slot),
+			Size:      customImageSize,
+			Data:      data,
+			MimeType:  mimeType,
+			CreatedAt: time.Now(),
+			UpdatedAt: new(time.Now().UTC()),
 		}}, nil
 	}
 
@@ -55,17 +62,20 @@ func customImagesForSlot(slot ImageSlot, data []byte, mimeType string) ([]Custom
 		return nil, ErrPWAIconInvalid
 	}
 
-	images := make([]CustomImage, 0, len(pwaIconSizes))
+	images := make([]database.CustomImage, 0, len(pwaIconSizes))
 	for _, size := range pwaIconSizes {
-		resized, resizeErr := resizeSquarePNG(src, size)
+		resized, resizeErr := resizeSquarePNG(src, int(size))
 		if resizeErr != nil {
 			return nil, fmt.Errorf("failed to resize PWA icon to %dpx: %w", size, resizeErr)
 		}
-		images = append(images, CustomImage{
-			Slot:     string(slot),
-			Size:     size,
-			MimeType: pngMimeType,
-			Data:     resized,
+		images = append(images, database.CustomImage{
+			ID:        uuid.New().String(),
+			Slot:      string(slot),
+			Size:      size,
+			Data:      resized,
+			MimeType:  pngMimeType,
+			CreatedAt: time.Now(),
+			UpdatedAt: new(time.Now().UTC()),
 		})
 	}
 	return images, nil

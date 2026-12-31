@@ -8,6 +8,16 @@ import (
 	"time"
 )
 
+type CustomImage struct {
+	ID        string
+	Slot      string
+	Size      int32
+	Data      []byte
+	MimeType  string
+	CreatedAt time.Time
+	UpdatedAt *time.Time
+}
+
 type Event struct {
 	ID               string
 	Type             string

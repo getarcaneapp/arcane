@@ -228,7 +228,8 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		}
 	}()
 	db = db.WithContext(ctx)
-	encryptionKey, err := settingsInternal.ResolveEncryptionKey(ctx, &database.DB{DB: db}, &config.Config{
+	restored := &database.DB{DB: db, Queries: database.New(db.Statement.ConnPool)}
+	encryptionKey, err := settingsInternal.ResolveEncryptionKey(ctx, restored, &config.Config{
 		EncryptionKey: environment["ARCANE_ENCRYPTION_KEY"],
 		Environment:   config.AppEnvironment(environment["ARCANE_ENVIRONMENT"]),
 		AgentEnabled:  environment["ARCANE_AGENT"] == "true",
@@ -244,7 +245,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		return finalizeRestoredRunErr
 	}
 	if strings.TrimSpace(request.RecoveryKey) != "" {
-		if setRecoveryKeyErr := backupInternal.NewRecoveryKeyStore(&database.DB{DB: db}).Set(ctx, backupInternal.RecoveryKeyConfigID, request.RecoveryKey); setRecoveryKeyErr != nil {
+		if setRecoveryKeyErr := backupInternal.NewRecoveryKeyStore(restored).Set(ctx, backupInternal.RecoveryKeyConfigID, request.RecoveryKey); setRecoveryKeyErr != nil {
 			return setRecoveryKeyErr
 		}
 	}
@@ -263,10 +264,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
-		operationErr := db.Model(&settingsInternal.SettingVariable{}).
-			Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.Assignments(map[string]any{"value": value})}).
-			Create(map[string]any{"key": key, "value": value}).Error
-		if operationErr != nil {
+		if operationErr := restored.SetSetting(ctx, database.SetSettingParams{Key: key, Value: value}); operationErr != nil {
 			return operationErr
 		}
 	}

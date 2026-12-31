@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/mldsa"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -23,7 +24,6 @@ import (
 
 	"go.uber.org/fx"
 	"go.yaml.in/yaml/v4"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -244,10 +244,10 @@ func (s *SettingsService) GetSettingsConfig() *Settings {
 }
 
 func (s *SettingsService) LoadDatabaseSettings(ctx context.Context) error {
-	var stored []SettingVariable
 	queryCtx, queryCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer queryCancel()
-	if err := s.db.WithContext(queryCtx).Find(&stored).Error; err != nil {
+	stored, err := s.db.ListSettings(queryCtx)
+	if err != nil {
 		return fmt.Errorf("failed to load configuration from the database: %w", err)
 	}
 
@@ -293,7 +293,7 @@ func (s *SettingsService) LoadDatabaseSettings(ctx context.Context) error {
 		}
 	}
 
-	if err := validateProjectsDirectoriesOverlap(ctx, values.ProjectsDirectories.Value, values.ProjectsDirectory.Value, values.TemplatesDirectory.Value); err != nil {
+	if err = validateProjectsDirectoriesOverlap(ctx, values.ProjectsDirectories.Value, values.ProjectsDirectory.Value, values.TemplatesDirectory.Value); err != nil {
 		return fmt.Errorf("invalid projects directories configuration: %w", err)
 	}
 
@@ -349,7 +349,7 @@ func (s *SettingsService) UpdateSetting(ctx context.Context, key, value string) 
 	return s.persistSettings(ctx, []SettingVariable{{Key: key, Value: value}})
 }
 
-func (s *SettingsService) UpdateSettingWithChanges(ctx context.Context, key, value string, changes func(tx *gorm.DB) error) error {
+func (s *SettingsService) UpdateSettingWithChanges(ctx context.Context, key, value string, changes func(tx *database.Queries) error) error {
 	if s.appConfig.UIConfigurationDisabled {
 		return common.Classify(common.ErrValidation, errors.New("this cannot be changed because UI configuration is disabled"))
 	}
@@ -363,11 +363,11 @@ func (s *SettingsService) UpdateSettingWithChanges(ctx context.Context, key, val
 		return err
 	}
 
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
 		if err := changes(tx); err != nil {
 			return err
 		}
-		if err := tx.Save(&SettingVariable{Key: key, Value: value}).Error; err != nil {
+		if err := tx.SetSetting(ctx, database.SetSettingParams{Key: key, Value: value}); err != nil {
 			return fmt.Errorf("failed to update setting %s: %w", key, err)
 		}
 		return nil
@@ -678,7 +678,7 @@ func (s *SettingsService) prepareUpdateValues(updates []types.SettingUpdate) ([]
 
 func (s *SettingsService) persistSettings(ctx context.Context, values []SettingVariable) error {
 	_, byKey := settingsFields()
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
 		for _, setting := range values {
 			if setting.Key == "oidcProviderName" || setting.Key == "instanceName" {
 				setting.Value = normalization.Text(setting.Value, normalization.TextOptions{Trim: true, NFC: true})
@@ -690,7 +690,7 @@ func (s *SettingsService) persistSettings(ctx context.Context, values []SettingV
 				}
 				setting.Value = encrypted
 			}
-			if err := tx.Save(&setting).Error; err != nil {
+			if err := tx.SetSetting(ctx, database.SetSettingParams(setting)); err != nil {
 				return fmt.Errorf("failed to update setting %s: %w", setting.Key, err)
 			}
 		}
@@ -713,18 +713,18 @@ func (s *SettingsService) PruneUnknownSettings(ctx context.Context) error {
 	}
 
 	fields, _ := settingsFields()
-	keys := make([]string, 0, len(fields)+1)
+	keys := make(database.IDs, 0, len(fields)+1)
 	for _, field := range fields {
 		keys = append(keys, field.key)
 	}
 	keys = append(keys, "encryptionKey")
 
-	result := s.db.WithContext(ctx).Where("key NOT IN ?", keys).Delete(&SettingVariable{})
-	if result.Error != nil {
-		return fmt.Errorf("failed to prune unknown settings: %w", result.Error)
+	pruned, err := s.db.DeleteUnknownSettings(ctx, keys)
+	if err != nil {
+		return fmt.Errorf("failed to prune unknown settings: %w", err)
 	}
-	if result.RowsAffected > 0 {
-		slog.InfoContext(ctx, "Pruned unknown settings", "count", result.RowsAffected)
+	if pruned > 0 {
+		slog.InfoContext(ctx, "Pruned unknown settings", "count", pruned)
 	}
 	return nil
 }
@@ -736,30 +736,26 @@ func (s *SettingsService) EncryptStoredSensitiveSettings(ctx context.Context) er
 		return err
 	}
 
-	fields, _ := settingsFields()
-	keys := make([]string, 0, len(fields))
-	for _, field := range fields {
-		if field.isEncrypted {
-			keys = append(keys, field.key)
-		}
-	}
-
+	_, byKey := settingsFields()
 	encryptedCount := 0
 	completed := false
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var marker SettingVariable
-		if findErr := tx.Where("key = ?", sensitiveSettingsEncryptedKey).Limit(1).Find(&marker).Error; findErr != nil {
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		marker, findErr := tx.GetSetting(ctx, sensitiveSettingsEncryptedKey)
+		if findErr != nil && !errors.Is(findErr, sql.ErrNoRows) {
 			return fmt.Errorf("load sensitive settings marker: %w", findErr)
 		}
-		if marker.Value == "true" {
+		if marker == "true" {
 			completed = true
 			return nil
 		}
-		var stored []SettingVariable
-		if findErr := tx.Where("key IN ? AND value <> ''", keys).Find(&stored).Error; findErr != nil {
+		stored, findErr := tx.ListSettings(ctx)
+		if findErr != nil {
 			return fmt.Errorf("load sensitive settings: %w", findErr)
 		}
 		for _, setting := range stored {
+			if !byKey[setting.Key].isEncrypted || setting.Value == "" {
+				continue
+			}
 			if _, decryptErr := crypto.Decrypt(setting.Value); decryptErr == nil {
 				continue
 			}
@@ -767,12 +763,12 @@ func (s *SettingsService) EncryptStoredSensitiveSettings(ctx context.Context) er
 			if encryptErr != nil {
 				return fmt.Errorf("encrypt setting %s: %w", setting.Key, encryptErr)
 			}
-			if updateErr := tx.Model(&SettingVariable{}).Where("key = ?", setting.Key).Update("value", encrypted).Error; updateErr != nil {
+			if updateErr := tx.SetSetting(ctx, database.SetSettingParams{Key: setting.Key, Value: encrypted}); updateErr != nil {
 				return fmt.Errorf("update setting %s: %w", setting.Key, updateErr)
 			}
 			encryptedCount++
 		}
-		if saveErr := tx.Save(&SettingVariable{Key: sensitiveSettingsEncryptedKey, Value: "true"}).Error; saveErr != nil {
+		if saveErr := tx.SetSetting(ctx, database.SetSettingParams{Key: sensitiveSettingsEncryptedKey, Value: "true"}); saveErr != nil {
 			return fmt.Errorf("save sensitive settings marker: %w", saveErr)
 		}
 		return nil
@@ -971,9 +967,8 @@ func (s *SettingsService) ensureEncryptedKey(ctx context.Context, keyName string
 		return nil, err
 	}
 
-	var generated []byte
 	stored, err := ensureSettingValue(ctx, s.db, keyName, "signing key", func() (string, error) {
-		generated = make([]byte, size)
+		generated := make([]byte, size)
 		if _, genErr := rand.Read(generated); genErr != nil {
 			return "", fmt.Errorf("failed to generate signing key: %w", genErr)
 		}
@@ -985,9 +980,6 @@ func (s *SettingsService) ensureEncryptedKey(ctx context.Context, keyName string
 	})
 	if err != nil {
 		return nil, err
-	}
-	if generated != nil {
-		return generated, nil
 	}
 
 	decoded, err := crypto.Decrypt(stored)
@@ -1057,9 +1049,8 @@ func (s *SettingsService) normalizeDirectorySetting(ctx context.Context, key str
 		return err
 	}
 
-	var setting SettingVariable
-	err := s.db.WithContext(ctx).Where("key = ?", key).First(&setting).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	stored, err := s.db.GetSetting(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
 		slog.DebugContext(ctx, "No directory setting found, skipping normalization", "key", key)
 		return nil
 	}
@@ -1067,10 +1058,10 @@ func (s *SettingsService) normalizeDirectorySetting(ctx context.Context, key str
 		return fmt.Errorf("failed to load %s setting: %w", key, err)
 	}
 
-	value := strings.TrimSpace(setting.Value)
+	value := strings.TrimSpace(stored)
 	isMapping := strings.Contains(value, ":") && (strings.HasPrefix(value, "/") || paths.IsWindowsDrivePath(value))
 	if value == "" || filepath.IsAbs(value) || isMapping {
-		slog.DebugContext(ctx, "Directory setting already normalized, custom, or empty, skipping", "key", key, "value", setting.Value)
+		slog.DebugContext(ctx, "Directory setting already normalized, custom, or empty, skipping", "key", key, "value", stored)
 		return nil
 	}
 

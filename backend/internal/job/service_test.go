@@ -292,9 +292,9 @@ func TestJobService_UpdateJobSchedules_RestoresPreviousScheduleWhenRescheduleFai
 	require.ErrorContains(t, err, "scheduler unavailable")
 	require.Equal(t, "0 0 * * *", settingsSvc.GetStringSetting(ctx, "autoUpdateInterval"))
 
-	var persisted settingsInternal.SettingVariable
-	require.NoError(t, db.WithContext(ctx).First(&persisted, "key = ?", "autoUpdateInterval").Error)
-	require.Equal(t, "0 0 * * *", persisted.Value)
+	persisted, err := db.GetSetting(ctx, "autoUpdateInterval")
+	require.NoError(t, err)
+	require.Equal(t, "0 0 * * *", persisted)
 }
 
 func newFakeJobScheduler(jobIDs ...string) *fakeJobScheduler {

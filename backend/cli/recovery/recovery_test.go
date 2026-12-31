@@ -15,7 +15,6 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/types/v3"
 )
@@ -23,7 +22,7 @@ import (
 func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, *database.DB) {
 	t.Helper()
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Create(&settingsInternal.SettingVariable{Key: "projectsDirectory", Value: "/app/data/projects"}).Error)
+	require.NoError(t, db.SetSetting(t.Context(), database.SetSettingParams{Key: "projectsDirectory", Value: "/app/data/projects"}))
 	for i, id := range runIDs {
 		require.NoError(t, db.Create(&systemInternal.SystemBackupRun{
 			ID: id, CreatedAt: time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC),
@@ -77,15 +76,15 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 	var entry activityInternal.Activity
 	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
 	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
-	var projectsSetting settingsInternal.SettingVariable
-	require.NoError(t, db.First(&projectsSetting, "key = ?", "projectsDirectory").Error)
-	require.Equal(t, "/srv/projects", projectsSetting.Value)
-	var projectsDirectories settingsInternal.SettingVariable
-	require.NoError(t, db.First(&projectsDirectories, "key = ?", "projectsDirectories").Error)
-	require.JSONEq(t, `[{"path":"/srv/more","enabled":true}]`, projectsDirectories.Value)
-	var discoveryPending settingsInternal.SettingVariable
-	require.NoError(t, db.First(&discoveryPending, "key = ?", backupInternal.ProjectDiscoveryPendingKey).Error)
-	require.Equal(t, "true", discoveryPending.Value)
+	projectsSetting, err := db.GetSetting(t.Context(), "projectsDirectory")
+	require.NoError(t, err)
+	require.Equal(t, "/srv/projects", projectsSetting)
+	projectsDirectories, err := db.GetSetting(t.Context(), "projectsDirectories")
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"path":"/srv/more","enabled":true}]`, projectsDirectories)
+	discoveryPending, err := db.GetSetting(t.Context(), backupInternal.ProjectDiscoveryPendingKey)
+	require.NoError(t, err)
+	require.Equal(t, "true", discoveryPending)
 	storedKey, err := backupInternal.NewRecoveryKeyStore(db).Get(t.Context(), backupInternal.RecoveryKeyConfigID)
 	require.NoError(t, err)
 	require.Equal(t, recoveryKey, storedKey)
