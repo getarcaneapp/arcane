@@ -159,7 +159,11 @@ func expandPage(query string, args []any) string {
 		groups := pageRange.FindStringSubmatch(match)
 		size, _ := argument(args, groups[1])
 		start, _ := argument(args, groups[2])
-		return kit.Ternary(size == any(int64(math.MaxInt64)) && start == any(int64(0)), "", match)
+		if start != any(int64(0)) {
+			return match
+		}
+		limit, _, _ := strings.Cut(match, " OFFSET")
+		return kit.Ternary(size == any(int64(math.MaxInt64)), "", limit)
 	})
 }
 

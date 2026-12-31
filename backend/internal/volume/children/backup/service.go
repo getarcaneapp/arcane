@@ -248,7 +248,9 @@ func (s *Service) List(ctx context.Context, volumeName string, params pagination
 	return backups, page, nil
 }
 
-func (s *Service) resolveBackupPlan(ctx context.Context, volumeName, trigger string, request types.CreateVolumeBackupRequest, policy *backupInternal.Policy) (backupPlan, error) {
+func (s *Service) resolveBackupPlan(
+	ctx context.Context, hold func(destinationID string), volumeName, trigger string, request types.CreateVolumeBackupRequest, policy *backupInternal.Policy,
+) (backupPlan, error) {
 	if trigger != types.VolumeBackupTriggerSafety && policy == nil {
 		var err error
 		if request.PolicyID != "" {
@@ -266,6 +268,7 @@ func (s *Service) resolveBackupPlan(ctx context.Context, volumeName, trigger str
 		defaults, s3DestinationID = backupInternal.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}, policy.S3DestinationID
 	}
 	destination := kit.Ternary(trigger == types.VolumeBackupTriggerSafety, types.VolumeBackupDestinationLocal, request.Destination)
+	hold(s3DestinationID)
 	selected, s3DestinationID, err := backupInternal.ResolveDestination(ctx, backupInternal.DestinationRequest{
 		Class:              common.ErrBadRequest,
 		RemoteDestinations: s.deps.RemoteDestinations,
@@ -286,13 +289,13 @@ func (s *Service) createBackup(
 	ctx context.Context, volumeName string, user types.Actor, trigger string, request types.CreateVolumeBackupRequest, admitted func(context.Context) error,
 ) (*types.VolumeBackup, error) {
 	trigger = cmp.Or(trigger, types.VolumeBackupTriggerManual)
-	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, trigger, request.PolicyID, func() (backupPlan, error) {
+	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, trigger, request.PolicyID, func(hold func(destinationID string)) (backupPlan, error) {
 		if admitted != nil {
 			if err := admitted(ctx); err != nil {
 				return backupPlan{}, err
 			}
 		}
-		return s.resolveBackupPlan(ctx, volumeName, trigger, request, nil)
+		return s.resolveBackupPlan(ctx, hold, volumeName, trigger, request, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -329,7 +332,7 @@ func (s *Service) CreateSystemManagedBackup(ctx context.Context, volumeName stri
 		LocalEnabled:   policy.LocalEnabled,
 		S3Enabled:      policy.S3Enabled,
 	}
-	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, trigger, policyID, func() (backupPlan, error) {
+	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, trigger, policyID, func(hold func(destinationID string)) (backupPlan, error) {
 		// A volume-level policy enabled while a scheduled run waited takes precedence over it.
 		if trigger == types.VolumeBackupTriggerScheduled {
 			overridden, err := s.deps.Policies.HasEnabled(ctx, backupInternal.PolicyVolume, volumeName)
@@ -340,7 +343,7 @@ func (s *Service) CreateSystemManagedBackup(ctx context.Context, volumeName stri
 				return backupPlan{}, s.deps.PolicyOverridden
 			}
 		}
-		return s.resolveBackupPlan(ctx, volumeName, trigger, types.CreateVolumeBackupRequest{}, transient)
+		return s.resolveBackupPlan(ctx, hold, volumeName, trigger, types.CreateVolumeBackupRequest{}, transient)
 	})
 	if err != nil {
 		return nil, err
@@ -351,7 +354,7 @@ func (s *Service) CreateSystemManagedBackup(ctx context.Context, volumeName stri
 
 // prepareBackup admits the run around resolve, persists its row, and records the plan (now carrying the row ID) as the checkpoint.
 func (s *Service) prepareBackup(
-	ctx context.Context, volumeName, trigger, policyID string, resolve func() (backupPlan, error),
+	ctx context.Context, volumeName, trigger, policyID string, resolve func(hold func(destinationID string)) (backupPlan, error),
 ) (*types.VolumeBackup, backupPlan, *runs.Lease, error) {
 	var lease *runs.Lease
 	// Scheduled backups of a busy volume run in turn and resolve once admitted, so a wait never runs stale settings.
@@ -362,7 +365,13 @@ func (s *Service) prepareBackup(
 			return nil, backupPlan{}, nil, err
 		}
 	}
-	plan, err := resolve()
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	plan, err := resolve(func(destinationID string) { release = s.deps.RemoteDestinations.Hold(destinationID) })
 	if err != nil {
 		lease.Release(ctx)
 		return nil, backupPlan{}, nil, err
@@ -395,7 +404,7 @@ func (s *Service) prepareBackup(
 	}
 	if err != nil {
 		lease.Release(ctx)
-		return nil, backupPlan{}, nil, err
+		return nil, backupPlan{}, nil, errors.Join(err, s.deps.Store.Fail(context.WithoutCancel(ctx), entry.ID, err.Error()))
 	}
 	return entry, plan, lease, nil
 }
@@ -584,7 +593,7 @@ func (s *Service) UploadBackup(ctx context.Context, backupID, s3DestinationID st
 		return nil, common.Classify(common.ErrValidation, errors.New("select a remote destination for the upload"))
 	}
 	// The destination cannot be removed until the uploaded snapshot's reference is saved.
-	defer s.deps.RemoteDestinations.HoldForUpload(s3DestinationID)()
+	defer s.deps.RemoteDestinations.Hold(s3DestinationID)()
 	remoteRepository, err := s.deps.Repository.Remote(ctx, s3DestinationID, "")
 	if err != nil {
 		return nil, err
@@ -1092,6 +1101,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 	if err != nil {
 		return 0, nil, err
 	}
+	defer s.deps.RemoteDestinations.Hold(destinationID)()
 	configuration, err := s.deps.RemoteDestinations.Configuration(ctx, destinationID)
 	if err != nil {
 		return 0, nil, fmt.Errorf("the selected remote backup destination is not configured: %w", err)
@@ -1186,8 +1196,8 @@ func discoveredVolumeBackup(destinationID, root string, snapshot backupInternal.
 
 func (s *Service) StartBackup(ctx context.Context, environmentID, volumeName string, user types.Actor, request types.CreateVolumeBackupRequest) (types.VolumeBackupEntry, error) {
 	requester := backupInternal.NewResourceRequester(ctx, user, environmentID, authz.PermVolumesBackup, authz.ResourceTypeVolume, volumeName)
-	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, types.VolumeBackupTriggerManual, request.PolicyID, func() (backupPlan, error) {
-		plan, err := s.resolveBackupPlan(ctx, volumeName, types.VolumeBackupTriggerManual, request, nil)
+	entry, plan, lease, err := s.prepareBackup(ctx, volumeName, types.VolumeBackupTriggerManual, request.PolicyID, func(hold func(destinationID string)) (backupPlan, error) {
+		plan, err := s.resolveBackupPlan(ctx, hold, volumeName, types.VolumeBackupTriggerManual, request, nil)
 		if err != nil {
 			return backupPlan{}, err
 		}
@@ -1237,7 +1247,13 @@ func (s *Service) WatchAcceptedBackups(ctx context.Context) error {
 
 func (s *Service) failRunning(ctx context.Context, backupID, message string) error {
 	current, err := s.deps.Store.Run(ctx, backupID)
-	if err != nil || current.Status != types.VolumeBackupStatusRunning {
+	if errors.Is(err, common.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to load volume backup %s: %w", backupID, err)
+	}
+	if current.Status != types.VolumeBackupStatusRunning {
 		return nil
 	}
 	return s.deps.Store.Fail(ctx, backupID, message)

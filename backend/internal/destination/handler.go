@@ -159,6 +159,9 @@ func (h *remoteDestinationHandler) update(ctx context.Context, input *updateRemo
 	if errors.Is(err, ErrRemoteDestinationNotFound) {
 		return nil, huma.Error404NotFound(err.Error())
 	}
+	if errors.Is(err, errRemoteDestinationChanged) {
+		return nil, huma.Error409Conflict(err.Error())
+	}
 	if err != nil {
 		return nil, huma.Error400BadRequest(err.Error())
 	}
@@ -216,7 +219,11 @@ func (h *remoteDestinationHandler) authorize(ctx context.Context, input *authori
 }
 
 func (h *remoteDestinationHandler) sync(ctx context.Context, input *syncRemoteDestinationsInput) (*handlerutil.Out[types.MessageResponse], error) {
-	if err := h.service.SyncRemoteDestinations(ctx, input.Body.Destinations); err != nil {
+	err := h.service.SyncRemoteDestinations(ctx, input.Body.Destinations)
+	if errors.Is(err, ErrRemoteDestinationInUse) {
+		return nil, huma.Error409Conflict(err.Error())
+	}
+	if err != nil {
 		return nil, huma.Error400BadRequest(err.Error())
 	}
 	return handlerutil.MessageOutput("Remote destinations synced successfully", ""), nil

@@ -36,7 +36,7 @@ func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService,
 }
 
 func TestRemoteDestinationService_CRUD(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, _ := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 
 	created, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
@@ -56,8 +56,8 @@ func TestRemoteDestinationService_CRUD(t *testing.T) {
 	require.True(t, created.SecretConfigured)
 	require.Equal(t, "production", created.Prefix)
 
-	var stored RemoteDestination
-	require.NoError(t, gormDB.First(&stored, "id = ?", created.ID).Error)
+	stored, err := service.db.GetRemoteDestination(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotEqual(t, "secret-key", stored.SecretAccessKey)
 
 	listed, page, err := service.ListRemoteDestinations(ctx, pagination.QueryParams{
@@ -76,13 +76,14 @@ func TestRemoteDestinationService_CRUD(t *testing.T) {
 		AccessKeyID:    created.AccessKeyID,
 		Prefix:         created.Prefix,
 		UseSSL:         created.UseSSL,
+		UpdatedAt:      created.UpdatedAt,
 		ForcePathStyle: created.ForcePathStyle,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Primary café offsite", updated.Name)
 
-	var updatedStored RemoteDestination
-	require.NoError(t, gormDB.First(&updatedStored, "id = ?", created.ID).Error)
+	updatedStored, err := service.db.GetRemoteDestination(ctx, created.ID)
+	require.NoError(t, err)
 	require.Equal(t, stored.SecretAccessKey, updatedStored.SecretAccessKey)
 
 	require.NoError(t, service.DeleteRemoteDestination(ctx, created.ID))
@@ -146,6 +147,7 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		AccessKeyID:     destination.AccessKeyID,
 		SecretAccessKey: "secret-key",
 		UseSSL:          destination.UseSSL,
+		UpdatedAt:       destination.UpdatedAt,
 	})
 	require.ErrorIs(t, err, ErrRemoteDestinationInUse)
 
@@ -155,6 +157,7 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		Region:      destination.Region,
 		AccessKeyID: destination.AccessKeyID,
 		UseSSL:      destination.UseSSL,
+		UpdatedAt:   destination.UpdatedAt,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", updated.Name)
@@ -191,10 +194,10 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 		},
 	}))
 
-	var synced RemoteDestination
-	require.NoError(t, gormDB.First(&synced, "id = ?", "destination-1").Error)
+	synced, err := service.db.GetRemoteDestination(ctx, "destination-1")
+	require.NoError(t, err)
 	require.Equal(t, "Remote primary", synced.Name)
-	require.Equal(t, "agents", synced.Prefix)
+	require.Equal(t, "agents", kit.FromPtr(synced.Prefix))
 	require.NotEqual(t, "remote-secret", synced.SecretAccessKey)
 	secret, err := crypto.Decrypt(synced.SecretAccessKey)
 	require.NoError(t, err)
@@ -222,7 +225,8 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 	require.NoError(t, gormDB.Table("backup_repository_stats").Order("id").Pluck("id", &remainingStats).Error)
 	require.Equal(t, []string{"system:local", "volumes:s3:other:inst-1"}, remainingStats)
 
-	require.NoError(t, gormDB.First(&synced, "id = ?", "destination-1").Error)
+	synced, err = service.db.GetRemoteDestination(ctx, "destination-1")
+	require.NoError(t, err)
 	require.Equal(t, "Remote primary updated", synced.Name)
 	require.Equal(t, "updated-volume-backups", synced.Bucket)
 	secret, err = crypto.Decrypt(synced.SecretAccessKey)

@@ -302,8 +302,8 @@ func (s *Service) SyncRemoteDestinationsToEnvironment(ctx context.Context, envID
 		return targetErr
 	}
 	return s.fanOutSyncToEnvironment(ctx, target, "remote destinations", "/api/backups/s3/sync",
-		gorm.G[destinationInternal.RemoteDestination](s.db.DB).Find,
-		func(destination destinationInternal.RemoteDestination) (types.RemoteDestination, bool, error) {
+		s.db.ListAllRemoteDestinations,
+		func(destination database.RemoteDestination) (types.RemoteDestination, bool, error) {
 			if destination.Type != types.RemoteDestinationTypeS3 {
 				acquireCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				defer cancel()
@@ -320,7 +320,7 @@ func (s *Service) SyncRemoteDestinationsToEnvironment(ctx context.Context, envID
 			if err != nil {
 				return types.RemoteDestination{}, false, fmt.Errorf("failed to decrypt remote destination %s for sync: %w", destination.ID, err)
 			}
-			return destination.ToSync(secret), true, nil
+			return destinationInternal.ToSync(destination, secret), true, nil
 		},
 		func(items []types.RemoteDestination) types.RemoteDestinationSyncRequest {
 			return types.RemoteDestinationSyncRequest{Destinations: items}
