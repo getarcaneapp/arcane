@@ -498,6 +498,30 @@ type PasskeyCeremony struct {
 	UpdatedAt         *time.Time
 }
 
+type ProjectBackup struct {
+	ID                string
+	ProjectID         string
+	ProjectName       string
+	ComposeName       string
+	Status            string
+	Trigger           string
+	Destination       types.VolumeBackupDestination
+	LocalSnapshotID   string
+	RemoteSnapshotID  string
+	S3DestinationID   string
+	Size              int64
+	Volumes           ProjectBackupVolumes
+	StoppedContainers bool
+	Files             bool
+	RemoteInstanceID  string
+	Error             string
+	CreatedAt         time.Time
+	UpdatedAt         *time.Time
+	CompletedAt       *time.Time
+	PolicyID          string
+	OrphanedAt        *time.Time
+}
+
 type Provider struct {
 	ID                   string
 	CreatedAt            time.Time

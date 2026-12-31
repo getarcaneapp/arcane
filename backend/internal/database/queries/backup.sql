@@ -88,7 +88,7 @@ WITH runs AS (
 )
 SELECT id, status, CAST(COALESCE(remote_snapshot_id, '') <> '' AS BOOLEAN) AS offsite FROM runs
 WHERE source = CAST(@source AS TEXT) AND policy_id = CAST(@policy_id AS TEXT) AND (COALESCE(local_snapshot_id, '') <> '' OR COALESCE(remote_snapshot_id, '') <> '')
-ORDER BY runs.created_at DESC;
+ORDER BY runs.created_at DESC, runs.id;
 
 -- name: ListExpiredUnmanagedRuns :many
 WITH expired AS (

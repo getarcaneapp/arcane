@@ -41,7 +41,6 @@ import (
 
 type (
 	Dependencies struct {
-		DB                 *database.DB
 		Engine             *backupInternal.Engine
 		Policies           *backupInternal.Policies
 		RemoteDestinations *destinationInternal.RemoteDestinationService
@@ -52,7 +51,7 @@ type (
 		ListProjects       func(ctx context.Context) ([]types.ProjectReference, error)
 		ProjectVolumes     func(ctx context.Context, projectID string, keys []string) ([]types.ProjectVolume, error)
 		Authorize          func(ctx context.Context, requester types.BackupRequester, permissions ...string) error
-		LatestRun          func(ctx context.Context, query, series string) (*types.ProjectBackup, error)
+		LatestRun          func(ctx context.Context, policyID string, global bool) (*types.ProjectBackup, error)
 		Resume             func(ctx context.Context, previous types.SchedulerRun, requester *types.BackupRequester, recoveryData []byte) error
 		BackUp             func(ctx context.Context, run ScheduledBackup) error
 		Expire             func(ctx context.Context, seriesID string, keep int, includeRemote bool) error
@@ -158,7 +157,7 @@ func (s *Service) Policies(ctx context.Context, projectID string) (types.Project
 	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
 	dtos := make([]types.ProjectBackupPolicy, 0, len(policies))
 	for i := range policies {
-		lastRun, latestErr := s.deps.LatestRun(ctx, "policy_id = ?", policies[i].ID)
+		lastRun, latestErr := s.deps.LatestRun(ctx, policies[i].ID, false)
 		if latestErr != nil {
 			return types.ProjectBackupPolicyCollection{}, latestErr
 		}
@@ -523,13 +522,9 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 		return types.GlobalProjectBackupPolicyCollection{}, err
 	}
 	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
-	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
-	if s.deps.DB.Name() == "sqlite" {
-		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
-	}
 	dtos := make([]types.GlobalProjectBackupPolicy, 0, len(policies))
 	for _, policy := range policies {
-		lastRun, latestErr := s.deps.LatestRun(ctx, latestRunQuery, seriesID(policy.ID, wildcard))
+		lastRun, latestErr := s.deps.LatestRun(ctx, policy.ID, true)
 		if latestErr != nil {
 			return types.GlobalProjectBackupPolicyCollection{}, latestErr
 		}

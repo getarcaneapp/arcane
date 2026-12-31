@@ -1562,6 +1562,7 @@ func ExpiredRunIDs(ctx context.Context, db *database.DB, table, policyID string,
 // delete cannot hold back the rest.
 func ExpiredUnmanagedRunIDs(ctx context.Context, db *database.DB, table string, orphanedIDs []string, sweep types.UnmanagedBackupSweep) ([]string, error) {
 	var expired []string
+	now := kit.Ternary(table == "project_backups", sweep.Now.UTC(), sweep.Now)
 	err := db.InTx(ctx, func(tx *database.Queries) error {
 		marked, err := tx.ListOrphanedRuns(ctx, table)
 		if err != nil {
@@ -1599,12 +1600,12 @@ func ExpiredUnmanagedRunIDs(ctx context.Context, db *database.DB, table string, 
 		if err = setOrphanedAt(nil, managed); err != nil {
 			return fmt.Errorf("clear backup orphan marks: %w", err)
 		}
-		if err = setOrphanedAt(&sweep.Now, slices.Collect(maps.Keys(unmarked))); err != nil {
+		if err = setOrphanedAt(&now, slices.Collect(maps.Keys(unmarked))); err != nil {
 			return fmt.Errorf("mark orphaned backups: %w", err)
 		}
 		expired, err = tx.ListExpiredUnmanagedRuns(ctx, database.ListExpiredUnmanagedRunsParams{ //exhaustruct:enforce
 			Source: table,
-			Cutoff: sweep.Now.Add(-sweep.Retention),
+			Cutoff: now.Add(-sweep.Retention),
 			Within: kit.Ternary(len(sweep.Within) > 0, sweep.Within, nil),
 		})
 		return err
