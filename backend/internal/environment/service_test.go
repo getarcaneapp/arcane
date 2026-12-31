@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -304,7 +306,7 @@ func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.False(t, svc.IsKnownAccessToken(strings.Repeat("x", maxAccessTokenLength+1)))
 
-	require.NoError(t, db.Create(&apikeyInternal.ApiKey{ID: "key-rotated"}).Error)
+	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
 	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "env-known", "key-rotated", "rotated-token", "env-known", AgentKeyParams{}))
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.True(t, svc.IsKnownAccessToken("rotated-token"))
@@ -664,7 +666,7 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, newToken)
 	require.Error(t, err)
 
-	require.NoError(t, db.Create(&apikeyInternal.ApiKey{ID: "key-rotated"}).Error)
+	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
 	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "agent-auth", "key-rotated", "agent-token-rotated", "agent-auth", AgentKeyParams{}))
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)
@@ -811,9 +813,10 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_CreatesVisibleEnviro
 		Find(&childEnvironments).Error)
 	require.Len(t, childEnvironments, 1)
 
-	var apiKeyCount int64
-	require.NoError(t, db.WithContext(ctx).Model(&apikeyInternal.ApiKey{}).Where("environment_id = ?", createdEnv.ID).Count(&apiKeyCount).Error)
-	require.Zero(t, apiKeyCount)
+	apiKeys, err := db.ListApiKeys(ctx, database.ListApiKeysParams{PageSize: math.MaxInt64})
+	require.NoError(t, err)
+	apiKeys = slices.DeleteFunc(apiKeys, func(key database.ApiKey) bool { return kit.FromPtr(key.EnvironmentID) != createdEnv.ID })
+	require.Empty(t, apiKeys)
 }
 
 func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRegistration(t *testing.T) {
@@ -920,9 +923,10 @@ func TestEnvironmentService_RegenerateEnvironmentApiKey_TokenResolvesEndToEnd(t 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid agent token")
 
-	var apiKeyCount int64
-	require.NoError(t, db.WithContext(ctx).Model(&apikeyInternal.ApiKey{}).Where("environment_id = ?", env.ID).Count(&apiKeyCount).Error)
-	require.Equal(t, int64(1), apiKeyCount)
+	apiKeys, err := db.ListApiKeys(ctx, database.ListApiKeysParams{PageSize: math.MaxInt64})
+	require.NoError(t, err)
+	apiKeys = slices.DeleteFunc(apiKeys, func(key database.ApiKey) bool { return kit.FromPtr(key.EnvironmentID) != env.ID })
+	require.Len(t, apiKeys, 1)
 }
 
 func TestEnvironmentService_BindSwarmNodeEnvironment_PreservesVisibleEnvironmentToken(t *testing.T) {

@@ -844,18 +844,7 @@ func (s *RoleService) resolveApiKeyPermissionsInDB(ctx context.Context, apiKeyID
 	return permissions, nil
 }
 
-func (s *RoleService) SetApiKeyPermissions(ctx context.Context, apiKeyID string, grants []database.ApiKeyPermission) error {
-	err := s.db.InTx(ctx, func(tx *database.Queries) error {
-		return s.SetApiKeyPermissionsInDB(ctx, tx, apiKeyID, grants)
-	})
-	if err != nil {
-		return err
-	}
-	s.InvalidateApiKey(apiKeyID)
-	return nil
-}
-
-func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *database.Queries, apiKeyID string, grants []database.ApiKeyPermission) error {
+func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *database.Queries, apiKeyID string, grants []types.ApiKeyPermissionGrant) error {
 	now := time.Now()
 	rows := make([]database.CreateApiKeyPermissionParams, len(grants))
 	for i, grant := range grants {

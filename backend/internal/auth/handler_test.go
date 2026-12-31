@@ -59,7 +59,7 @@ type (
 
 	testApiKeyValidator struct {
 		user *database.User
-		key  *apikeyInternal.ApiKey
+		key  *database.ApiKey
 	}
 
 	testPermissionResolver struct{}
@@ -548,7 +548,7 @@ func (r testEnvironmentTokenResolver) ResolveEnvironmentByAccessToken(_ context.
 	return nil, ErrInvalidEnvironmentAccessTokenForTest
 }
 
-func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*database.User, *apikeyInternal.ApiKey, error) {
+func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*database.User, *database.ApiKey, error) {
 	if rawKey == "valid-key" {
 		return v.user, v.key, nil
 	}
@@ -588,7 +588,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 				NewAuthMiddleware(nil, &config.Config{}).
 					WithApiKeyValidator(testApiKeyValidator{
 						user: owner,
-						key:  &apikeyInternal.ApiKey{ID: "key-1", Kind: tc.kind, UserID: &userID},
+						key:  &database.ApiKey{ID: "key-1", Kind: tc.kind, UserID: &userID},
 					}).
 					WithPermissionResolver(testPermissionResolver{}).
 					Add(),
