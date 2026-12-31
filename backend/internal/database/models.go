@@ -356,6 +356,24 @@ type ImageBuild struct {
 	UpdatedAt       *time.Time
 }
 
+type ImagePatch struct {
+	ID              string
+	EnvironmentID   string
+	OriginalImageID string
+	OriginalRef     string
+	OriginalDigest  *string
+	PatchedRef      string
+	Mode            string
+	Status          string
+	PackagesUpdated *int
+	Error           *string
+	ActivityID      *string
+	DurationMs      *int64
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+	PatchedImageID  string
+}
+
 type ImageUpdate struct {
 	ID               string
 	Repository       string

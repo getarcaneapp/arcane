@@ -15,6 +15,7 @@ import (
 	"kit.getarcane.app/updater/refs"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/types/v3"
@@ -39,17 +40,14 @@ func (s *Service) automationTargets(ctx context.Context, envID string, scanned [
 			}
 		}
 	}
-	var history []ImagePatchRecord
-	latest := s.db.Model(&ImagePatchRecord{}).
-		Select("*, ROW_NUMBER() OVER (PARTITION BY patched_ref ORDER BY created_at DESC, id DESC) AS position").
-		Where("environment_id = ? AND status = ?", envID, types.PatchStatusCompleted)
-	if err = s.db.WithContext(ctx).Table("(?) AS history", latest).Where("position = 1").Order("created_at DESC, id DESC").Find(&history).Error; err != nil {
+	history, err := s.db.ListLatestPatchesByRef(ctx, envID)
+	if err != nil {
 		return nil, fmt.Errorf("load patch sources: %w", err)
 	}
 	return planTargets(scanned, history, local, cfg.ImageAutoPatchSources.Value, refresh, deploy), nil
 }
 
-func planTargets(scanned []Target, history []ImagePatchRecord, local map[string]string, sources string, refresh, deploy bool) []Target {
+func planTargets(scanned []Target, history []database.ImagePatch, local map[string]string, sources string, refresh, deploy bool) []Target {
 	allowed := make(map[string]bool)
 	for source := range strings.SplitSeq(sources, ",") {
 		allowed[refs.NormalizeImageUpdateRef(strings.TrimSpace(source))] = true
@@ -78,7 +76,7 @@ func planTargets(scanned []Target, history []ImagePatchRecord, local map[string]
 			targets = append(targets, Target{
 				ImageID:   pending[source],
 				ImageName: record.OriginalRef,
-				Previous:  new(record.ToDto()),
+				Previous:  new(patchToDTO(record)),
 				Refresh:   refresh,
 				Deploy:    deploy,
 			})
@@ -120,7 +118,7 @@ func (s *Service) removeStage(ctx context.Context, ref string) {
 	}
 }
 
-func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output, activityID string) error {
+func (s *Service) promote(ctx context.Context, record *database.ImagePatch, output, activityID string) error {
 	inspect := func(ref string) (mobyClient.ImageInspectResult, error) {
 		if common.HasDotSegment(ref) {
 			return mobyClient.ImageInspectResult{}, common.ErrDotSegmentReference
@@ -156,7 +154,7 @@ func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output,
 			return tagErr
 		}
 	}
-	if err = s.db.WithContext(ctx).Model(record).UpdateColumn("patched_image_id", candidate.ID).Error; err != nil {
+	if err = s.db.SetImagePatchOutput(ctx, database.SetImagePatchOutputParams{ID: record.ID, PatchedImageID: candidate.ID}); err != nil {
 		return fmt.Errorf("record verified image: %w", err)
 	}
 	if tagErr := s.tag(ctx, candidate.ID, record.PatchedRef); tagErr != nil {
@@ -167,8 +165,7 @@ func (s *Service) promote(ctx context.Context, record *ImagePatchRecord, output,
 	if candidate.ID == record.OriginalImageID {
 		scanRef = record.OriginalRef
 	}
-	if renameErr := s.db.WithContext(ctx).Table("vulnerability_scans").
-		Where("id = ? AND image_name LIKE ?", candidate.ID, "%:arcane-stage-%").UpdateColumn("image_name", scanRef).Error; renameErr != nil {
+	if renameErr := s.db.RenameStagedScan(ctx, database.RenameStagedScanParams{ID: candidate.ID, ImageName: scanRef}); renameErr != nil {
 		slog.WarnContext(ctx, "failed to update patch verification scan name", "patchId", record.ID, "error", renameErr)
 	}
 	return nil
