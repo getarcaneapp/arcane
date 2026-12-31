@@ -21,6 +21,7 @@ sql:
         rename:
           kv: KVEntry
           s3_destination: RemoteDestination
+          environment_update_job: UpgradeJob
         overrides:
           - db_type: pg_catalog.timestamptz
             nullable: true
@@ -163,6 +164,18 @@ sql:
           - column: image_updates.response_time_ms
             go_type:
               type: int
+          - column: auto_update_records.old_image_versions
+            go_type:
+              type: JSON
+          - column: auto_update_records.new_image_versions
+            go_type:
+              type: JSON
+          - column: auto_update_records.details
+            go_type:
+              type: JSON
+          - column: environment_update_jobs.results
+            go_type:
+              type: UpgradeJobResults
           - column: activities.progress
             go_type:
               type: int

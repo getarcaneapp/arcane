@@ -38,6 +38,56 @@ func (q *Queries) BlockImageUpdates(ctx context.Context, arg BlockImageUpdatesPa
 	return err
 }
 
+const clearImageUpdate = `-- name: ClearImageUpdate :exec
+UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
+WHERE id = $2 AND container_id = $3
+  AND COALESCE(latest_digest, '') = CAST($4 AS TEXT) AND COALESCE(latest_version, '') = CAST($5 AS TEXT)
+`
+
+type ClearImageUpdateParams struct {
+	UpdatedAt     *time.Time
+	ID            string
+	ContainerID   string
+	LatestDigest  string
+	LatestVersion string
+}
+
+func (q *Queries) ClearImageUpdate(ctx context.Context, arg ClearImageUpdateParams) error {
+	_, err := q.db.ExecContext(ctx, clearImageUpdate,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.ContainerID,
+		arg.LatestDigest,
+		arg.LatestVersion,
+	)
+	return err
+}
+
+const clearImageUpdatesByRef = `-- name: ClearImageUpdatesByRef :exec
+UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
+WHERE repository = $2 AND tag = $3 AND container_id = ''
+  AND COALESCE(latest_digest, '') = CAST($4 AS TEXT) AND COALESCE(latest_version, '') = CAST($5 AS TEXT)
+`
+
+type ClearImageUpdatesByRefParams struct {
+	UpdatedAt     *time.Time
+	Repository    string
+	Tag           string
+	LatestDigest  string
+	LatestVersion string
+}
+
+func (q *Queries) ClearImageUpdatesByRef(ctx context.Context, arg ClearImageUpdatesByRefParams) error {
+	_, err := q.db.ExecContext(ctx, clearImageUpdatesByRef,
+		arg.UpdatedAt,
+		arg.Repository,
+		arg.Tag,
+		arg.LatestDigest,
+		arg.LatestVersion,
+	)
+	return err
+}
+
 const clearPulledImageUpdates = `-- name: ClearPulledImageUpdates :exec
 UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
 WHERE id LIKE 'ref::%' AND tag = $2 AND repository IN (SELECT key FROM json_each($3))
@@ -189,6 +239,15 @@ func (q *Queries) DeleteImageUpdatesByImage(ctx context.Context, imageIds IDs) e
 	return err
 }
 
+const deleteProjectImageUpdates = `-- name: DeleteProjectImageUpdates :exec
+DELETE FROM image_updates WHERE project_id = $1
+`
+
+func (q *Queries) DeleteProjectImageUpdates(ctx context.Context, projectID string) error {
+	_, err := q.db.ExecContext(ctx, deleteProjectImageUpdates, projectID)
+	return err
+}
+
 const getImageUpdate = `-- name: GetImageUpdate :one
 SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE id = $1
 `
@@ -228,6 +287,28 @@ func (q *Queries) GetImageUpdate(ctx context.Context, id string) (ImageUpdate, e
 		&i.BlockedPolicy,
 	)
 	return i, err
+}
+
+const hasContainerImageUpdates = `-- name: HasContainerImageUpdates :one
+SELECT EXISTS (SELECT 1 FROM image_updates WHERE container_id <> '')
+`
+
+func (q *Queries) HasContainerImageUpdates(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasContainerImageUpdates)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasPendingSourceUpdates = `-- name: HasPendingSourceUpdates :one
+SELECT EXISTS (SELECT 1 FROM image_updates WHERE has_update = TRUE AND update_type = 'source' AND project_id = '')
+`
+
+func (q *Queries) HasPendingSourceUpdates(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPendingSourceUpdates)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listCheckedImageNames = `-- name: ListCheckedImageNames :many
@@ -517,6 +598,285 @@ func (q *Queries) ListPatchedImageRefs(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, patched_ref)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingImageRefs = `-- name: ListPendingImageRefs :many
+SELECT container_id, repository, tag FROM image_updates WHERE has_update = TRUE AND project_id = ''
+`
+
+type ListPendingImageRefsRow struct {
+	ContainerID string
+	Repository  string
+	Tag         string
+}
+
+func (q *Queries) ListPendingImageRefs(ctx context.Context) ([]ListPendingImageRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingImageRefs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingImageRefsRow
+	for rows.Next() {
+		var i ListPendingImageRefsRow
+		if err := rows.Scan(&i.ContainerID, &i.Repository, &i.Tag); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingImageUpdates = `-- name: ListPendingImageUpdates :many
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE AND project_id = ''
+`
+
+func (q *Queries) ListPendingImageUpdates(ctx context.Context) ([]ImageUpdate, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingImageUpdates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImageUpdate
+	for rows.Next() {
+		var i ImageUpdate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Tag,
+			&i.HasUpdate,
+			&i.UpdateType,
+			&i.CurrentVersion,
+			&i.LatestVersion,
+			&i.CurrentDigest,
+			&i.LatestDigest,
+			&i.CheckTime,
+			&i.ResponseTimeMs,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AuthMethod,
+			&i.AuthUsername,
+			&i.AuthRegistry,
+			&i.UsedCredential,
+			&i.NotificationSent,
+			&i.ContainerID,
+			&i.ImageID,
+			&i.ProjectID,
+			&i.ServiceName,
+			&i.PolicyKey,
+			&i.LatestSeenAt,
+			&i.CurrentCreated,
+			&i.LatestCreated,
+			&i.BlockedReason,
+			&i.BlockedPolicy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingImageUpdatesByID = `-- name: ListPendingImageUpdatesByID :many
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE AND id IN (SELECT key FROM json_each($1))
+`
+
+func (q *Queries) ListPendingImageUpdatesByID(ctx context.Context, ids IDs) ([]ImageUpdate, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingImageUpdatesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImageUpdate
+	for rows.Next() {
+		var i ImageUpdate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Tag,
+			&i.HasUpdate,
+			&i.UpdateType,
+			&i.CurrentVersion,
+			&i.LatestVersion,
+			&i.CurrentDigest,
+			&i.LatestDigest,
+			&i.CheckTime,
+			&i.ResponseTimeMs,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AuthMethod,
+			&i.AuthUsername,
+			&i.AuthRegistry,
+			&i.UsedCredential,
+			&i.NotificationSent,
+			&i.ContainerID,
+			&i.ImageID,
+			&i.ProjectID,
+			&i.ServiceName,
+			&i.PolicyKey,
+			&i.LatestSeenAt,
+			&i.CurrentCreated,
+			&i.LatestCreated,
+			&i.BlockedReason,
+			&i.BlockedPolicy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingProjectUpdates = `-- name: ListPendingProjectUpdates :many
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE project_id = $1 AND has_update = TRUE
+`
+
+func (q *Queries) ListPendingProjectUpdates(ctx context.Context, projectID string) ([]ImageUpdate, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingProjectUpdates, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImageUpdate
+	for rows.Next() {
+		var i ImageUpdate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Tag,
+			&i.HasUpdate,
+			&i.UpdateType,
+			&i.CurrentVersion,
+			&i.LatestVersion,
+			&i.CurrentDigest,
+			&i.LatestDigest,
+			&i.CheckTime,
+			&i.ResponseTimeMs,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AuthMethod,
+			&i.AuthUsername,
+			&i.AuthRegistry,
+			&i.UsedCredential,
+			&i.NotificationSent,
+			&i.ContainerID,
+			&i.ImageID,
+			&i.ProjectID,
+			&i.ServiceName,
+			&i.PolicyKey,
+			&i.LatestSeenAt,
+			&i.CurrentCreated,
+			&i.LatestCreated,
+			&i.BlockedReason,
+			&i.BlockedPolicy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingSourceImages = `-- name: ListPendingSourceImages :many
+SELECT id, image_id FROM image_updates WHERE has_update = TRUE AND update_type = 'source'
+`
+
+type ListPendingSourceImagesRow struct {
+	ID      string
+	ImageID string
+}
+
+func (q *Queries) ListPendingSourceImages(ctx context.Context) ([]ListPendingSourceImagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingSourceImages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingSourceImagesRow
+	for rows.Next() {
+		var i ListPendingSourceImagesRow
+		if err := rows.Scan(&i.ID, &i.ImageID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingUpdateBlocks = `-- name: ListPendingUpdateBlocks :many
+SELECT id, latest_digest, latest_version, latest_seen_at, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE
+`
+
+type ListPendingUpdateBlocksRow struct {
+	ID            string
+	LatestDigest  *string
+	LatestVersion *string
+	LatestSeenAt  *time.Time
+	BlockedReason *string
+	BlockedPolicy *string
+}
+
+func (q *Queries) ListPendingUpdateBlocks(ctx context.Context) ([]ListPendingUpdateBlocksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingUpdateBlocks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingUpdateBlocksRow
+	for rows.Next() {
+		var i ListPendingUpdateBlocksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.LatestDigest,
+			&i.LatestVersion,
+			&i.LatestSeenAt,
+			&i.BlockedReason,
+			&i.BlockedPolicy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

@@ -97,6 +97,24 @@ type AuthTransaction struct {
 	UpdatedAt   *time.Time
 }
 
+type AutoUpdateRecord struct {
+	ID               string
+	ResourceID       string
+	ResourceType     string
+	ResourceName     string
+	Status           string
+	StartTime        time.Time
+	EndTime          *time.Time
+	UpdateAvailable  bool
+	UpdateApplied    bool
+	OldImageVersions JSON
+	NewImageVersions JSON
+	Error            *string
+	Details          JSON
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+}
+
 type ComposeTemplate struct {
 	ID                   string
 	Name                 string
@@ -494,6 +512,21 @@ type TemplateRegistry struct {
 	Description *string
 	CreatedAt   time.Time
 	UpdatedAt   *time.Time
+}
+
+type UpgradeJob struct {
+	ID                    string
+	CreatedAt             time.Time
+	UpdatedAt             *time.Time
+	Status                string
+	UserID                string
+	Username              string
+	ManagerVersionAtStart string
+	ManagerDigestAtStart  string
+	ManagerTargetVersion  string
+	Results               UpgradeJobResults
+	Error                 *string
+	CompletedAt           *time.Time
 }
 
 type User struct {
