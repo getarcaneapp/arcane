@@ -500,7 +500,7 @@ func (s *LdapService) deprovisionUsers(ctx context.Context, tx *gorm.DB, missing
 			if err := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), u.ID, roleInternal.RoleAssignmentSourceLdap, nil); err != nil {
 				return nil, fmt.Errorf("failed to clear roles of LDAP user %s: %w", u.Username, err)
 			}
-			if err := groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{UserID: u.ID, Source: groupInternal.SourceLdap}); err != nil {
+			if err := groupInternal.SyncUserMembershipsInDB(ctx, database.New(tx.Statement.ConnPool), groupInternal.MembershipSync{UserID: u.ID, Source: groupInternal.SourceLdap}); err != nil {
 				return nil, fmt.Errorf("failed to clear group memberships of LDAP user %s: %w", u.Username, err)
 			}
 		} else if err := tx.Delete(&userInternal.User{}, "id = ?", u.ID).Error; err != nil {
@@ -551,7 +551,7 @@ func (s *LdapService) assignRoles(
 			groupRolesByClaim[key] = append(groupRolesByClaim[key], row.RoleID)
 		}
 	}
-	claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, tx)
+	claimGroups, loadErr := groupInternal.LoadClaimGroupsInDB(ctx, database.New(tx.Statement.ConnPool))
 	if loadErr != nil {
 		return loadErr
 	}
@@ -621,7 +621,7 @@ func (s *LdapService) assignRoles(
 		}
 		err := s.roleService.ReplaceUserAssignmentsInDB(ctx, database.New(tx.Statement.ConnPool), u.id, roleInternal.RoleAssignmentSourceLdap, assigned[i])
 		if err == nil {
-			err = groupInternal.SyncUserMembershipsInDB(ctx, tx, groupInternal.MembershipSync{
+			err = groupInternal.SyncUserMembershipsInDB(ctx, database.New(tx.Statement.ConnPool), groupInternal.MembershipSync{
 				ClaimGroups: claimGroups,
 				UserID:      u.id,
 				Source:      groupInternal.SourceLdap,

@@ -280,8 +280,8 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.roles.CreateOidcMapping(ctx, "devs", authz.BuiltInRoleViewer, nil)
 	require.NoError(t, err)
-	require.NoError(t, env.db.Create(&groupInternal.Group{ID: "team", Name: "team"}).Error)
-	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
+	require.NoError(t, env.db.Create(&database.Group{ID: "team", Name: "team"}).Error)
+	require.NoError(t, env.db.Create(&database.GroupIdpMapping{ID: "team", GroupID: "team", ClaimValue: "admins"}).Error)
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
@@ -321,7 +321,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Contains(t, env.recorder.invalidated, "missing-id")
 	assert.Contains(t, env.recorder.invalidated, alice.ID)
 
-	var membership groupInternal.GroupMember
+	var membership database.GroupMember
 	require.NoError(t, env.db.Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).First(&membership).Error)
 	env.createUser(t, userInternal.User{
 		ID:       "alice-local",
@@ -333,7 +333,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Equal(t, alice.ID, env.findUser(t, "ldap_id = ?", "u-alice").ID)
 	assert.Empty(t, env.assignments(t, alice.ID))
 	var memberships int64
-	require.NoError(t, env.db.Model(&groupInternal.GroupMember{}).Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Count(&memberships).Error)
+	require.NoError(t, env.db.Model(&database.GroupMember{}).Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Count(&memberships).Error)
 	assert.Zero(t, memberships)
 }
 
@@ -353,9 +353,9 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 		LdapID:   new("old"),
 	})
 	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	require.NoError(t, env.db.Create(&groupInternal.Group{ID: "team", Name: "team"}).Error)
-	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
-	require.NoError(t, env.db.Create(&groupInternal.GroupRoleAssignment{GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
+	require.NoError(t, env.db.Create(&database.Group{ID: "team", Name: "team"}).Error)
+	require.NoError(t, env.db.Create(&database.GroupIdpMapping{ID: "team", GroupID: "team", ClaimValue: "admins"}).Error)
+	require.NoError(t, env.db.Create(&database.GroupRoleAssignment{ID: "team", GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
 
 	require.NoError(t, env.service.SyncAll(ctx))
 	require.Empty(t, env.assignments(t, "old"))

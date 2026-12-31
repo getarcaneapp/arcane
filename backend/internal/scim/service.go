@@ -162,14 +162,14 @@ func (s *ScimService) ListGroups(ctx context.Context, opts ListOptions) (types.S
 	if err != nil {
 		return types.ScimListResponse[types.ScimGroup]{}, err
 	}
-	query := s.db.WithContext(ctx).Model(&groupInternal.Group{}).Where("scim_external_id IS NOT NULL")
+	query := s.db.WithContext(ctx).Model(&database.Group{}).Where("scim_external_id IS NOT NULL")
 	switch attribute {
 	case "displayname":
 		query = query.Where(kit.Ternary(query.Name() == "sqlite", "casefold(name) = casefold(?)", "LOWER(name) = LOWER(?)"), value)
 	case "externalid":
 		query = query.Where("scim_external_id = ?", value)
 	}
-	groups, total, err := listPage[groupInternal.Group](query, opts)
+	groups, total, err := listPage[database.Group](query, opts)
 	if err != nil {
 		return types.ScimListResponse[types.ScimGroup]{}, err
 	}
@@ -189,7 +189,7 @@ func (s *ScimService) ListGroups(ctx context.Context, opts ListOptions) (types.S
 }
 
 func (s *ScimService) groupMembers(ctx context.Context, groupIDs ...string) (map[string][]string, error) {
-	var rows []groupInternal.GroupMember
+	var rows []database.GroupMember
 	if err := s.db.WithContext(ctx).
 		Where("group_id IN ? AND source = ?", groupIDs, groupInternal.SourceScim).
 		Order("created_at ASC, id ASC").
@@ -219,13 +219,13 @@ func (s *ScimService) GetGroup(ctx context.Context, id string) (types.ScimGroup,
 }
 
 func (s *ScimService) ProvisionGroup(ctx context.Context, id string, res types.ScimGroup) (types.ScimGroup, error) {
-	return s.applyGroup(ctx, id, func(*groupInternal.Group, []string) (types.ScimGroup, error) {
+	return s.applyGroup(ctx, id, func(*database.Group, []string) (types.ScimGroup, error) {
 		return res, nil
 	})
 }
 
 func (s *ScimService) PatchGroup(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimGroup, error) {
-	return s.applyGroup(ctx, id, func(current *groupInternal.Group, memberIDs []string) (types.ScimGroup, error) {
+	return s.applyGroup(ctx, id, func(current *database.Group, memberIDs []string) (types.ScimGroup, error) {
 		res := toGroupResource(current, memberIDs, s.baseURL)
 		if err := applyGroupPatch(&res, req); err != nil {
 			return types.ScimGroup{}, err
@@ -234,8 +234,8 @@ func (s *ScimService) PatchGroup(ctx context.Context, id string, req types.ScimP
 	})
 }
 
-func (s *ScimService) applyGroup(ctx context.Context, id string, prepare func(*groupInternal.Group, []string) (types.ScimGroup, error)) (types.ScimGroup, error) {
-	group, err := s.groupService.ProvisionGroup(ctx, id, func(current *groupInternal.Group, currentMemberIDs []string) (groupInternal.ProvisionedGroup, error) {
+func (s *ScimService) applyGroup(ctx context.Context, id string, prepare func(*database.Group, []string) (types.ScimGroup, error)) (types.ScimGroup, error) {
+	group, err := s.groupService.ProvisionGroup(ctx, id, func(current *database.Group, currentMemberIDs []string) (groupInternal.ProvisionedGroup, error) {
 		res, prepareErr := prepare(current, currentMemberIDs)
 		if prepareErr != nil {
 			return groupInternal.ProvisionedGroup{}, prepareErr

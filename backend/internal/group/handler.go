@@ -6,9 +6,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
@@ -113,22 +112,7 @@ func (h *GroupHandler) GetGroup(ctx context.Context, input *GetGroupInput) (*han
 }
 
 func (h *GroupHandler) CreateGroup(ctx context.Context, input *CreateGroupInput) (*handlerutil.Out[types.Group], error) {
-	var memberUserIDs *[]string
-	if len(input.Body.MemberUserIDs) > 0 {
-		ids := input.Body.MemberUserIDs
-		memberUserIDs = &ids
-	}
-	var roleAssignments *[]GroupRoleAssignment
-	if len(input.Body.RoleAssignments) > 0 {
-		desired := toGroupRoleAssignmentModels(input.Body.RoleAssignments)
-		roleAssignments = &desired
-	}
-	group, err := h.groupService.CreateGroup(ctx, GroupMutation{
-		Name:            input.Body.Name,
-		Description:     input.Body.Description,
-		MemberUserIDs:   memberUserIDs,
-		RoleAssignments: roleAssignments,
-	})
+	group, err := h.groupService.CreateGroup(ctx, input.Body)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -141,27 +125,7 @@ func (h *GroupHandler) UpdateGroup(ctx context.Context, input *UpdateGroupInput)
 	if err != nil {
 		return nil, huma.Error400BadRequest("invalid request body")
 	}
-	current, err := h.groupService.GetGroup(ctx, input.ID)
-	if err != nil {
-		apiErr := common.ToAPIError(err)
-		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-	}
-	var memberUserIDs *[]string
-	if submitted["memberUserIds"] {
-		ids := input.Body.MemberUserIDs
-		memberUserIDs = &ids
-	}
-	var roleAssignments *[]GroupRoleAssignment
-	if submitted["roleAssignments"] {
-		desired := toGroupRoleAssignmentModels(input.Body.RoleAssignments)
-		roleAssignments = &desired
-	}
-	group, err := h.groupService.UpdateGroup(ctx, input.ID, GroupMutation{
-		Name:            kit.Ternary(submitted["name"], input.Body.Name, current.Name),
-		Description:     kit.Ternary(submitted["description"], input.Body.Description, current.Description),
-		MemberUserIDs:   memberUserIDs,
-		RoleAssignments: roleAssignments,
-	})
+	group, err := h.groupService.UpdateGroup(ctx, input.ID, input.Body, submitted)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -226,8 +190,7 @@ func (h *GroupHandler) ListGroupRoleAssignments(ctx context.Context, input *List
 }
 
 func (h *GroupHandler) SetGroupRoleAssignments(ctx context.Context, input *SetGroupRoleAssignmentsInput) (*handlerutil.Out[[]types.GroupRoleAssignment], error) {
-	desired := toGroupRoleAssignmentModels(input.Body.Assignments)
-	if err := h.groupService.ReplaceRoleAssignments(ctx, input.ID, SourceManual, desired); err != nil {
+	if err := h.groupService.ReplaceRoleAssignments(ctx, input.ID, SourceManual, input.Body.Assignments); err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
@@ -244,20 +207,7 @@ func (h *GroupHandler) SetGroupRoleAssignments(ctx context.Context, input *SetGr
 	}, nil
 }
 
-func toGroupRoleAssignmentModels(inputs []types.UserRoleAssignmentInput) []GroupRoleAssignment {
-	desired := make([]GroupRoleAssignment, len(inputs))
-	for i, a := range inputs {
-		desired[i] = GroupRoleAssignment{
-			RoleID:        a.RoleID,
-			EnvironmentID: a.EnvironmentID,
-			ResourceType:  a.ResourceType,
-			ResourceID:    a.ResourceID,
-		}
-	}
-	return desired
-}
-
-func (h *GroupHandler) groupOutput(ctx context.Context, g *Group) (*handlerutil.Out[types.Group], error) {
+func (h *GroupHandler) groupOutput(ctx context.Context, g *database.Group) (*handlerutil.Out[types.Group], error) {
 	counts, err := h.groupService.Counts(ctx, g.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("failed to load group counts: " + err.Error())
@@ -265,7 +215,7 @@ func (h *GroupHandler) groupOutput(ctx context.Context, g *Group) (*handlerutil.
 	return handlerutil.OK(toGroupDTO(g, counts[g.ID])), nil
 }
 
-func toGroupDTO(g *Group, counts GroupCounts) types.Group {
+func toGroupDTO(g *database.Group, counts database.CountGroupAccessRow) types.Group {
 	//exhaustruct:enforce
 	return types.Group{
 		ID:                  g.ID,
@@ -273,28 +223,28 @@ func toGroupDTO(g *Group, counts GroupCounts) types.Group {
 		Description:         g.Description,
 		MemberUserIDs:       nil,
 		RoleAssignments:     nil,
-		MemberCount:         counts.MemberCount,
-		RoleAssignmentCount: counts.RoleAssignmentCount,
+		MemberCount:         int(counts.MemberCount),
+		RoleAssignmentCount: int(counts.RoleAssignmentCount),
 		CreatedAt:           g.CreatedAt,
 		UpdatedAt:           g.UpdatedAt,
 	}
 }
 
-func toGroupMemberDTO(m *GroupMemberDetail) types.GroupMember {
+func toGroupMemberDTO(m *database.ListGroupMembersRow) types.GroupMember {
 	//exhaustruct:enforce
 	return types.GroupMember{
-		ID:          m.ID,
-		GroupID:     m.GroupID,
-		UserID:      m.UserID,
+		ID:          m.GroupMember.ID,
+		GroupID:     m.GroupMember.GroupID,
+		UserID:      m.GroupMember.UserID,
 		Username:    m.Username,
 		DisplayName: m.DisplayName,
 		Email:       m.Email,
-		Source:      m.Source,
-		CreatedAt:   m.CreatedAt,
+		Source:      m.GroupMember.Source,
+		CreatedAt:   m.GroupMember.CreatedAt,
 	}
 }
 
-func toGroupRoleAssignmentDTO(r *GroupRoleAssignment) types.GroupRoleAssignment {
+func toGroupRoleAssignmentDTO(r *database.GroupRoleAssignment) types.GroupRoleAssignment {
 	//exhaustruct:enforce
 	return types.GroupRoleAssignment{
 		ID:            r.ID,
@@ -341,7 +291,7 @@ func (h *GroupHandler) DeleteGroupIdpMapping(ctx context.Context, input *DeleteG
 	return handlerutil.MessageOutput("group IdP mapping deleted", ""), nil
 }
 
-func toGroupIdpMappingDTO(m *GroupIdpMapping) types.GroupIdpMapping {
+func toGroupIdpMappingDTO(m *database.GroupIdpMapping) types.GroupIdpMapping {
 	//exhaustruct:enforce
 	return types.GroupIdpMapping{
 		ID:         m.ID,

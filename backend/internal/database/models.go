@@ -130,6 +130,45 @@ type GitRepository struct {
 	CredentialID           *string
 }
 
+type Group struct {
+	ID             string
+	Name           string
+	Description    *string
+	CreatedAt      time.Time
+	UpdatedAt      *time.Time
+	ScimExternalID *string
+}
+
+type GroupIdpMapping struct {
+	ID         string
+	ClaimValue string
+	GroupID    string
+	Source     string
+	CreatedAt  time.Time
+	UpdatedAt  *time.Time
+}
+
+type GroupMember struct {
+	ID        string
+	GroupID   string
+	UserID    string
+	Source    string
+	CreatedAt time.Time
+	UpdatedAt *time.Time
+}
+
+type GroupRoleAssignment struct {
+	ID            string
+	GroupID       string
+	RoleID        string
+	EnvironmentID *string
+	Source        string
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+	ResourceType  *string
+	ResourceID    *string
+}
+
 type ImageBuild struct {
 	ID              string
 	EnvironmentID   string
