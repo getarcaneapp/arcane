@@ -80,6 +80,7 @@
 - publish API types as @getarcaneapp/types package ([\#6068](https://github.com/getarcaneapp/arcane/pull/6068) by @kmendell)
 
 **Full Changelog**: https://github.com/getarcaneapp/arcane/compare/v3.5.1...v3.6.0
+
 ## v3.5.1
 
 ### Bug fixes
