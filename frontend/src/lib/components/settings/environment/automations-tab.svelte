@@ -408,6 +408,26 @@
 			/>
 		{/snippet}
 	</SettingsRow>
+	{#if formInputs.checkUnusedImages}
+		<SettingsRow
+			for="check-unused-images"
+			label={m.check_unused_images()}
+			description={m.check_unused_images_description()}
+			layout="switch"
+			class="p-0"
+			lock={lock('checkUnusedImages')}
+			mixed={mixed('checkUnusedImages')}
+		>
+			{#snippet children({ describedBy })}
+				<Switch
+					id="check-unused-images"
+					bind:checked={formInputs.checkUnusedImages.value}
+					data-mixed={!!mixed('checkUnusedImages') || undefined}
+					aria-describedby={describedBy}
+				/>
+			{/snippet}
+		</SettingsRow>
+	{/if}
 {/snippet}
 
 {#snippet autoUpdateOptions()}

@@ -11,6 +11,7 @@ function wholeNumber(min: number, max?: number) {
 export const environmentSettingsSchema = z.object({
 	pollingEnabled: z.boolean(),
 	imageEventWatcherEnabled: z.boolean(),
+	checkUnusedImages: z.boolean(),
 	autoUpdate: z.boolean(),
 	pruneAfterUpdating: z.boolean(),
 	autoInjectEnv: z.boolean(),
