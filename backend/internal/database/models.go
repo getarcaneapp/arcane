@@ -669,6 +669,25 @@ type UserSession struct {
 	MfaVerifiedAt         *time.Time
 }
 
+type VolumeBackup struct {
+	ID               string
+	VolumeName       string
+	Size             int64
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	Status           string
+	Trigger          string
+	S3DestinationID  *string
+	Error            *string
+	Destination      string
+	LocalSnapshotID  *string
+	RemoteSnapshotID *string
+	PolicyID         *string
+	Format           string
+	RemoteInstanceID string
+	OrphanedAt       *time.Time
+}
+
 type VulnerabilityIgnore struct {
 	ID               string
 	EnvironmentID    string

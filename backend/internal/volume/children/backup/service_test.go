@@ -11,6 +11,7 @@ import (
 	"kit.getarcane.app/concurrency"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	"getarcane.dev/types/v3"
@@ -95,7 +96,7 @@ func TestOrphanedVolumeBackupIDs(t *testing.T) {
 	}
 	scheduled := types.VolumeBackupTriggerScheduled
 	manual := types.VolumeBackupTriggerManual
-	candidates := []unmanagedCandidate{
+	candidates := []database.ListUnmanagedVolumeBackupCandidatesRow{
 		{ID: "manual", VolumeName: "app-data", Trigger: manual},
 		{ID: "volume-policy", VolumeName: "app-data", PolicyID: "policy-1", Trigger: scheduled},
 		{ID: "deleted-volume-policy", VolumeName: "app-data", PolicyID: "policy-deleted", Trigger: scheduled},
@@ -128,10 +129,6 @@ func TestDeleteExpiredBackupsLeavesBusyVolumesForTheNextRun(t *testing.T) {
 	service := NewService(Dependencies{
 		DB:    db,
 		Locks: locks,
-		Store: Store{Runs: func(ctx context.Context, ids []string) ([]*types.VolumeBackup, error) {
-			var entries []*types.VolumeBackup
-			return entries, db.WithContext(ctx).Table("volume_backups").Where("id IN ?", ids).Find(&entries).Error
-		}},
 	})
 	unlock := locks.Lock("app-data")
 	defer unlock()

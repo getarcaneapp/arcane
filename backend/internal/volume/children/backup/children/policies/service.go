@@ -30,7 +30,7 @@ type (
 		RemoteDestinations *destinationInternal.RemoteDestinationService
 		Settings           *settingsInternal.SettingsService
 		LatestRun          func(ctx context.Context, policyID string) (*types.VolumeBackupEntry, error)
-		CreateBackup       func(ctx context.Context, volumeName, policyID string, admitted func(context.Context) error) (*types.VolumeBackup, error)
+		CreateBackup       func(ctx context.Context, volumeName, policyID string, resolvePolicy func(context.Context) (*database.BackupPolicy, error)) (*types.VolumeBackup, error)
 		Reconcile          func(ctx context.Context, previous types.SchedulerRun, volumeName string) (types.SchedulerOutcome, error)
 		Docker             *dockerInternal.DockerClientService
 		Ctx                context.Context
@@ -194,25 +194,35 @@ func (s *Service) runScheduledBackup(ctx context.Context, t flow.Task) (any, err
 	if policy == nil {
 		return types.SchedulerOutcome{Status: types.RunStatusCanceled, Message: "Backup policy disabled or deleted"}, nil
 	}
-	// The remote is checked once the run is admitted, against the policy the backup then runs with, so S3 enabled or
-	// moved while the run waited is checked too. A missing repository disables S3 (or the policy) before the plan
-	// resolves, so the backup never recreates it.
+	// The remote is checked once the run is admitted, and the backup runs with the policy that was checked, also when
+	// another destination is saved in between. A missing repository disables S3 (or the policy), so the backup never
+	// recreates it.
 	var remoteDisabled bool
-	entry, err := s.deps.CreateBackup(ctx, policy.SubjectID, policy.ID, func(ctx context.Context) error {
+	entry, err := s.deps.CreateBackup(ctx, policy.SubjectID, policy.ID, func(ctx context.Context) (*database.BackupPolicy, error) {
 		current, loadErr := s.deps.Policies.Enabled(ctx, policy.ID)
 		if loadErr != nil {
-			return loadErr
+			return nil, loadErr
 		}
-		if current == nil {
-			return common.ErrVolumeBackupPolicyNotFound
+		if current == nil || current.SubjectID != policy.SubjectID {
+			return nil, common.ErrVolumeBackupPolicyNotFound
 		}
-		var checkErr error
-		remoteDisabled, checkErr = s.deps.Policies.CheckRemote(ctx, current, backupInternal.RemoteCheck{
+		disabled, checkErr := s.deps.Policies.CheckRemote(ctx, current, backupInternal.RemoteCheck{
 			RemoteDestinations: s.deps.RemoteDestinations,
 			Settings:           s.deps.Settings,
 			Reschedule:         s.reschedule,
 		})
-		return checkErr
+		if checkErr != nil {
+			return nil, checkErr
+		}
+		latest, loadErr := s.deps.Policies.Enabled(ctx, policy.ID)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if latest == nil || latest.SubjectID != policy.SubjectID || !current.Enabled {
+			return nil, common.ErrVolumeBackupPolicyNotFound
+		}
+		remoteDisabled = disabled
+		return current, nil
 	})
 	if errors.Is(err, backupInternal.ErrRemoteOnlyDisabled) {
 		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: backupInternal.RemoteDisabledMessage}, nil

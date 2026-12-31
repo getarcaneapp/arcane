@@ -19,7 +19,6 @@ import (
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/types/v3"
 )
@@ -79,16 +78,16 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 		CreatedAt: now.Add(-2 * time.Minute), Status: SystemBackupStatusSucceeded, Trigger: SystemBackupTriggerManual,
 		Destination: types.SystemBackupDestinationLocal,
 	}).Error)
-	require.NoError(t, db.Create(&volumeInternal.VolumeBackup{
-		VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: volumeInternal.VolumeBackupStatusSucceeded,
-		Trigger: volumeInternal.VolumeBackupTriggerScheduled, Destination: types.VolumeBackupDestinationLocal,
-		Format: volumeInternal.VolumeBackupFormatRustic, PolicyID: types.SystemVolumePolicyPrefix + "nightly:" + kit.SHA256Hex("app-data")[:16],
-	}).Error)
-	require.NoError(t, db.Create(&volumeInternal.VolumeBackup{
-		VolumeName: "cache", CreatedAt: now, Status: volumeInternal.VolumeBackupStatusSucceeded,
-		Trigger: volumeInternal.VolumeBackupTriggerManual, Destination: types.VolumeBackupDestinationLocal,
-		Format: volumeInternal.VolumeBackupFormatRustic,
-	}).Error)
+	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{
+		ID: "vb1", VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: types.VolumeBackupStatusSucceeded,
+		Trigger: types.VolumeBackupTriggerScheduled, Destination: string(types.VolumeBackupDestinationLocal),
+		Format: string(types.VolumeBackupFormatRustic), PolicyID: new(types.SystemVolumePolicyPrefix + "nightly:" + kit.SHA256Hex("app-data")[:16]),
+	}))
+	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{
+		ID: "vb2", VolumeName: "cache", CreatedAt: now, Status: types.VolumeBackupStatusSucceeded,
+		Trigger: types.VolumeBackupTriggerManual, Destination: string(types.VolumeBackupDestinationLocal),
+		Format: string(types.VolumeBackupFormatRustic),
+	}))
 	require.NoError(t, db.Exec(`INSERT INTO project_backups (id, project_id, project_name, status, trigger, destination, local_snapshot_id,
 		remote_snapshot_id, s3_destination_id, policy_id, error, size, created_at, remote_instance_id)
 		VALUES ('pb1', 'p1', 'web', 'succeeded', 'scheduled', 'local', 'snap', '', '', 'pp1', '', 10, ?, ''),

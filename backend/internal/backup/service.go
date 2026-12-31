@@ -1562,7 +1562,7 @@ func ExpiredRunIDs(ctx context.Context, db *database.DB, table, policyID string,
 // delete cannot hold back the rest.
 func ExpiredUnmanagedRunIDs(ctx context.Context, db *database.DB, table string, orphanedIDs []string, sweep types.UnmanagedBackupSweep) ([]string, error) {
 	var expired []string
-	now := kit.Ternary(table == "project_backups", sweep.Now.UTC(), sweep.Now)
+	now := kit.Ternary(table == "system_backup_runs", sweep.Now, sweep.Now.UTC())
 	err := db.InTx(ctx, func(tx *database.Queries) error {
 		marked, err := tx.ListOrphanedRuns(ctx, table)
 		if err != nil {
