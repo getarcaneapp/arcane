@@ -92,15 +92,15 @@ func TestBackfillLegacyRoleAssignments(t *testing.T) {
 		} {
 			require.NoError(t, db.Exec("INSERT INTO users (id, username, password_hash, roles) VALUES (?, ?, ?, ?)", id, id, "unused", roles).Error)
 		}
-		require.NoError(t, db.Create(&roleInternal.UserRoleAssignment{UserID: "seed-admin", RoleID: authz.BuiltInRoleAdmin, Source: roleInternal.RoleAssignmentSourceManual}).Error)
+		require.NoError(t, db.Create(&database.UserRoleAssignment{ID: "assignment", UserID: "seed-admin", RoleID: authz.BuiltInRoleAdmin, Source: roleInternal.RoleAssignmentSourceManual}).Error)
 		envID := "env-1"
 		require.NoError(t, roleSvc.ReplaceUserAssignments(
 			ctx,
 			"scoped-manual",
 			roleInternal.RoleAssignmentSourceManual,
-			[]roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleViewer, EnvironmentID: &envID}},
+			[]database.UserRoleAssignment{{RoleID: authz.BuiltInRoleViewer, EnvironmentID: &envID}},
 		))
-		require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "global-oidc", roleInternal.RoleAssignmentSourceOidc, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleViewer}}))
+		require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "global-oidc", roleInternal.RoleAssignmentSourceOidc, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleViewer}}))
 
 		require.NoError(t, roleSvc.BackfillLegacyRoleAssignments(ctx))
 		require.Equal(t, []string{authz.BuiltInRoleAdmin}, assignedRoleIDs(t, roleSvc, "legacy-admin"))
@@ -110,15 +110,15 @@ func TestBackfillLegacyRoleAssignments(t *testing.T) {
 		scoped, err := roleSvc.ListUserAssignments(ctx, "scoped-manual")
 		require.NoError(t, err)
 		require.Len(t, scoped, 1)
-		require.Equal(t, &envID, scoped[0].EnvironmentID)
+		require.Equal(t, &envID, scoped[0].UserRoleAssignment.EnvironmentID)
 		oidc, err := roleSvc.ListUserAssignments(ctx, "global-oidc")
 		require.NoError(t, err)
 		require.Len(t, oidc, 1)
-		require.Equal(t, roleInternal.RoleAssignmentSourceOidc, oidc[0].Source)
-		ps, err := roleSvc.ResolveUserPermissionsInDB(ctx, db.DB, "scoped-manual")
+		require.Equal(t, roleInternal.RoleAssignmentSourceOidc, oidc[0].UserRoleAssignment.Source)
+		sets, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, db.Queries, []string{"scoped-manual"})
 		require.NoError(t, err)
-		require.True(t, ps.Allows(authz.PermContainersList, "env-1"))
-		require.False(t, ps.Allows(authz.PermContainersList, ""))
+		require.True(t, sets["scoped-manual"].Allows(authz.PermContainersList, "env-1"))
+		require.False(t, sets["scoped-manual"].Allows(authz.PermContainersList, ""))
 
 		require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "legacy-user", roleInternal.RoleAssignmentSourceManual, nil))
 		require.NoError(t, db.Exec("INSERT INTO users (id, username, password_hash, roles) VALUES (?, ?, ?, ?)", "later-admin", "later-admin", "unused", `["admin"]`).Error)
@@ -134,7 +134,7 @@ func assignedRoleIDs(t *testing.T, roleSvc *roleInternal.RoleService, userID str
 	require.NoError(t, err)
 	ids := make([]string, 0, len(assignments))
 	for _, a := range assignments {
-		ids = append(ids, a.RoleID)
+		ids = append(ids, a.UserRoleAssignment.RoleID)
 	}
 	return ids
 }
@@ -154,7 +154,8 @@ func TestEnsureBuiltInRolesMigratesVariablePermissionsWithoutBackfillingCustomGr
 		UserID:    &owner.ID,
 	}
 	require.NoError(t, userSvc.WithContext(ctx).Create(&scopedKey).Error)
-	require.NoError(t, userSvc.WithContext(ctx).Create(&roleInternal.ApiKeyPermission{
+	require.NoError(t, userSvc.WithContext(ctx).Create(&database.ApiKeyPermission{
+		ID:         "grant",
 		ApiKeyID:   scopedKey.ID,
 		Permission: authz.PermTemplatesRead,
 	}).Error)
@@ -169,7 +170,7 @@ func TestEnsureBuiltInRolesMigratesVariablePermissionsWithoutBackfillingCustomGr
 			authz.PermVariablesSync,
 		}, permission)
 	})
-	require.NoError(t, userSvc.WithContext(ctx).Model(&roleInternal.Role{}).
+	require.NoError(t, userSvc.WithContext(ctx).Model(&database.Role{}).
 		Where("id = ?", authz.BuiltInRoleEditor).
 		Update("permissions", database.StringSlice(oldEditorPermissions)).Error)
 
@@ -209,7 +210,7 @@ func TestEnsureBuiltInRolesMigratesVariablePermissionsWithoutBackfillingCustomGr
 	require.NoError(t, err)
 	require.Equal(t, []string{authz.PermTemplatesList, authz.PermTemplatesRead}, []string(preservedCustomRole.Permissions))
 
-	var keyPermissions []roleInternal.ApiKeyPermission
+	var keyPermissions []database.ApiKeyPermission
 	require.NoError(t, userSvc.WithContext(ctx).Where("api_key_id = ?", scopedKey.ID).Find(&keyPermissions).Error)
 	require.Len(t, keyPermissions, 1)
 	require.Equal(t, authz.PermTemplatesRead, keyPermissions[0].Permission)
@@ -222,14 +223,14 @@ func TestEffectiveGlobalAdminCountIncludesCustomAllPermissionsRole(t *testing.T)
 	customRole, err := roleSvc.CreateRole(ctx, "Custom Admin", nil, authz.AllPermissions())
 	require.NoError(t, err)
 
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, customAdmin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, customAdmin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: customRole.ID, EnvironmentID: nil},
 	}))
 
-	count, err := roleSvc.CountGlobalAdmins(ctx, userSvc.DB, "")
+	admins, err := roleInternal.GlobalAdminsInDB(ctx, userSvc.Queries, database.ListGlobalGrantsParams{})
 	require.NoError(t, err)
-	require.Equal(t, 1, count)
-	require.NoError(t, roleSvc.AssertGlobalAdminExists(ctx, userSvc.DB))
+	require.Len(t, admins, 1)
+	require.NoError(t, roleSvc.AssertGlobalAdminExists(ctx, userSvc.Queries))
 
 	err = roleSvc.ReplaceUserAssignments(ctx, customAdmin.ID, roleInternal.RoleAssignmentSourceManual, nil)
 	require.Error(t, err)
@@ -253,19 +254,19 @@ func TestEffectiveGlobalAdminCountIgnoresEnvScopedAndServiceAccounts(t *testing.
 	}
 	require.NoError(t, userSvc.WithContext(ctx).Create(serviceAdmin).Error)
 
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, globalAdmin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, globalAdmin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: customRole.ID, EnvironmentID: nil},
 	}))
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, envScopedAdmin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, envScopedAdmin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: customRole.ID, EnvironmentID: &envID},
 	}))
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, serviceAdmin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, serviceAdmin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: customRole.ID, EnvironmentID: nil},
 	}))
 
-	count, err := roleSvc.CountGlobalAdmins(ctx, userSvc.DB, "")
+	admins, err := roleInternal.GlobalAdminsInDB(ctx, userSvc.Queries, database.ListGlobalGrantsParams{})
 	require.NoError(t, err)
-	require.Equal(t, 1, count)
+	require.Len(t, admins, 1)
 }
 
 func setupAuthServiceTestDB(t *testing.T) *database.DB {
@@ -290,7 +291,7 @@ func createTestUser(t *testing.T, db *database.DB, id, username string) *userInt
 
 func grantGlobalAdmin(t *testing.T, roleService *roleInternal.RoleService, userID string) {
 	t.Helper()
-	require.NoError(t, roleService.ReplaceUserAssignments(t.Context(), userID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleService.ReplaceUserAssignments(t.Context(), userID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin},
 	}))
 }
@@ -327,7 +328,7 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		require.False(t, permissions.Allows(authz.PermJobsRun, "env-2"))
 		require.False(t, permissions.IsGlobalAdmin())
 
-		require.NoError(t, db.Where("user_id = ?", owner.ID).Delete(&roleInternal.UserRoleAssignment{}).Error)
+		require.NoError(t, db.Where("user_id = ?", owner.ID).Delete(&database.UserRoleAssignment{}).Error)
 		for _, keyID := range []string{"", key.ID} {
 			permissions, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, keyID)
 			require.NoError(t, err)
@@ -343,7 +344,7 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		createTestEnvironment(t, db, environmentID, "", nil)
 		key := testApiKeyRow{ID: "scoped", Kind: "scoped", UserID: &owner.ID, EnvironmentID: &environmentID}
 		require.NoError(t, db.Create(&key).Error)
-		require.NoError(t, service.SetApiKeyPermissions(t.Context(), key.ID, []roleInternal.ApiKeyPermission{{Permission: authz.PermJobsRun}}))
+		require.NoError(t, service.SetApiKeyPermissions(t.Context(), key.ID, []database.ApiKeyPermission{{Permission: authz.PermJobsRun}}))
 		cached, err := service.ResolveApiKeyPermissions(t.Context(), key.ID)
 		require.NoError(t, err)
 		require.True(t, cached.Allows(authz.PermJobsRun, "env-2"))
@@ -359,7 +360,7 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		}
 		require.NoError(t, db.Model(owner).Update("disabled", false).Error)
 
-		require.NoError(t, db.Where("api_key_id = ?", key.ID).Delete(&roleInternal.ApiKeyPermission{}).Error)
+		require.NoError(t, db.Where("api_key_id = ?", key.ID).Delete(&database.ApiKeyPermission{}).Error)
 		permissions, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)
 		require.NoError(t, err)
 		require.False(t, permissions.Allows(authz.PermJobsRun, environmentID))

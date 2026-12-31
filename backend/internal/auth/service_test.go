@@ -633,7 +633,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 			require.NoError(t, db.Model(&userInternal.User{}).Count(&userCount).Error)
 			require.Equal(t, int64(1), userCount, "no separate account should be created")
 			var roleAssignments int64
-			require.NoError(t, db.Model(&roleInternal.UserRoleAssignment{}).Where("user_id = ?", existing.ID).Count(&roleAssignments).Error)
+			require.NoError(t, db.Model(&database.UserRoleAssignment{}).Where("user_id = ?", existing.ID).Count(&roleAssignments).Error)
 			require.Zero(t, roleAssignments)
 
 			require.True(t, fetched.OidcSubjectId == nil || *fetched.OidcSubjectId == "")

@@ -41,7 +41,7 @@ func createGlobalAdmin(t *testing.T, db *database.DB) (*userInternal.User, *user
 		RequiresPasswordChange: true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, roleService.ReplaceUserAssignments(ctx, adminUser.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleService.ReplaceUserAssignments(ctx, adminUser.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin},
 	}))
 

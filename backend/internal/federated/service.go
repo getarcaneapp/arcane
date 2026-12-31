@@ -155,7 +155,8 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 			return fmt.Errorf("failed to create federated credential: %w", createCredentialErr)
 		}
 
-		assignment := roleInternal.UserRoleAssignment{
+		assignment := database.UserRoleAssignment{
+			ID:            uuid.New().String(),
 			UserID:        serviceUser.ID,
 			RoleID:        normalized.RoleID,
 			EnvironmentID: normalized.EnvironmentID,
@@ -279,10 +280,11 @@ func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *au
 		}
 		if roleChanged {
 			if clearRoleAssignmentErr := tx.Where("user_id = ? AND source = ?", updated.IdentityUserID, roleInternal.RoleAssignmentSourceManual).
-				Delete(&roleInternal.UserRoleAssignment{}).Error; clearRoleAssignmentErr != nil {
+				Delete(&database.UserRoleAssignment{}).Error; clearRoleAssignmentErr != nil {
 				return fmt.Errorf("failed to clear federated role assignment: %w", clearRoleAssignmentErr)
 			}
-			assignment := roleInternal.UserRoleAssignment{
+			assignment := database.UserRoleAssignment{
+				ID:            uuid.New().String(),
 				UserID:        updated.IdentityUserID,
 				RoleID:        updated.RoleID,
 				EnvironmentID: updated.EnvironmentID,

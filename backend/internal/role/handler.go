@@ -8,9 +8,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/conditional"
 
-	kit "kit.getarcane.app"
-
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
@@ -120,24 +119,8 @@ func (h *RoleHandler) UpdateRole(ctx context.Context, input *UpdateRoleInput) (*
 	if err != nil {
 		return nil, huma.Error400BadRequest("invalid request body")
 	}
-	current, err := h.roleService.GetRole(ctx, input.ID)
-	if err != nil {
-		apiErr := common.ToAPIError(err)
-		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-	}
-	permissions := kit.Ternary(submitted["permissions"], input.Body.Permissions, []string(current.Permissions))
 	callerPS, _ := middleware.PermissionsFromContext(ctx)
-	if validateErr := h.roleService.ValidatePermissionsAgainstCaller(callerPS, permissions); validateErr != nil {
-		apiErr := common.ToAPIError(validateErr)
-		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
-	}
-	role, err := h.roleService.UpdateRole(
-		ctx,
-		input.ID,
-		kit.Ternary(submitted["name"], input.Body.Name, current.Name),
-		kit.Ternary(submitted["description"], input.Body.Description, current.Description),
-		permissions,
-	)
+	role, err := h.roleService.UpdateRole(ctx, input.ID, input.Body, submitted, callerPS)
 	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
@@ -179,7 +162,7 @@ func (h *RoleHandler) ListUserRoleAssignments(ctx context.Context, input *ListUs
 	}
 	dtos := make([]types.RoleAssignment, len(rows))
 	for i := range rows {
-		dtos[i] = toAssignmentDTO(&rows[i])
+		dtos[i] = toAssignmentDTO(&rows[i].UserRoleAssignment)
 	}
 	return &handlerutil.Out[[]types.RoleAssignment]{
 		Body: types.ApiResponse[[]types.RoleAssignment]{Success: true, Data: dtos},
@@ -187,9 +170,9 @@ func (h *RoleHandler) ListUserRoleAssignments(ctx context.Context, input *ListUs
 }
 
 func (h *RoleHandler) SetUserRoleAssignments(ctx context.Context, input *SetUserRoleAssignmentsInput) (*handlerutil.Out[[]types.RoleAssignment], error) {
-	desired := make([]UserRoleAssignment, len(input.Body.Assignments))
+	desired := make([]database.UserRoleAssignment, len(input.Body.Assignments))
 	for i, a := range input.Body.Assignments {
-		desired[i] = UserRoleAssignment{
+		desired[i] = database.UserRoleAssignment{
 			RoleID:        a.RoleID,
 			EnvironmentID: a.EnvironmentID,
 			ResourceType:  a.ResourceType,
@@ -213,19 +196,19 @@ func (h *RoleHandler) SetUserRoleAssignments(ctx context.Context, input *SetUser
 	}
 	dtos := make([]types.RoleAssignment, len(rows))
 	for i := range rows {
-		dtos[i] = toAssignmentDTO(&rows[i])
+		dtos[i] = toAssignmentDTO(&rows[i].UserRoleAssignment)
 	}
 	return &handlerutil.Out[[]types.RoleAssignment]{
 		Body: types.ApiResponse[[]types.RoleAssignment]{Success: true, Data: dtos},
 	}, nil
 }
 
-func (h *RoleHandler) roleOutput(ctx context.Context, r *Role) *handlerutil.Out[types.Role] {
+func (h *RoleHandler) roleOutput(ctx context.Context, r *database.Role) *handlerutil.Out[types.Role] {
 	counts := h.roleService.AssignedUserCounts(ctx, r.ID)
 	return handlerutil.OK(toRoleDTO(r, counts[r.ID]))
 }
 
-func toRoleDTO(r *Role, assignedUserCount int) types.Role {
+func toRoleDTO(r *database.Role, assignedUserCount int) types.Role {
 	//exhaustruct:enforce
 	return types.Role{
 		ID:                r.ID,
@@ -239,7 +222,7 @@ func toRoleDTO(r *Role, assignedUserCount int) types.Role {
 	}
 }
 
-func toAssignmentDTO(r *UserRoleAssignment) types.RoleAssignment {
+func toAssignmentDTO(r *database.UserRoleAssignment) types.RoleAssignment {
 	return types.RoleAssignment{
 		ID:            r.ID,
 		UserID:        r.UserID,

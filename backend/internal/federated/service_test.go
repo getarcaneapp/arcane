@@ -165,7 +165,7 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 		RoleService:     roleSvc,
 	})
 
-	viewerRole := roleInternal.Role{
+	viewerRole := database.Role{
 		ID:          "role-federated-viewer",
 		Name:        "Federated Viewer",
 		Permissions: database.StringSlice{authz.PermProjectsList},
@@ -178,7 +178,8 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 		IsServiceAccount: true,
 	}
 	require.NoError(t, db.WithContext(ctx).Create(&serviceUser).Error)
-	require.NoError(t, db.WithContext(ctx).Create(&roleInternal.UserRoleAssignment{
+	require.NoError(t, db.WithContext(ctx).Create(&database.UserRoleAssignment{
+		ID: "assignment", Source: roleInternal.RoleAssignmentSourceManual,
 		UserID: serviceUser.ID,
 		RoleID: viewerRole.ID,
 	}).Error)

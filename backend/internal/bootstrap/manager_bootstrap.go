@@ -343,7 +343,7 @@ func initializeManagerStartupState(p initializeManagerStartupStateParams) error 
 	if err := p.Role.ReconcileEnvOidcMappings(p.AppCtx, p.Config.OidcRoleMappings); err != nil {
 		slog.ErrorContext(p.AppCtx, "Failed to reconcile ARCANE_OIDC_ROLE_MAPPINGS", "error", err)
 	}
-	if err := p.Role.AssertGlobalAdminExists(p.AppCtx, p.DB.WithContext(p.AppCtx)); err != nil {
+	if err := p.Role.AssertGlobalAdminExists(p.AppCtx, p.DB.Queries); err != nil {
 		slog.ErrorContext(p.AppCtx, "RBAC global admin guard failed", "error", err)
 	}
 	return nil

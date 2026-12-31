@@ -217,7 +217,7 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 	createTestEnvironment(t, db, "env-delete-scoped", "http://scoped.example", nil)
 	createTestEnvironment(t, db, "env-keep", "http://keep.example", nil)
 	require.NoError(t, db.Create(&userInternal.User{ID: "federated-user", Username: "federated-user"}).Error)
-	require.NoError(t, db.Create(&roleInternal.Role{ID: "federated-role", Name: "federated-role", Permissions: database.StringSlice{}}).Error)
+	require.NoError(t, db.Create(&database.Role{ID: "federated-role", Name: "federated-role", Permissions: database.StringSlice{}}).Error)
 	require.NoError(t, db.Create(&testFederatedCredentialRow{
 		ID:             "credential-scoped",
 		Name:           "scoped",

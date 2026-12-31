@@ -97,6 +97,10 @@ func (j JSON) ToStringMap() map[string]string {
 	return out
 }
 
+func (StringSlice) GormDataType() string {
+	return "text"
+}
+
 func (s StringSlice) Value() (driver.Value, error) {
 	return JSONValue(s == nil, s)
 }

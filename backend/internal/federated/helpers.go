@@ -77,7 +77,7 @@ func (s *FederatedCredentialService) validateRoleGrant(ctx context.Context, call
 	if environmentID == nil {
 		return nil
 	}
-	return roleInternal.VerifyIDsExist(s.db.WithContext(ctx).Table("environments"), map[string]struct{}{*environmentID: {}}, "environment")
+	return roleInternal.VerifyIDsExist(ctx, s.db.FindEnvironmentIDs, map[string]struct{}{*environmentID: {}}, "environment")
 }
 
 func toFederatedCredentialDTO(credential *FederatedCredential) types.FederatedCredential {

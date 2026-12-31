@@ -119,14 +119,14 @@ func (s *GroupService) CreateGroup(ctx context.Context, opts GroupMutation) (*Gr
 			return fmt.Errorf("failed to create group: %w", err)
 		}
 		if opts.MemberUserIDs != nil {
-			ids, err := replaceMembersInTx(tx, group.ID, SourceManual, *opts.MemberUserIDs)
+			ids, err := replaceMembersInTx(ctx, tx, group.ID, SourceManual, *opts.MemberUserIDs)
 			if err != nil {
 				return err
 			}
 			affected = append(affected, ids...)
 		}
 		if opts.RoleAssignments != nil {
-			ids, err := replaceRoleAssignmentsInTx(tx, group.ID, SourceManual, *opts.RoleAssignments)
+			ids, err := replaceRoleAssignmentsInTx(ctx, tx, group.ID, SourceManual, *opts.RoleAssignments)
 			if err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id string, opts GroupMut
 	mutatesAccess := opts.MemberUserIDs != nil || opts.RoleAssignments != nil
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if mutatesAccess {
-			if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+			if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 				return err
 			}
 		}
@@ -188,21 +188,21 @@ func (s *GroupService) UpdateGroup(ctx context.Context, id string, opts GroupMut
 			return fmt.Errorf("failed to update group: %w", err)
 		}
 		if opts.MemberUserIDs != nil {
-			ids, err := replaceMembersInTx(tx, id, SourceManual, *opts.MemberUserIDs)
+			ids, err := replaceMembersInTx(ctx, tx, id, SourceManual, *opts.MemberUserIDs)
 			if err != nil {
 				return err
 			}
 			affected = append(affected, ids...)
 		}
 		if opts.RoleAssignments != nil {
-			ids, err := replaceRoleAssignmentsInTx(tx, id, SourceManual, *opts.RoleAssignments)
+			ids, err := replaceRoleAssignmentsInTx(ctx, tx, id, SourceManual, *opts.RoleAssignments)
 			if err != nil {
 				return err
 			}
 			affected = append(affected, ids...)
 		}
 		if mutatesAccess {
-			if err := s.roleService.AssertGlobalAdminExists(ctx, tx); err != nil {
+			if err := s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 				return err
 			}
 		}
@@ -222,7 +222,7 @@ func (s *GroupService) ProvisionGroup(ctx context.Context, id string, prepare fu
 	var out Group
 	var affected []string
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 			return err
 		}
 		var target Group
@@ -266,13 +266,13 @@ func (s *GroupService) ProvisionGroup(ctx context.Context, id string, prepare fu
 		if err := tx.Save(&group).Error; err != nil {
 			return fmt.Errorf("failed to save group: %w", err)
 		}
-		ids, err := replaceMembersInTx(tx, group.ID, SourceScim, desired.MemberUserIDs)
+		ids, err := replaceMembersInTx(ctx, tx, group.ID, SourceScim, desired.MemberUserIDs)
 		if err != nil {
 			return err
 		}
 		affected = ids
 		out = group
-		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
 	})
 	if err != nil {
 		return nil, err
@@ -286,7 +286,7 @@ func (s *GroupService) ProvisionGroup(ctx context.Context, id string, prepare fu
 func (s *GroupService) DeleteGroup(ctx context.Context, id string) error {
 	var affected []string
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 			return err
 		}
 		var existing Group
@@ -307,7 +307,7 @@ func (s *GroupService) DeleteGroup(ctx context.Context, id string) error {
 		if len(ids) == 0 {
 			return nil
 		}
-		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
 	})
 	if err != nil {
 		return err
@@ -360,7 +360,7 @@ func (s *GroupService) ListMembers(ctx context.Context, groupID string) ([]Group
 func (s *GroupService) ReplaceMembers(ctx context.Context, groupID, source string, userIDs []string) error {
 	var affected []string
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 			return err
 		}
 		var existing Group
@@ -370,12 +370,12 @@ func (s *GroupService) ReplaceMembers(ctx context.Context, groupID, source strin
 			}
 			return fmt.Errorf("failed to load group: %w", err)
 		}
-		ids, err := replaceMembersInTx(tx, groupID, source, userIDs)
+		ids, err := replaceMembersInTx(ctx, tx, groupID, source, userIDs)
 		if err != nil {
 			return err
 		}
 		affected = ids
-		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
 	})
 	if err != nil {
 		return err
@@ -403,7 +403,7 @@ func (s *GroupService) ListRoleAssignments(ctx context.Context, groupID string) 
 func (s *GroupService) ReplaceRoleAssignments(ctx context.Context, groupID, source string, desired []GroupRoleAssignment) error {
 	var affected []string
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.roleService.LockGlobalAdminGuard(tx); err != nil {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, database.New(tx.Statement.ConnPool)); err != nil {
 			return err
 		}
 		var existing Group
@@ -413,12 +413,12 @@ func (s *GroupService) ReplaceRoleAssignments(ctx context.Context, groupID, sour
 			}
 			return fmt.Errorf("failed to load group: %w", err)
 		}
-		ids, err := replaceRoleAssignmentsInTx(tx, groupID, source, desired)
+		ids, err := replaceRoleAssignmentsInTx(ctx, tx, groupID, source, desired)
 		if err != nil {
 			return err
 		}
 		affected = ids
-		return s.roleService.AssertGlobalAdminExists(ctx, tx)
+		return s.roleService.AssertGlobalAdminExists(ctx, database.New(tx.Statement.ConnPool))
 	})
 	if err != nil {
 		return err
@@ -429,7 +429,7 @@ func (s *GroupService) ReplaceRoleAssignments(ctx context.Context, groupID, sour
 	return nil
 }
 
-func replaceMembersInTx(tx *gorm.DB, groupID, source string, userIDs []string) ([]string, error) {
+func replaceMembersInTx(ctx context.Context, tx *gorm.DB, groupID, source string, userIDs []string) ([]string, error) {
 	seen := make(map[string]struct{}, len(userIDs))
 	deduped := make([]string, 0, len(userIDs))
 	for _, id := range userIDs {
@@ -444,7 +444,7 @@ func replaceMembersInTx(tx *gorm.DB, groupID, source string, userIDs []string) (
 		deduped = append(deduped, id)
 	}
 
-	if err := roleInternal.VerifyIDsExist(tx.Table("users"), seen, "user"); err != nil {
+	if err := roleInternal.VerifyIDsExist(ctx, database.New(tx.Statement.ConnPool).FindUserIDs, seen, "user"); err != nil {
 		return nil, err
 	}
 	currentIDs, err := lockGroupMemberUserRows(tx, groupID)
@@ -470,7 +470,7 @@ func replaceMembersInTx(tx *gorm.DB, groupID, source string, userIDs []string) (
 	return kit.Unique(slices.Concat(currentIDs, deduped)), nil
 }
 
-func replaceRoleAssignmentsInTx(tx *gorm.DB, groupID, source string, desired []GroupRoleAssignment) ([]string, error) {
+func replaceRoleAssignmentsInTx(ctx context.Context, tx *gorm.DB, groupID, source string, desired []GroupRoleAssignment) ([]string, error) {
 	seen := make(map[string]struct{}, len(desired))
 	rows := make([]GroupRoleAssignment, 0, len(desired))
 	for _, a := range desired {
@@ -488,7 +488,7 @@ func replaceRoleAssignmentsInTx(tx *gorm.DB, groupID, source string, desired []G
 			Source:        source,
 		})
 	}
-	if err := validateGroupAssignmentsExist(tx, rows); err != nil {
+	if err := validateGroupAssignmentsExist(ctx, tx, rows); err != nil {
 		return nil, err
 	}
 	ids, err := lockGroupMemberUserRows(tx, groupID)
@@ -528,7 +528,7 @@ func lockGroupMemberUserRows(tx *gorm.DB, groupID string) ([]string, error) {
 	return ids, nil
 }
 
-func validateGroupAssignmentsExist(tx *gorm.DB, desired []GroupRoleAssignment) error {
+func validateGroupAssignmentsExist(ctx context.Context, tx *gorm.DB, desired []GroupRoleAssignment) error {
 	roleIDSet := make(map[string]struct{}, len(desired))
 	envIDSet := make(map[string]struct{}, len(desired))
 	for _, a := range desired {
@@ -540,7 +540,7 @@ func validateGroupAssignmentsExist(tx *gorm.DB, desired []GroupRoleAssignment) e
 			envIDSet[*a.EnvironmentID] = struct{}{}
 		}
 	}
-	return roleInternal.ValidateRoleAndEnvIDsExist(tx, roleIDSet, envIDSet)
+	return roleInternal.ValidateRoleAndEnvIDsExist(ctx, database.New(tx.Statement.ConnPool), roleIDSet, envIDSet)
 }
 
 func (s *GroupService) ListIdpMappings(ctx context.Context, groupID string) ([]GroupIdpMapping, error) {
@@ -566,7 +566,7 @@ func (s *GroupService) CreateIdpMapping(ctx context.Context, claimValue, groupID
 	}
 	var mapping GroupIdpMapping
 	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := roleInternal.VerifyIDsExist(tx.Model(&Group{}), map[string]struct{}{groupID: {}}, "group"); err != nil {
+		if err := roleInternal.VerifyIDsExist(ctx, database.New(tx.Statement.ConnPool).FindGroupIDs, map[string]struct{}{groupID: {}}, "group"); err != nil {
 			return err
 		}
 		mapping = GroupIdpMapping{

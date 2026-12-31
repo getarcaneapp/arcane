@@ -316,7 +316,7 @@ func (s *Service) syncRoles(ctx context.Context, id string, declared map[string]
 		case roleErr == nil && slices.Equal(owned.Permissions, grants):
 			continue
 		case roleErr == nil:
-			role, roleErr = s.deps.Roles.UpdateRole(ctx, role.ID, role.Name, role.Description, grants)
+			role, roleErr = s.deps.Roles.UpdateRole(ctx, role.ID, types.Role{Permissions: grants}, map[string]bool{"permissions": true}, authz.SudoPermissionSet())
 		case !errors.Is(roleErr, common.ErrRoleNotFound):
 		case install, owned.ID == "":
 			role, roleErr = s.deps.Roles.CreateRole(ctx, id+" / "+name, nil, grants)
