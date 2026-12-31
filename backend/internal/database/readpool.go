@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"runtime"
@@ -51,6 +52,10 @@ func (r *sqliteReadRouter) BeginTx(ctx context.Context, opts *sql.TxOptions) (go
 		return r.reader.BeginTx(ctx, opts)
 	}
 	return r.stmtCachePool.BeginTx(ctx, opts)
+}
+
+func (r *sqliteReadRouter) Close() error {
+	return errors.Join(r.reader.Close(), r.stmtCachePool.Close())
 }
 
 func (r *sqliteReadRouter) route(query string) *stmtCachePool {

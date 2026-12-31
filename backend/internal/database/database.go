@@ -7,6 +7,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"path/filepath"
@@ -398,12 +399,8 @@ func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error) error {
 }
 
 func (db *DB) Close() error {
-	sqlDB, err := db.DB.DB()
-	if err != nil {
-		return err
+	if pool, ok := db.ConnPool.(io.Closer); ok {
+		return pool.Close()
 	}
-	if db.Reader == nil {
-		return sqlDB.Close()
-	}
-	return errors.Join(db.Reader.Close(), sqlDB.Close())
+	return errors.New("database connection pool cannot be closed")
 }

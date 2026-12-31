@@ -5,39 +5,11 @@ import (
 
 	"github.com/shirou/gopsutil/v4/cpu"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
 
 type (
-	hostBucketRow struct {
-		NetRxRate         *float64 `gorm:"column:net_rx_rate"`
-		NetTxRate         *float64 `gorm:"column:net_tx_rate"`
-		CPUTemperature    *float64 `gorm:"column:cpu_temperature"`
-		MemoryTemperature *float64 `gorm:"column:memory_temperature"`
-		DiskTemperature   *float64 `gorm:"column:disk_temperature"`
-		Bucket            int64    `gorm:"column:bucket"`
-		CPUPercent        float64  `gorm:"column:cpu_percent"`
-		MemoryUsed        float64  `gorm:"column:memory_used"`
-		MemoryTotal       float64  `gorm:"column:memory_total"`
-		DiskUsed          float64  `gorm:"column:disk_used"`
-		DiskTotal         float64  `gorm:"column:disk_total"`
-		Load1             float64  `gorm:"column:load1"`
-		Load5             float64  `gorm:"column:load5"`
-		Load15            float64  `gorm:"column:load15"`
-	}
-
-	resourceBucketRow struct {
-		NetRxRate      *float64 `gorm:"column:net_rx_rate"`
-		NetTxRate      *float64 `gorm:"column:net_tx_rate"`
-		BlockReadRate  *float64 `gorm:"column:block_read_rate"`
-		BlockWriteRate *float64 `gorm:"column:block_write_rate"`
-		Bucket         int64    `gorm:"column:bucket"`
-		CPUPercent     float64  `gorm:"column:cpu_percent"`
-		MemoryUsed     float64  `gorm:"column:memory_used"`
-		MemoryLimit    float64  `gorm:"column:memory_limit"`
-		Containers     int      `gorm:"column:containers"`
-	}
-
 	hostCounters struct {
 		at     time.Time
 		cpu    cpu.TimesStat
@@ -62,46 +34,6 @@ const (
 	staleSnapshotIntervals = 3
 	minSampleInterval      = 10 * time.Second
 	pruneStep              = time.Hour
-
-	hostHistoryQuery = `SELECT (sampled_at / ?) * ? AS bucket,
-	AVG(cpu_percent) AS cpu_percent, AVG(memory_used) AS memory_used, AVG(memory_total) AS memory_total,
-	AVG(disk_used) AS disk_used, AVG(disk_total) AS disk_total,
-	AVG(load1) AS load1, AVG(load5) AS load5, AVG(load15) AS load15,
-	AVG(net_rx_rate) AS net_rx_rate, AVG(net_tx_rate) AS net_tx_rate,
-	AVG(cpu_temperature) AS cpu_temperature, AVG(memory_temperature) AS memory_temperature, AVG(disk_temperature) AS disk_temperature
-FROM host_metric_samples
-WHERE sampled_at >= ? AND sampled_at <= ?
-GROUP BY bucket
-ORDER BY bucket`
-
-	resourceHistorySelect = `SELECT (t.sampled_at / ?) * ? AS bucket,
-	AVG(t.cpu_percent) AS cpu_percent, AVG(t.memory_used) AS memory_used, AVG(t.memory_limit) AS memory_limit,
-	AVG(t.net_rx_rate) AS net_rx_rate, AVG(t.net_tx_rate) AS net_tx_rate,
-	AVG(t.block_read_rate) AS block_read_rate, AVG(t.block_write_rate) AS block_write_rate,`
-
-	// Each container has at most one sample per tick.
-	containerHistoryQuery = resourceHistorySelect + `
-	1 AS containers
-FROM container_metric_samples AS t
-WHERE container_id = ? AND sampled_at >= ? AND sampled_at <= ?
-GROUP BY bucket
-ORDER BY bucket`
-
-	// Containers sampled in one tick share sampled_at, so the inner query totals a project per tick before bucketing.
-	projectHistoryQuery = resourceHistorySelect + `
-	MAX(t.containers) AS containers
-FROM (
-	SELECT sampled_at,
-		SUM(cpu_percent) AS cpu_percent, SUM(memory_used) AS memory_used, SUM(memory_limit) AS memory_limit,
-		SUM(net_rx_rate) AS net_rx_rate, SUM(net_tx_rate) AS net_tx_rate,
-		SUM(block_read_rate) AS block_read_rate, SUM(block_write_rate) AS block_write_rate,
-		COUNT(*) AS containers
-	FROM container_metric_samples
-	WHERE project_id = ? AND sampled_at >= ? AND sampled_at <= ?
-	GROUP BY sampled_at
-) AS t
-GROUP BY bucket
-ORDER BY bucket`
 )
 
 // rate is the per-second growth of a cumulative counter; nil without an earlier reading or after a counter reset.
@@ -133,7 +65,7 @@ func newHistoryWindow(now time.Time, r types.MetricsRange, sampleInterval time.D
 	return historyWindow{from: now.Add(-span), to: now, sampleInterval: sampleInterval, bucketSeconds: bucket}
 }
 
-func hostPoint(row hostBucketRow) types.HostMetricPoint {
+func hostPoint(row database.ListHostMetricBucketsRow) types.HostMetricPoint {
 	//exhaustruct:enforce
 	return types.HostMetricPoint{
 		Timestamp:               time.Unix(row.Bucket, 0).UTC(),
@@ -155,7 +87,7 @@ func hostPoint(row hostBucketRow) types.HostMetricPoint {
 	}
 }
 
-func resourcePoint(row resourceBucketRow) types.ResourceMetricPoint {
+func resourcePoint(row database.ListProjectMetricBucketsRow) types.ResourceMetricPoint {
 	//exhaustruct:enforce
 	return types.ResourceMetricPoint{
 		Timestamp:                time.Unix(row.Bucket, 0).UTC(),
@@ -166,7 +98,7 @@ func resourcePoint(row resourceBucketRow) types.ResourceMetricPoint {
 		CPUPercent:               row.CPUPercent,
 		MemoryUsedBytes:          uint64(row.MemoryUsed),
 		MemoryLimitBytes:         uint64(row.MemoryLimit),
-		Containers:               row.Containers,
+		Containers:               int(row.Containers),
 	}
 }
 

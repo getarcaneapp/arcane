@@ -17,7 +17,7 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
-        initialisms: [id, url, aws, ecr, ssl]
+        initialisms: [id, url, aws, ecr, ssl, cpu]
         rename:
           kv: KVEntry
           s3_destination: RemoteDestination
@@ -50,6 +50,21 @@ sql:
             nullable: true
             go_type:
               type: int64
+              pointer: true
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+          - db_type: pg_catalog.float8
+            nullable: true
+            go_type:
+              type: float64
+              pointer: true
+          - db_type: float8
+            go_type:
+              type: float64
               pointer: true
           - column: events.metadata
             go_type:
