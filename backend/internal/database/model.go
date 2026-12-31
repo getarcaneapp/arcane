@@ -77,6 +77,10 @@ func JSONScan[T any](dest *T, value any) error {
 	}
 }
 
+func (JSON) GormDataType() string {
+	return "text"
+}
+
 func (j JSON) Value() (driver.Value, error) {
 	return JSONValue(j == nil, j)
 }

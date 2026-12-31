@@ -37,14 +37,14 @@ func TestActivityServicePruneHistoryZeroRetentionDisablesAgeCleanup(t *testing.T
 	require.NoError(t, err)
 
 	oldEndedAt := time.Now().Add(-((time.Duration(defaultActivityRetentionDays) * 24 * time.Hour) + time.Hour))
-	require.NoError(t, db.Model(&Activity{}).Where("id = ?", created.ID).Update("ended_at", oldEndedAt).Error)
+	require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", created.ID).Update("ended_at", oldEndedAt).Error)
 
 	deleted, err := service.PruneHistory(ctx, 0, 0)
 	require.NoError(t, err)
 	require.Zero(t, deleted)
 
 	var activityCount int64
-	require.NoError(t, db.Model(&Activity{}).Where("id = ?", created.ID).Count(&activityCount).Error)
+	require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", created.ID).Count(&activityCount).Error)
 	require.EqualValues(t, 1, activityCount)
 }
 
@@ -72,7 +72,7 @@ func TestActivityServiceDeleteHistoryPreservesActiveActivities(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
 
-	var remaining []Activity
+	var remaining []database.Activity
 	require.NoError(t, db.Order("id").Find(&remaining).Error)
 	require.Len(t, remaining, 2)
 	require.ElementsMatch(t, []string{running.ID, remoteCompleted.ID}, []string{remaining[0].ID, remaining[1].ID})
@@ -88,7 +88,7 @@ func TestActivityServicePruneHistoryByAgeAndCount(t *testing.T) {
 	_, err = service.CompleteActivity(ctx, oldActivity.ID, types.ActivityStatusSuccess, "old", nil)
 	require.NoError(t, err)
 	oldTime := time.Now().Add(-48 * time.Hour)
-	require.NoError(t, db.Model(&Activity{}).Where("id = ?", oldActivity.ID).Updates(map[string]any{
+	require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", oldActivity.ID).Updates(map[string]any{
 		"ended_at":   oldTime,
 		"updated_at": oldTime,
 	}).Error)
@@ -99,7 +99,7 @@ func TestActivityServicePruneHistoryByAgeAndCount(t *testing.T) {
 		_, completeErr := service.CompleteActivity(ctx, item.ID, types.ActivityStatusSuccess, "done", nil)
 		require.NoError(t, completeErr)
 		stamp := time.Now().Add(time.Duration(i) * time.Minute)
-		require.NoError(t, db.Model(&Activity{}).Where("id = ?", item.ID).Updates(map[string]any{
+		require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", item.ID).Updates(map[string]any{
 			"ended_at":   stamp,
 			"updated_at": stamp,
 		}).Error)
@@ -113,17 +113,17 @@ func TestActivityServicePruneHistoryByAgeAndCount(t *testing.T) {
 	require.EqualValues(t, 2, deleted)
 
 	var terminalRemoteCount int64
-	require.NoError(t, db.Model(&Activity{}).
+	require.NoError(t, db.Model(&database.Activity{}).
 		Where("environment_id = ? AND status IN ?", "remote-1", terminalActivityStatuses).
 		Count(&terminalRemoteCount).Error)
 	require.EqualValues(t, 2, terminalRemoteCount)
 
 	var runningCount int64
-	require.NoError(t, db.Model(&Activity{}).Where("id = ?", running.ID).Count(&runningCount).Error)
+	require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", running.ID).Count(&runningCount).Error)
 	require.EqualValues(t, 1, runningCount)
 
 	var oldCount int64
-	require.NoError(t, db.Model(&Activity{}).Where("id = ?", oldActivity.ID).Count(&oldCount).Error)
+	require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", oldActivity.ID).Count(&oldCount).Error)
 	require.Zero(t, oldCount)
 }
 
@@ -193,7 +193,7 @@ func TestActivityServiceFailStaleImageUpdateChecks(t *testing.T) {
 
 	oldStartedAt := time.Now().Add(-7 * time.Hour)
 	for _, id := range []string{staleCheck.ID, staleOtherType.ID, completedCheck.ID} {
-		require.NoError(t, db.Model(&Activity{}).Where("id = ?", id).Updates(map[string]any{
+		require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", id).Updates(map[string]any{
 			"started_at": oldStartedAt,
 			"updated_at": oldStartedAt,
 		}).Error)
@@ -203,28 +203,28 @@ func TestActivityServiceFailStaleImageUpdateChecks(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, failed)
 
-	var stale Activity
+	var stale database.Activity
 	require.NoError(t, db.First(&stale, "id = ?", staleCheck.ID).Error)
-	require.Equal(t, types.ActivityStatusFailed, stale.Status)
+	require.Equal(t, string(types.ActivityStatusFailed), stale.Status)
 	require.NotNil(t, stale.EndedAt)
 	require.NotNil(t, stale.DurationMs)
-	require.Contains(t, stale.LatestMessage, "stale")
+	require.Contains(t, *stale.LatestMessage, "stale")
 	require.NotNil(t, stale.Error)
 	require.Contains(t, *stale.Error, "stale")
 
-	var fresh Activity
+	var fresh database.Activity
 	require.NoError(t, db.First(&fresh, "id = ?", freshCheck.ID).Error)
-	require.Equal(t, types.ActivityStatusRunning, fresh.Status)
+	require.Equal(t, string(types.ActivityStatusRunning), fresh.Status)
 	require.Nil(t, fresh.EndedAt)
 
-	var other Activity
+	var other database.Activity
 	require.NoError(t, db.First(&other, "id = ?", staleOtherType.ID).Error)
-	require.Equal(t, types.ActivityStatusRunning, other.Status)
+	require.Equal(t, string(types.ActivityStatusRunning), other.Status)
 	require.Nil(t, other.EndedAt)
 
-	var completed Activity
+	var completed database.Activity
 	require.NoError(t, db.First(&completed, "id = ?", completedCheck.ID).Error)
-	require.Equal(t, types.ActivityStatusSuccess, completed.Status)
+	require.Equal(t, string(types.ActivityStatusSuccess), completed.Status)
 }
 
 func TestActivityServiceFailAbandonedActivities(t *testing.T) {
@@ -252,7 +252,7 @@ func TestActivityServiceFailAbandonedActivities(t *testing.T) {
 	require.NoError(t, err)
 
 	backdated := time.Now().Add(-10 * time.Minute)
-	require.NoError(t, db.Model(&Activity{}).
+	require.NoError(t, db.Model(&database.Activity{}).
 		Where("id IN ?", []string{abandoned.ID, tracked.ID}).
 		Update("started_at", backdated).Error)
 	_ = service.Track(ctx, tracked.ID)
@@ -261,19 +261,19 @@ func TestActivityServiceFailAbandonedActivities(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, swept)
 
-	var abandonedRow Activity
+	var abandonedRow database.Activity
 	require.NoError(t, db.First(&abandonedRow, "id = ?", abandoned.ID).Error)
-	require.Equal(t, types.ActivityStatusFailed, abandonedRow.Status)
+	require.Equal(t, string(types.ActivityStatusFailed), abandonedRow.Status)
 	require.NotNil(t, abandonedRow.EndedAt)
-	require.Contains(t, abandonedRow.LatestMessage, "worker is no longer running")
+	require.Contains(t, *abandonedRow.LatestMessage, "worker is no longer running")
 
-	var trackedRow Activity
+	var trackedRow database.Activity
 	require.NoError(t, db.First(&trackedRow, "id = ?", tracked.ID).Error)
-	require.Equal(t, types.ActivityStatusRunning, trackedRow.Status)
+	require.Equal(t, string(types.ActivityStatusRunning), trackedRow.Status)
 
-	var freshRow Activity
+	var freshRow database.Activity
 	require.NoError(t, db.First(&freshRow, "id = ?", fresh.ID).Error)
-	require.Equal(t, types.ActivityStatusRunning, freshRow.Status)
+	require.Equal(t, string(types.ActivityStatusRunning), freshRow.Status)
 }
 
 func TestActivityServiceResolveStaleAutoUpdateActivities(t *testing.T) {
@@ -307,21 +307,21 @@ func TestActivityServiceResolveStaleAutoUpdateActivities(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, resolved)
 
-	var selfUpdated Activity
+	var selfUpdated database.Activity
 	require.NoError(t, db.First(&selfUpdated, "id = ?", selfUpdateRun.ID).Error)
-	require.Equal(t, types.ActivityStatusSuccess, selfUpdated.Status)
+	require.Equal(t, string(types.ActivityStatusSuccess), selfUpdated.Status)
 	require.NotNil(t, selfUpdated.EndedAt)
-	require.Contains(t, selfUpdated.LatestMessage, "restarted with the updated image")
+	require.Contains(t, *selfUpdated.LatestMessage, "restarted with the updated image")
 	require.Equal(t, false, selfUpdated.Metadata["dryRun"])
 
-	var interrupted Activity
+	var interrupted database.Activity
 	require.NoError(t, db.First(&interrupted, "id = ?", interruptedRun.ID).Error)
-	require.Equal(t, types.ActivityStatusFailed, interrupted.Status)
-	require.Contains(t, interrupted.LatestMessage, "interrupted")
+	require.Equal(t, string(types.ActivityStatusFailed), interrupted.Status)
+	require.Contains(t, *interrupted.LatestMessage, "interrupted")
 
-	var other Activity
+	var other database.Activity
 	require.NoError(t, db.First(&other, "id = ?", otherType.ID).Error)
-	require.Equal(t, types.ActivityStatusRunning, other.Status)
+	require.Equal(t, string(types.ActivityStatusRunning), other.Status)
 }
 
 func TestJobSummaryReopensAndRejectsStaleSnapshots(t *testing.T) {
@@ -345,7 +345,7 @@ func TestJobSummaryReopensAndRejectsStaleSnapshots(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, count)
 	run.EnvironmentID = "remote"
-	var legacy Activity
+	var legacy database.Activity
 	require.NoError(t, db.First(&legacy, "id = ?", run.ActivityID).Error)
 	legacy.Metadata["environmentId"] = "remote"
 	require.NoError(t, db.Model(&legacy).Update("metadata", legacy.Metadata).Error)
@@ -393,22 +393,22 @@ func TestJobActivityVisibilityFiltersBeforePagination(t *testing.T) {
 	for _, environmentID := range []string{"0", "private"} {
 		require.NoError(
 			t,
-			db.Create(&Activity{
+			db.Create(&database.Activity{
 				ID:            environmentID + "-job",
 				EnvironmentID: environmentID,
-				Type:          types.ActivityTypeJobRun,
-				Status:        types.ActivityStatusSuccess,
+				Type:          string(types.ActivityTypeJobRun),
+				Status:        string(types.ActivityStatusSuccess),
 				StartedAt:     time.Now(),
 				Metadata:      database.JSON{"environmentId": environmentID},
 			}).Error,
 		)
 		require.NoError(
 			t,
-			db.Create(&Activity{
+			db.Create(&database.Activity{
 				ID:            environmentID + "-pull",
 				EnvironmentID: environmentID,
-				Type:          types.ActivityTypeImagePull,
-				Status:        types.ActivityStatusSuccess,
+				Type:          string(types.ActivityTypeImagePull),
+				Status:        string(types.ActivityStatusSuccess),
 				StartedAt:     time.Now(),
 			}).Error,
 		)
@@ -455,7 +455,7 @@ func TestJobActivityVisibilityFiltersBeforePagination(t *testing.T) {
 	deleted, err := service.DeleteHistory(ctx, "private")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
-	require.NoError(t, db.First(&Activity{}, "id = ?", "private-job").Error)
+	require.NoError(t, db.First(&database.Activity{}, "id = ?", "private-job").Error)
 	deleted, err = service.DeleteHistory(ctx, "0")
 	require.NoError(t, err)
 	require.EqualValues(t, 2, deleted)
@@ -475,6 +475,6 @@ func TestActivityService_StartActivityWithIDIsIdempotent(t *testing.T) {
 	require.Equal(t, "first", again.LatestMessage)
 
 	var count int64
-	require.NoError(t, db.Model(&Activity{}).Where("id = ?", "workflow-activity").Count(&count).Error)
+	require.NoError(t, db.Model(&database.Activity{}).Where("id = ?", "workflow-activity").Count(&count).Error)
 	require.Equal(t, int64(1), count)
 }

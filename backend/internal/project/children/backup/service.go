@@ -3,6 +3,7 @@ package backup
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -1764,11 +1765,11 @@ func (s *Service) recoverRestore(ctx context.Context, input restoreRun, activity
 	if index < 0 {
 		return errors.New("the restore was interrupted by a restart before it changed the project; nothing was restored")
 	}
-	var settled int64
-	if err := s.deps.DB.WithContext(ctx).Table("activities").Where("id = ? AND status = ?", activityID, types.ActivityStatusFailed).Count(&settled).Error; err != nil {
-		return err
+	entry, loadErr := s.deps.DB.GetActivity(ctx, activityID)
+	if loadErr != nil && !errors.Is(loadErr, sql.ErrNoRows) {
+		return loadErr
 	}
-	if settled > 0 {
+	if entry.Status == string(types.ActivityStatusFailed) {
 		return errors.New("the restore was interrupted by a system restore; the project was left as it is")
 	}
 	var recorded restorePlan

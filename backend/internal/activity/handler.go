@@ -3,6 +3,7 @@ package activity
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -151,7 +151,7 @@ func (h *ActivityHandler) GetActivity(ctx context.Context, input *GetActivityInp
 
 	detail, err := h.activityService.GetActivityDetail(ctx, input.EnvironmentID, input.ActivityID, input.Limit)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			if input.EnvironmentID != "0" {
 				path := fmt.Sprintf("/api/agents/0/activities/%s?limit=%d", url.PathEscape(input.ActivityID), input.Limit)
 				out, proxyErr := h.environment.ProxyJSONRequest.JSON[types.ApiResponse[types.ActivityDetail]](ctx, input.EnvironmentID, http.MethodGet, path, nil)
@@ -215,7 +215,7 @@ func (h *ActivityHandler) CancelActivity(ctx context.Context, input *ActivityAct
 	cancelled, err := h.activityService.CancelActivity(ctx, input.EnvironmentID, input.ActivityID, requestedBy)
 	if err != nil {
 		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
+		case errors.Is(err, sql.ErrNoRows):
 			if input.EnvironmentID != "0" {
 				path := fmt.Sprintf("/api/agents/0/activities/%s?action=cancel", url.PathEscape(input.ActivityID))
 				if requestedBy != "" {

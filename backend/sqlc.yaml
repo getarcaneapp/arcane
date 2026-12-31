@@ -46,6 +46,12 @@ sql:
             nullable: true
             go_type:
               type: IDs
+          - db_type: json
+            go_type:
+              type: JSON
+          - db_type: pg_catalog.json
+            go_type:
+              type: JSON
           - db_type: pg_catalog.int8
             nullable: true
             go_type:
@@ -153,3 +159,13 @@ sql:
           - column: providers.last_skipped_key_count
             go_type:
               type: int
+          - column: activities.progress
+            go_type:
+              type: int
+              pointer: true
+          - column: activities.metadata
+            go_type:
+              type: JSON
+          - column: activity_messages.payload
+            go_type:
+              type: JSON

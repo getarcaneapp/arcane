@@ -11,7 +11,6 @@ import (
 
 	mobyMount "github.com/moby/moby/api/types/mount"
 
-	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
@@ -30,9 +29,9 @@ func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, *databa
 		}).Error)
 	}
 	resourceType := "system_backup"
-	require.NoError(t, db.Create(&activityInternal.Activity{
-		ID: "activity-1", EnvironmentID: "0", Type: types.ActivityTypeResourceAction,
-		Status: types.ActivityStatusRunning, ResourceType: &resourceType,
+	require.NoError(t, db.Create(&database.Activity{
+		ID: "activity-1", EnvironmentID: "0", Type: string(types.ActivityTypeResourceAction),
+		Status: string(types.ActivityStatusRunning), ResourceType: &resourceType,
 		StartedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
 	}).Error)
 	var path string
@@ -73,9 +72,9 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 	require.Equal(t, systemInternal.SystemBackupTriggerSafety, safety.Trigger)
 	require.Equal(t, "safety-snapshot", safety.LocalSnapshotID)
 	require.EqualValues(t, 4321, safety.Size)
-	var entry activityInternal.Activity
+	var entry database.Activity
 	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
-	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
+	require.Equal(t, string(types.ActivityStatusSuccess), entry.Status)
 	projectsSetting, err := db.GetSetting(t.Context(), "projectsDirectory")
 	require.NoError(t, err)
 	require.Equal(t, "/srv/projects", projectsSetting)
@@ -101,9 +100,9 @@ func TestFinalizeRestoredBackupInternalFallsBackForLegacyManifest(t *testing.T) 
 	var newest systemInternal.SystemBackupRun
 	require.NoError(t, db.First(&newest, "id = ?", "newest").Error)
 	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, newest.Status)
-	var entry activityInternal.Activity
+	var entry database.Activity
 	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
-	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
+	require.Equal(t, string(types.ActivityStatusSuccess), entry.Status)
 }
 
 func countingArcane(restarts *int) arcaneContainer {

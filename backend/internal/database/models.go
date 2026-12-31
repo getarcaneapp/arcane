@@ -10,6 +10,40 @@ import (
 	types "getarcane.dev/types/v3"
 )
 
+type Activity struct {
+	ID                   string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	EnvironmentID        string
+	Type                 string
+	Status               string
+	ResourceType         *string
+	ResourceID           *string
+	ResourceName         *string
+	Progress             *int
+	Step                 *string
+	LatestMessage        *string
+	StartedByUserID      *string
+	StartedByUsername    *string
+	StartedByDisplayName *string
+	StartedAt            time.Time
+	EndedAt              *time.Time
+	DurationMs           *int64
+	Error                *string
+	Metadata             JSON
+	BatchID              *string
+}
+
+type ActivityMessage struct {
+	ID         string
+	CreatedAt  time.Time
+	UpdatedAt  *time.Time
+	ActivityID string
+	Level      string
+	Message    string
+	Payload    JSON
+}
+
 type ApiKey struct {
 	ID            string
 	Name          string

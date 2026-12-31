@@ -28,7 +28,6 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/cli/upgrade"
-	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
@@ -340,7 +339,7 @@ func preserveSafetyBackup(db *gorm.DB, safetyBackup *types.RecoverySafetyBackup)
 }
 
 func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
-	var entry activityInternal.Activity
+	var entry database.Activity
 	query := db.Where("status = ?", types.ActivityStatusRunning)
 	if strings.TrimSpace(activityID) != "" {
 		query = query.Where("id = ?", activityID)
@@ -355,7 +354,7 @@ func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
 		return err
 	}
 	now := time.Now().UTC()
-	return db.Model(&activityInternal.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
+	return db.Model(&database.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
 		"status": types.ActivityStatusSuccess, "progress": 100, "step": "System backup completed",
 		"latest_message": "Arcane system backup created successfully", "error": nil,
 		"ended_at": now, "duration_ms": now.Sub(entry.StartedAt).Milliseconds(),
@@ -363,7 +362,7 @@ func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
 }
 
 func failRestoredProjectRestores(db *gorm.DB) error {
-	var entries []activityInternal.Activity
+	var entries []database.Activity
 	if err := db.Where("status = ?", types.ActivityStatusRunning).Find(&entries).Error; err != nil {
 		return err
 	}
@@ -373,7 +372,7 @@ func failRestoredProjectRestores(db *gorm.DB) error {
 			continue
 		}
 		now := time.Now().UTC()
-		if err := db.Model(&activityInternal.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
+		if err := db.Model(&database.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
 			"status": types.ActivityStatusFailed, "latest_message": message, "error": message,
 			"ended_at": now, "duration_ms": now.Sub(entry.StartedAt).Milliseconds(),
 		}).Error; err != nil {
