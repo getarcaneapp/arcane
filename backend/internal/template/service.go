@@ -3,6 +3,7 @@ package template
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -25,7 +26,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -80,12 +80,13 @@ type (
 )
 
 const (
-	remoteCacheDuration      = 5 * time.Minute
-	fsSyncInterval           = 1 * time.Minute
-	maxDownloadSlugAttempts  = 100
-	maxTemplateFileBytes     = 4 << 20
-	maxTemplateRegistryBytes = 32 << 20
-	remoteIDPrefix           = "remote"
+	remoteCacheDuration       = 5 * time.Minute
+	fsSyncInterval            = 1 * time.Minute
+	maxDownloadSlugAttempts   = 100
+	maxRegistryUpdateAttempts = 5
+	maxTemplateFileBytes      = 4 << 20
+	maxTemplateRegistryBytes  = 32 << 20
+	remoteIDPrefix            = "remote"
 )
 
 var errRemoteCacheInvalidated = errors.New("remote template cache invalidated")
@@ -162,8 +163,30 @@ func (s *TemplateService) GetAllTemplates(ctx context.Context) ([]ComposeTemplat
 		slog.WarnContext(ctx, "failed to sync filesystem templates", "error", err)
 	}
 
-	var templates []ComposeTemplate
-	if err := s.db.WithContext(ctx).Omit("Content", "EnvContent").Preload("Registry").Find(&templates).Error; err != nil {
+	stored, err := s.db.ListComposeTemplates(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get local templates: %w", err)
+	}
+	templates := make([]ComposeTemplate, len(stored))
+	for i, row := range stored {
+		templates[i] = ComposeTemplate{
+			ID:                   row.ID,
+			Name:                 row.Name,
+			Description:          row.Description,
+			IsCustom:             row.IsCustom,
+			IsRemote:             row.IsRemote,
+			RegistryID:           row.RegistryID,
+			MetaVersion:          row.MetaVersion,
+			MetaAuthor:           row.MetaAuthor,
+			MetaTags:             row.MetaTags,
+			MetaRemoteURL:        row.MetaRemoteURL,
+			MetaEnvURL:           row.MetaEnvURL,
+			MetaDocumentationURL: row.MetaDocumentationURL,
+			MetaIconURL:          row.MetaIconURL,
+			MetaRegistryIconURL:  row.MetaRegistryIconURL,
+		}
+	}
+	if err = s.loadRegistries(ctx, templates); err != nil {
 		return nil, fmt.Errorf("failed to get local templates: %w", err)
 	}
 
@@ -171,10 +194,34 @@ func (s *TemplateService) GetAllTemplates(ctx context.Context) ([]ComposeTemplat
 	if err != nil {
 		slog.WarnContext(ctx, "failed to load remote templates", "error", err)
 	} else {
-		templates = append(templates, cloneRemoteTemplates(remoteTemplates)...)
+		templates = append(templates, remoteTemplates...)
 	}
 
 	return templates, nil
+}
+
+func (s *TemplateService) loadRegistries(ctx context.Context, templates []ComposeTemplate) error {
+	var ids database.IDs
+	for i := range templates {
+		if templates[i].RegistryID != nil {
+			ids = append(ids, *templates[i].RegistryID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	registries, err := s.db.ListTemplateRegistriesByID(ctx, kit.Unique(ids))
+	if err != nil {
+		return err
+	}
+	for i := range templates {
+		if index := slices.IndexFunc(registries, func(registry database.TemplateRegistry) bool {
+			return templates[i].RegistryID != nil && registry.ID == *templates[i].RegistryID
+		}); index >= 0 {
+			templates[i].Registry = &registries[index]
+		}
+	}
+	return nil
 }
 
 func (s *TemplateService) GetAllTemplatesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Template, pagination.Response, error) {
@@ -192,12 +239,7 @@ func (s *TemplateService) GetAllTemplatesPaginated(ctx context.Context, params p
 		SearchAccessors: []pagination.SearchAccessor[types.Template]{
 			func(t types.Template) (string, error) { return t.Name, nil },
 			func(t types.Template) (string, error) { return t.Description, nil },
-			func(t types.Template) (string, error) {
-				if t.Metadata != nil && len(t.Metadata.Tags) > 0 {
-					return strings.Join(t.Metadata.Tags, " "), nil
-				}
-				return "", nil
-			},
+			func(t types.Template) (string, error) { return strings.Join(t.Metadata.Tags, " "), nil },
 		},
 		SortBindings: []pagination.SortBinding[types.Template]{
 			{
@@ -244,10 +286,15 @@ func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*ComposeT
 		slog.WarnContext(ctx, "failed to sync filesystem templates", "error", err)
 	}
 
-	var template ComposeTemplate
-	if err := s.db.WithContext(ctx).Preload("Registry").Where("id = ?", id).First(&template).Error; err == nil {
-		return &template, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	stored, err := s.db.GetComposeTemplate(ctx, id)
+	if err == nil {
+		found := []ComposeTemplate{{ComposeTemplate: stored}}
+		if registryErr := s.loadRegistries(ctx, found); registryErr != nil {
+			return nil, fmt.Errorf("failed to query local template: %w", registryErr)
+		}
+		return &found[0], nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("failed to query local template: %w", err)
 	}
 
@@ -258,7 +305,7 @@ func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*ComposeT
 
 	matchesID := func(t ComposeTemplate) bool { return t.ID == id }
 	if i := slices.IndexFunc(templates, matchesID); i >= 0 {
-		return &cloneRemoteTemplates(templates[i : i+1])[0], nil
+		return new(templates[i]), nil
 	}
 
 	// Force-refresh remote IDs (remote:registry:slug) on a miss; the cache may be stale.
@@ -269,7 +316,7 @@ func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*ComposeT
 			return nil, fmt.Errorf("template %q not found and registry refresh failed: %w", id, refreshErr)
 		}
 		if i := slices.IndexFunc(refreshed, matchesID); i >= 0 {
-			return &cloneRemoteTemplates(refreshed[i : i+1])[0], nil
+			return new(refreshed[i]), nil
 		}
 		notFoundErr := fmt.Errorf("template %q not found in any registered registry (cache size=%d after refresh)", id, len(refreshed))
 		return nil, common.Classify(common.ErrTemplateNotFound, fmt.Errorf("template not found: %w", notFoundErr))
@@ -278,23 +325,28 @@ func (s *TemplateService) GetTemplate(ctx context.Context, id string) (*ComposeT
 	return nil, common.Classify(common.ErrTemplateNotFound, errors.New("template not found"))
 }
 
-func (s *TemplateService) CreateTemplate(ctx context.Context, template *ComposeTemplate) error {
-	if err := normalization.Normalize(template); err != nil {
-		return common.Classify(common.ErrValidation, err)
+func (s *TemplateService) CreateTemplate(ctx context.Context, req types.Template) (*ComposeTemplate, error) {
+	if err := normalization.Normalize(&req.BaseTemplate); err != nil {
+		return nil, common.Classify(common.ErrValidation, err)
 	}
-	if template.Name == "" {
-		return common.Classify(common.ErrValidation, errors.New("template name is required"))
+	if req.Name == "" {
+		return nil, common.Classify(common.ErrValidation, errors.New("template name is required"))
 	}
-	template.ID = cmp.Or(template.ID, uuid.New().String())
-	template.IsCustom = true
-	template.IsRemote = false
-	setTemplateIconURL(template, projects.ResolveTemplateIconURL(ctx, template.Content, kit.FromPtr(template.EnvContent)))
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(template).Error; err != nil {
-			return fmt.Errorf("failed to create template: %w", err)
-		}
-		return nil
-	})
+	template := &ComposeTemplate{
+		ID:          uuid.New().String(),
+		Name:        req.Name,
+		Description: &req.Description,
+		Content:     &req.Content,
+		EnvContent:  kit.NonZeroPtr(kit.FromPtr(req.EnvContent)),
+		IsCustom:    true,
+		MetaIconURL: projects.ResolveTemplateIconURL(ctx, req.Content, kit.FromPtr(req.EnvContent)),
+		CreatedAt:   time.Now(),
+		UpdatedAt:   new(time.Now().UTC()),
+	}
+	if err := s.db.SaveComposeTemplate(ctx, database.SaveComposeTemplateParams(template.ComposeTemplate)); err != nil {
+		return nil, fmt.Errorf("failed to create template: %w", err)
+	}
+	return template, nil
 }
 
 func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req types.Template, submitted map[string]bool) error {
@@ -302,10 +354,10 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 	defer s.fsMu.Unlock()
 
 	var restoreFiles func() error
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing ComposeTemplate
-		if err := tx.Where("id = ?", id).First(&existing).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		existing, err := tx.GetComposeTemplate(ctx, id)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
 				return common.Classify(common.ErrTemplateNotFound, errors.New("template not found"))
 			}
 			return fmt.Errorf("failed to find template: %w", err)
@@ -315,13 +367,13 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 			return common.Classify(common.ErrBadRequest, errors.New("cannot update remote template"))
 		}
 
-		updates := ComposeTemplate{
+		updates := types.Template{
 			Name:        kit.Ternary(submitted["name"], req.Name, existing.Name),
-			Description: kit.Ternary(submitted["description"], req.Description, existing.Description),
-			Content:     kit.Ternary(submitted["content"], req.Content, existing.Content),
+			Description: kit.Ternary(submitted["description"], req.Description, kit.FromPtr(existing.Description)),
+			Content:     kit.Ternary(submitted["content"], req.Content, kit.FromPtr(existing.Content)),
 			EnvContent:  kit.Ternary(submitted["envContent"], req.EnvContent, existing.EnvContent),
 		}
-		if err := normalization.Normalize(&updates); err != nil {
+		if err = normalization.Normalize(&updates.BaseTemplate); err != nil {
 			return common.Classify(common.ErrValidation, err)
 		}
 		if updates.Name == "" {
@@ -335,7 +387,7 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 		}
 		if composePath != "" {
 			trimNFC := normalization.TextOptions{Trim: true, NFC: true}
-			if updates.Name != normalization.Text(existing.Name, trimNFC) || updates.Description != normalization.Text(existing.Description, trimNFC) {
+			if updates.Name != normalization.Text(existing.Name, trimNFC) || updates.Description != normalization.Text(kit.FromPtr(existing.Description), trimNFC) {
 				return common.Classify(common.ErrValidation, errors.New("the name and description of a template from the templates directory cannot be changed"))
 			}
 			var writeErr error
@@ -345,13 +397,15 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id string, req typ
 			}
 		} else {
 			existing.Name = updates.Name
-			existing.Description = updates.Description
+			existing.Description = &updates.Description
 		}
 
-		existing.Content = updates.Content
+		existing.Content = &updates.Content
 		existing.EnvContent = updates.EnvContent
-		setTemplateIconURL(&existing, projects.ResolveTemplateIconURL(ctx, existing.Content, kit.FromPtr(existing.EnvContent)))
-		if err := tx.Save(&existing).Error; err != nil {
+		// Downloaded templates fall back to their registry icon.
+		existing.MetaIconURL = cmp.Or(projects.ResolveTemplateIconURL(ctx, updates.Content, kit.FromPtr(updates.EnvContent)), existing.MetaRegistryIconURL)
+		existing.UpdatedAt = new(time.Now().UTC())
+		if err = tx.SaveComposeTemplate(ctx, database.SaveComposeTemplateParams(existing)); err != nil {
 			return fmt.Errorf("failed to update template: %w", err)
 		}
 		return nil
@@ -368,10 +422,10 @@ func (s *TemplateService) DeleteTemplate(ctx context.Context, id string) error {
 	s.fsMu.Lock()
 	defer s.fsMu.Unlock()
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing ComposeTemplate
-		if err := tx.Where("id = ?", id).First(&existing).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		existing, err := tx.GetComposeTemplate(ctx, id)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
 				return common.Classify(common.ErrTemplateNotFound, errors.New("template not found"))
 			}
 			return fmt.Errorf("failed to find template: %w", err)
@@ -390,14 +444,14 @@ func (s *TemplateService) DeleteTemplate(ctx context.Context, id string) error {
 				return fmt.Errorf("failed to delete template directory: %w", removeAllErr)
 			}
 		}
-		if deleteTemplateErr := tx.Delete(&existing).Error; deleteTemplateErr != nil {
+		if deleteTemplateErr := tx.DeleteComposeTemplate(ctx, id); deleteTemplateErr != nil {
 			return fmt.Errorf("failed to delete template: %w", deleteTemplateErr)
 		}
 		return nil
 	})
 }
 
-func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *ComposeTemplate) (baseDir, folder, composePath string, err error) {
+func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *database.ComposeTemplate) (baseDir, folder, composePath string, err error) {
 	baseDir, err = paths.GetTemplatesDirectory(ctx, strings.TrimSpace(s.settingsService.GetStringSetting(ctx, "templatesDirectory")))
 	if err != nil {
 		return "", "", "", fmt.Errorf("failed to get templates directory: %w", err)
@@ -408,7 +462,7 @@ func (s *TemplateService) importedTemplateFolder(ctx context.Context, tpl *Compo
 		return baseDir, "", "", nil
 	}
 	detected, detectErr := projects.DetectComposeFile(ctx, "", filepath.Join(baseDir, tpl.Name))
-	if detectErr != nil || tpl.Description != "Imported from "+detected {
+	if detectErr != nil || kit.FromPtr(tpl.Description) != "Imported from "+detected {
 		return baseDir, "", "", nil
 	}
 	return baseDir, entry.Path, detected, nil
@@ -536,9 +590,8 @@ func (s *TemplateService) SaveEnvTemplate(ctx context.Context, content string) e
 	return acfs.Root{Path: baseDir}.Write(ctx, "/.env.template", []byte(content), acfs.WriteOptions{Mode: fs.FilePerm})
 }
 
-func (s *TemplateService) GetRegistries(ctx context.Context) ([]TemplateRegistry, error) {
-	var registries []TemplateRegistry
-	err := s.db.WithContext(ctx).Find(&registries).Error
+func (s *TemplateService) GetRegistries(ctx context.Context) ([]database.TemplateRegistry, error) {
+	registries, err := s.db.ListTemplateRegistries(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get registries: %w", err)
 	}
@@ -553,7 +606,7 @@ func (s *TemplateService) GetRegistryFetchErrors() map[string]string {
 	return out
 }
 
-func (s *TemplateService) CreateRegistry(ctx context.Context, registry *TemplateRegistry) error {
+func (s *TemplateService) CreateRegistry(ctx context.Context, registry *types.TemplateRegistry) error {
 	if err := normalization.Normalize(registry); err != nil {
 		return err
 	}
@@ -572,18 +625,18 @@ func (s *TemplateService) CreateRegistry(ctx context.Context, registry *Template
 	if err := normalization.Normalize(registry); err != nil {
 		return err
 	}
-	if registry.ID == "" {
-		registry.ID = uuid.New().String()
-	}
+	registry.ID = uuid.New().String()
 
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(registry).Error; err != nil {
-			return fmt.Errorf("failed to create registry: %w", err)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
+	if err := s.db.CreateTemplateRegistry(ctx, database.CreateTemplateRegistryParams{ //exhaustruct:enforce
+		ID:          registry.ID,
+		Name:        registry.Name,
+		URL:         registry.URL,
+		Enabled:     registry.Enabled,
+		Description: &registry.Description,
+		CreatedAt:   time.Now(),
+		UpdatedAt:   new(time.Now().UTC()),
+	}); err != nil {
+		return fmt.Errorf("failed to create registry: %w", err)
 	}
 
 	s.invalidateRemoteCache()
@@ -594,19 +647,29 @@ func (s *TemplateService) UpdateRegistry(ctx context.Context, id string, req typ
 	if err := normalization.Normalize(&req); err != nil {
 		return err
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing TemplateRegistry
-		if err := tx.Where("id = ?", id).First(&existing).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+	for attempt := range maxRegistryUpdateAttempts {
+		var existing database.TemplateRegistry
+		var err error
+		if attempt == 0 {
+			existing, err = s.db.GetTemplateRegistry(ctx, id)
+		} else {
+			err = s.db.InTx(ctx, func(tx *database.Queries) error {
+				var readErr error
+				existing, readErr = tx.GetTemplateRegistry(ctx, id)
+				return readErr
+			})
+		}
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
 				return common.Classify(common.ErrNotFound, errors.New("registry not found"))
 			}
 			return fmt.Errorf("failed to find registry: %w", err)
 		}
 
-		updates := &TemplateRegistry{
+		updates := &types.TemplateRegistry{
 			Name:        kit.Ternary(submitted["name"], req.Name, existing.Name),
 			URL:         kit.Ternary(submitted["url"], req.URL, existing.URL),
-			Description: kit.Ternary(submitted["description"], req.Description, existing.Description),
+			Description: kit.Ternary(submitted["description"], req.Description, kit.FromPtr(existing.Description)),
 			Enabled:     kit.Ternary(submitted["enabled"], req.Enabled, existing.Enabled),
 		}
 		if updates.URL == "" {
@@ -614,48 +677,48 @@ func (s *TemplateService) UpdateRegistry(ctx context.Context, id string, req typ
 		}
 
 		// Hydrate blank fields from the manifest; a changed URL must yield them.
-		urlChanged := updates.URL != "" && updates.URL != existing.URL
-		manifestURL := cmp.Or(updates.URL, existing.URL)
-		if (urlChanged || updates.Name == "" || updates.Description == "") && manifestURL != "" {
-			if manifest, err := s.fetchRegistryManifest(ctx, manifestURL); err == nil {
+		if updates.Name == "" || updates.Description == "" {
+			if manifest, manifestErr := s.fetchRegistryManifest(ctx, updates.URL); manifestErr == nil {
 				updates.Name = cmp.Or(updates.Name, manifest.Name)
 				updates.Description = cmp.Or(updates.Description, manifest.Description)
-			} else if urlChanged && (updates.Name == "" || updates.Description == "") {
-				return fmt.Errorf("failed to fetch registry manifest: %w", err)
+			} else if updates.URL != existing.URL {
+				return fmt.Errorf("failed to fetch registry manifest: %w", manifestErr)
 			}
 		}
+		if normalizeErr := normalization.Normalize(updates); normalizeErr != nil {
+			return normalizeErr
+		}
 
-		if err := normalization.Normalize(updates); err != nil {
+		updated, err := s.db.UpdateTemplateRegistry(ctx, database.UpdateTemplateRegistryParams{ //exhaustruct:enforce
+			Name:                updates.Name,
+			URL:                 updates.URL,
+			Enabled:             updates.Enabled,
+			Description:         &updates.Description,
+			UpdatedAt:           new(time.Now().UTC()),
+			ID:                  id,
+			PreviousName:        existing.Name,
+			PreviousURL:         existing.URL,
+			PreviousEnabled:     existing.Enabled,
+			PreviousDescription: existing.Description,
+		})
+		if err != nil {
 			return err
 		}
-		if err := tx.Model(&TemplateRegistry{}).Where("id = ?", id).
-			Select("Name", "URL", "Description", "Enabled").
-			Updates(updates).Error; err != nil {
-			return err
+		if updated > 0 {
+			s.invalidateRemoteCache()
+			return nil
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
-
-	s.invalidateRemoteCache()
-	return nil
+	return common.Classify(common.ErrConflict, errors.New("the registry was changed by another request, please try again"))
 }
 
 func (s *TemplateService) DeleteRegistry(ctx context.Context, id string) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Where("id = ?", id).Delete(&TemplateRegistry{})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return common.Classify(common.ErrNotFound, errors.New("registry not found"))
-		}
-		return nil
-	})
+	deleted, err := s.db.DeleteTemplateRegistry(ctx, id)
 	if err != nil {
 		return err
+	}
+	if deleted == 0 {
+		return common.Classify(common.ErrNotFound, errors.New("registry not found"))
 	}
 
 	s.invalidateRemoteCache()
@@ -768,7 +831,7 @@ func (s *TemplateService) FetchRaw(ctx context.Context, rawURL string) ([]byte, 
 	return body, nil
 }
 
-func (s *TemplateService) fetchRegistryTemplates(ctx context.Context, reg *TemplateRegistry, generation uint64) (templates []ComposeTemplate, err error) {
+func (s *TemplateService) fetchRegistryTemplates(ctx context.Context, reg *database.TemplateRegistry, generation uint64) (templates []ComposeTemplate, err error) {
 	registryHost := ""
 	if parsedURL, parseErr := url.Parse(reg.URL); parseErr == nil {
 		registryHost = parsedURL.Host
@@ -807,7 +870,7 @@ func (s *TemplateService) fetchRegistryTemplates(ctx context.Context, reg *Templ
 	span.SetAttributes(attribute.Bool("arcane.template.not_modified", resp.StatusCode == http.StatusNotModified))
 	if resp.StatusCode == http.StatusNotModified {
 		if fetchMeta != nil {
-			return cloneRemoteTemplates(fetchMeta.Templates), nil
+			return fetchMeta.Templates, nil
 		}
 		return nil, errors.New("received 304 without cached data")
 	}
@@ -831,28 +894,26 @@ func (s *TemplateService) fetchRegistryTemplates(ctx context.Context, reg *Templ
 	templates = make([]ComposeTemplate, 0, len(regDTO.Templates))
 	for _, remote := range regDTO.Templates {
 		templates = append(templates, ComposeTemplate{
-			ID:          fmt.Sprintf("%s:%s:%s", remoteIDPrefix, reg.ID, remote.ID),
-			Name:        remote.Name,
-			Description: remote.Description,
-			IsRemote:    true,
-			RegistryID:  kit.NonZeroPtr(strings.TrimSpace(reg.ID)),
-			Registry:    kit.PointerToOption(reg).ToPointer(),
-			Metadata: &ComposeTemplateMetadata{
-				Version:          kit.NonZeroPtr(strings.TrimSpace(remote.Version)),
-				Author:           kit.NonZeroPtr(strings.TrimSpace(remote.Author)),
-				Tags:             remote.Tags,
-				RemoteURL:        kit.NonZeroPtr(strings.TrimSpace(remote.ComposeURL)),
-				EnvURL:           kit.NonZeroPtr(strings.TrimSpace(remote.EnvURL)),
-				DocumentationURL: kit.NonZeroPtr(strings.TrimSpace(remote.DocumentationURL)),
-				IconURL:          kit.NonZeroPtr(strings.TrimSpace(remote.IconURL)),
-				RegistryIconURL:  kit.NonZeroPtr(strings.TrimSpace(remote.IconURL)),
-			},
+			ID:                   fmt.Sprintf("%s:%s:%s", remoteIDPrefix, reg.ID, remote.ID),
+			Name:                 remote.Name,
+			Description:          &remote.Description,
+			IsRemote:             true,
+			RegistryID:           kit.NonZeroPtr(strings.TrimSpace(reg.ID)),
+			Registry:             reg,
+			MetaVersion:          kit.NonZeroPtr(strings.TrimSpace(remote.Version)),
+			MetaAuthor:           kit.NonZeroPtr(strings.TrimSpace(remote.Author)),
+			MetaTags:             remote.Tags,
+			MetaRemoteURL:        kit.NonZeroPtr(strings.TrimSpace(remote.ComposeURL)),
+			MetaEnvURL:           kit.NonZeroPtr(strings.TrimSpace(remote.EnvURL)),
+			MetaDocumentationURL: kit.NonZeroPtr(strings.TrimSpace(remote.DocumentationURL)),
+			MetaIconURL:          kit.NonZeroPtr(strings.TrimSpace(remote.IconURL)),
+			MetaRegistryIconURL:  kit.NonZeroPtr(strings.TrimSpace(remote.IconURL)),
 		})
 	}
 
 	newMeta := &registryFetchMeta{
 		LastModified: resp.Header.Get("Last-Modified"),
-		Templates:    cloneRemoteTemplates(templates),
+		Templates:    templates,
 	}
 	s.registryMu.Lock()
 	if generation != s.remoteGeneration.Load() {
@@ -882,9 +943,9 @@ func (s *TemplateService) fetchRegistryManifest(ctx context.Context, rawURL stri
 
 func (s *TemplateService) FetchTemplateContent(ctx context.Context, template *ComposeTemplate) (composeContent, envContent string, err error) {
 	if !template.IsRemote {
-		return template.Content, kit.FromPtr(template.EnvContent), nil
+		return kit.FromPtr(template.Content), kit.FromPtr(template.EnvContent), nil
 	}
-	remoteURL := kit.FromPtr(kit.FromPtr(template.Metadata).RemoteURL)
+	remoteURL := kit.FromPtr(template.MetaRemoteURL)
 	if strings.TrimSpace(remoteURL) == "" {
 		return "", "", fmt.Errorf("remote template %q is missing compose_url in registry metadata", template.ID)
 	}
@@ -899,7 +960,7 @@ func (s *TemplateService) FetchTemplateContent(ctx context.Context, template *Co
 		composeBody, envBody []byte
 		envErr               error
 	)
-	envURL := kit.FromPtr(template.Metadata.EnvURL)
+	envURL := kit.FromPtr(template.MetaEnvURL)
 	g, groupCtx := errgroup.WithContext(ctx)
 	g.Go(func() (workerErr error) {
 		defer concurrency.RecoverToError(&workerErr, "template compose fetch")
@@ -982,8 +1043,8 @@ func (s *TemplateService) DownloadTemplate(ctx context.Context, remoteTemplate *
 	defer s.fsMu.Unlock()
 
 	var resultTemplate *ComposeTemplate
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		slug, existing, targetErr := resolveDownloadTarget(ctx, tx, templatesDir, base, strings.TrimSpace(kit.FromPtr(kit.FromPtr(remoteTemplate.Metadata).RemoteURL)))
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		slug, existing, targetErr := resolveDownloadTarget(ctx, tx, templatesDir, base, strings.TrimSpace(kit.FromPtr(remoteTemplate.MetaRemoteURL)))
 		if targetErr != nil {
 			return targetErr
 		}
@@ -998,30 +1059,36 @@ func (s *TemplateService) DownloadTemplate(ctx context.Context, remoteTemplate *
 			return writeErr
 		}
 
-		if existing != nil {
-			existing.Content = composeContent
-			existing.EnvContent = envPtr
-			existing.Metadata = cloneTemplateMetadata(remoteTemplate.Metadata)
-			if saveErr := tx.Save(existing).Error; saveErr != nil {
-				return fmt.Errorf("failed to update existing local template: %w", saveErr)
+		if existing == nil {
+			existing = &database.ComposeTemplate{
+				ID:          uuid.New().String(),
+				Name:        slug,
+				Description: new(fmt.Sprintf("Imported from %s/compose.yaml", dir)),
+				IsCustom:    true,
+				CreatedAt:   time.Now(),
 			}
-			resultTemplate = existing
-			return nil
 		}
-
-		localTemplate := &ComposeTemplate{
-			ID:          uuid.New().String(),
-			Name:        slug,
-			Description: fmt.Sprintf("Imported from %s/compose.yaml", dir),
-			Content:     composeContent,
-			EnvContent:  envPtr,
-			IsCustom:    true,
-			Metadata:    cloneTemplateMetadata(remoteTemplate.Metadata),
+		resultTemplate = &ComposeTemplate{
+			ID:                   existing.ID,
+			Name:                 existing.Name,
+			Description:          existing.Description,
+			Content:              &composeContent,
+			EnvContent:           envPtr,
+			IsCustom:             existing.IsCustom,
+			MetaVersion:          remoteTemplate.MetaVersion,
+			MetaAuthor:           remoteTemplate.MetaAuthor,
+			MetaTags:             remoteTemplate.MetaTags,
+			MetaRemoteURL:        remoteTemplate.MetaRemoteURL,
+			MetaEnvURL:           remoteTemplate.MetaEnvURL,
+			MetaDocumentationURL: remoteTemplate.MetaDocumentationURL,
+			MetaIconURL:          remoteTemplate.MetaIconURL,
+			CreatedAt:            existing.CreatedAt,
+			UpdatedAt:            new(time.Now().UTC()),
+			MetaRegistryIconURL:  remoteTemplate.MetaRegistryIconURL,
 		}
-		if createErr := tx.Create(localTemplate).Error; createErr != nil {
-			return fmt.Errorf("failed to save local template: %w", createErr)
+		if saveErr := tx.SaveComposeTemplate(ctx, database.SaveComposeTemplateParams(resultTemplate.ComposeTemplate)); saveErr != nil {
+			return fmt.Errorf("failed to save local template: %w", saveErr)
 		}
-		resultTemplate = localTemplate
 		return nil
 	})
 	if err != nil {
@@ -1030,17 +1097,15 @@ func (s *TemplateService) DownloadTemplate(ctx context.Context, remoteTemplate *
 	return resultTemplate, nil
 }
 
-func resolveDownloadTarget(ctx context.Context, tx *gorm.DB, templatesDir, base, remoteURL string) (string, *ComposeTemplate, error) {
+func resolveDownloadTarget(ctx context.Context, tx *database.Queries, templatesDir, base, remoteURL string) (string, *database.ComposeTemplate, error) {
 	if remoteURL != "" {
 		prefix := "Imported from " + filepath.Join(templatesDir, base)
-		var owned []ComposeTemplate
-		if findErr := tx.Where("is_remote = ? AND registry_id IS NULL AND description LIKE ? AND meta_remote_url = ?", false, prefix+"%", remoteURL).
-			Order("created_at").
-			Find(&owned).Error; findErr != nil {
+		owned, findErr := tx.ListDownloadedTemplates(ctx, database.ListDownloadedTemplatesParams{Description: new(prefix + "%"), RemoteURL: &remoteURL})
+		if findErr != nil {
 			return "", nil, fmt.Errorf("failed to check previously downloaded template: %w", findErr)
 		}
 		for i := range owned {
-			rest, hasPrefix := strings.CutPrefix(owned[i].Description, prefix)
+			rest, hasPrefix := strings.CutPrefix(kit.FromPtr(owned[i].Description), prefix)
 			suffix, hasSuffix := strings.CutSuffix(rest, "/compose.yaml")
 			_, numberErr := strconv.Atoi(strings.TrimPrefix(suffix, "-"))
 			if hasPrefix && hasSuffix && (suffix == "" || (strings.HasPrefix(suffix, "-") && numberErr == nil)) {
@@ -1053,12 +1118,12 @@ func resolveDownloadTarget(ctx context.Context, tx *gorm.DB, templatesDir, base,
 		dir := filepath.Join(templatesDir, slug)
 		srcDesc := fmt.Sprintf("Imported from %s/compose.yaml", dir)
 
-		var rows []ComposeTemplate
-		if findErr := tx.Where("is_remote = ? AND registry_id IS NULL AND (description = ? OR name = ?)", false, srcDesc, slug).Find(&rows).Error; findErr != nil {
+		rows, findErr := tx.ListTemplatesByFolder(ctx, database.ListTemplatesByFolderParams{Description: &srcDesc, Name: slug})
+		if findErr != nil {
 			return "", nil, fmt.Errorf("failed to check existing template: %w", findErr)
 		}
-		if owned := slices.IndexFunc(rows, func(row ComposeTemplate) bool {
-			return remoteURL != "" && row.Description == srcDesc && strings.TrimSpace(kit.FromPtr(kit.FromPtr(row.Metadata).RemoteURL)) == remoteURL
+		if owned := slices.IndexFunc(rows, func(row database.ComposeTemplate) bool {
+			return remoteURL != "" && kit.FromPtr(row.Description) == srcDesc && strings.TrimSpace(kit.FromPtr(row.MetaRemoteURL)) == remoteURL
 		}); owned >= 0 {
 			return slug, &rows[owned], nil
 		}
@@ -1075,37 +1140,6 @@ func resolveDownloadTarget(ctx context.Context, tx *gorm.DB, templatesDir, base,
 		}
 	}
 	return "template-" + uuid.New().String(), nil, nil
-}
-
-func cloneTemplateMetadata(meta *ComposeTemplateMetadata) *ComposeTemplateMetadata {
-	if meta == nil {
-		return nil
-	}
-	return &ComposeTemplateMetadata{
-		Version:          kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.Version))),
-		Author:           kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.Author))),
-		Tags:             slices.Clone(meta.Tags),
-		RemoteURL:        kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.RemoteURL))),
-		EnvURL:           kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.EnvURL))),
-		DocumentationURL: kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.DocumentationURL))),
-		IconURL:          kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.IconURL))),
-		RegistryIconURL:  kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(meta.RegistryIconURL))),
-	}
-}
-
-func cloneRemoteTemplates(items []ComposeTemplate) []ComposeTemplate {
-	if len(items) == 0 {
-		return nil
-	}
-
-	cloned := make([]ComposeTemplate, len(items))
-	for i := range items {
-		cloned[i] = items[i]
-		cloned[i].RegistryID = kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(items[i].RegistryID)))
-		cloned[i].Registry = kit.PointerToOption(items[i].Registry).ToPointer()
-		cloned[i].Metadata = cloneTemplateMetadata(items[i].Metadata)
-	}
-	return cloned
 }
 
 func (s *TemplateService) invalidateRemoteCache() {
@@ -1146,9 +1180,9 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 	}
 
 	// One query for every local template; each folder below matches in memory.
-	var localTemplates []ComposeTemplate
-	if findErr := s.db.WithContext(ctx).Where("is_remote = ? AND registry_id IS NULL", false).Order("id").Find(&localTemplates).Error; findErr != nil {
-		return fmt.Errorf("query existing templates: %w", findErr)
+	localTemplates, err := s.db.ListFolderTemplates(ctx)
+	if err != nil {
+		return fmt.Errorf("query existing templates: %w", err)
 	}
 
 	// Keep the first row in ID order for either the compose path or the imported folder name.
@@ -1156,8 +1190,8 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 	byName := make(map[string]int, len(localTemplates))
 	for i := range slices.Backward(localTemplates) {
 		tpl := &localTemplates[i]
-		if strings.HasPrefix(tpl.Description, "Imported from ") {
-			byDescription[tpl.Description] = i
+		if description := kit.FromPtr(tpl.Description); strings.HasPrefix(description, "Imported from ") {
+			byDescription[description] = i
 			byName[tpl.Name] = i
 		}
 	}
@@ -1176,7 +1210,7 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 			if i, ok := byName[ent.Name]; ok && (!exists || i < index) {
 				index, exists = i, true
 			}
-			var existing *ComposeTemplate
+			var existing *database.ComposeTemplate
 			if exists {
 				existing = &localTemplates[index]
 			}
@@ -1194,75 +1228,48 @@ func (s *TemplateService) SyncLocalTemplatesFromFilesystem(ctx context.Context) 
 	return nil
 }
 
-func (s *TemplateService) syncFolderTemplate(ctx context.Context, existing *ComposeTemplate, name, desc, compose string, envContent *string) error {
+func (s *TemplateService) syncFolderTemplate(ctx context.Context, existing *database.ComposeTemplate, name, desc, compose string, envContent *string) error {
 	iconURL := projects.ResolveTemplateIconURL(ctx, compose, kit.FromPtr(envContent))
-	if existing != nil {
-		meta := kit.FromPtr(existing.Metadata)
-		if existing.IsCustom && existing.Name == name && existing.Description == desc &&
-			existing.Content == compose && kit.PointerToOption(existing.EnvContent) == kit.PointerToOption(envContent) &&
-			kit.PointerToOption(meta.IconURL) == kit.PointerToOption(cmp.Or(iconURL, meta.RegistryIconURL)) {
-			return nil
-		}
+	if existing != nil && existing.IsCustom && existing.Name == name && kit.FromPtr(existing.Description) == desc &&
+		kit.FromPtr(existing.Content) == compose && kit.PointerToOption(existing.EnvContent) == kit.PointerToOption(envContent) &&
+		kit.PointerToOption(existing.MetaIconURL) == kit.PointerToOption(cmp.Or(iconURL, existing.MetaRegistryIconURL)) {
+		return nil
 	}
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var current ComposeTemplate
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		current := database.ComposeTemplate{ID: uuid.New().String(), CreatedAt: time.Now()}
 		if existing != nil {
 			// Reload inside the transaction to preserve concurrent metadata updates.
-			if err := tx.Where("id = ?", existing.ID).First(&current).Error; err != nil {
+			var err error
+			if current, err = tx.GetComposeTemplate(ctx, existing.ID); err != nil {
 				return fmt.Errorf("reload template %s: %w", existing.ID, err)
 			}
 		}
-		tpl := &ComposeTemplate{ //exhaustruct:enforce
-			BaseModel:   current.BaseModel,
-			EnvContent:  envContent,
-			RegistryID:  current.RegistryID,
-			Registry:    current.Registry,
-			Metadata:    current.Metadata,
-			Name:        name,
-			Description: desc,
-			Content:     compose,
-			IsCustom:    true,
-			IsRemote:    false,
+		template := database.ComposeTemplate{ //exhaustruct:enforce
+			ID:                   current.ID,
+			Name:                 name,
+			Description:          &desc,
+			Content:              &compose,
+			EnvContent:           envContent,
+			IsCustom:             true,
+			IsRemote:             false,
+			RegistryID:           current.RegistryID,
+			MetaVersion:          current.MetaVersion,
+			MetaAuthor:           current.MetaAuthor,
+			MetaTags:             current.MetaTags,
+			MetaRemoteURL:        current.MetaRemoteURL,
+			MetaEnvURL:           current.MetaEnvURL,
+			MetaDocumentationURL: current.MetaDocumentationURL,
+			MetaIconURL:          cmp.Or(iconURL, current.MetaRegistryIconURL),
+			CreatedAt:            current.CreatedAt,
+			UpdatedAt:            new(time.Now().UTC()),
+			MetaRegistryIconURL:  current.MetaRegistryIconURL,
 		}
-		setTemplateIconURL(tpl, iconURL)
-
-		if existing != nil {
-			if err := tx.Save(tpl).Error; err != nil {
-				return fmt.Errorf("update template %s: %w", tpl.ID, err)
-			}
-			return nil
-		}
-		if err := tx.Create(tpl).Error; err != nil {
-			return fmt.Errorf("insert template %s: %w", name, err)
+		if err := tx.SaveComposeTemplate(ctx, database.SaveComposeTemplateParams(template)); err != nil {
+			return fmt.Errorf("save template %s: %w", name, err)
 		}
 		return nil
 	})
-}
-
-func setTemplateIconURL(template *ComposeTemplate, iconURL *string) {
-	if template == nil {
-		return
-	}
-
-	if template.Metadata == nil {
-		if iconURL == nil {
-			return
-		}
-		template.Metadata = &ComposeTemplateMetadata{}
-	}
-
-	// Downloaded templates fall back to their registry icon.
-	template.Metadata.IconURL = cmp.Or(iconURL, template.Metadata.RegistryIconURL)
-	if template.Metadata.Version == nil &&
-		template.Metadata.Author == nil &&
-		len(template.Metadata.Tags) == 0 &&
-		template.Metadata.RemoteURL == nil &&
-		template.Metadata.EnvURL == nil &&
-		template.Metadata.DocumentationURL == nil &&
-		template.Metadata.IconURL == nil {
-		template.Metadata = nil
-	}
 }
 
 func (s *TemplateService) GetTemplateContentWithParsedData(ctx context.Context, id string) (*types.TemplateContent, error) {
@@ -1276,12 +1283,12 @@ func (s *TemplateService) GetTemplateContentWithParsedData(ctx context.Context, 
 		return nil, fmt.Errorf("failed to fetch template content: %w", err)
 	}
 	// Folder ownership only locks fields in the editor, so a missing templates directory must not block the preview.
-	_, _, folderComposePath, folderErr := s.importedTemplateFolder(ctx, composeTemplate)
+	_, _, folderComposePath, folderErr := s.importedTemplateFolder(ctx, &composeTemplate.ComposeTemplate)
 	if folderErr != nil {
 		slog.WarnContext(ctx, "failed to check template folder", "templateId", id, "error", folderErr)
 	}
 	if !composeTemplate.IsRemote {
-		setTemplateIconURL(composeTemplate, projects.ResolveTemplateIconURL(ctx, composeContent, envContent))
+		composeTemplate.MetaIconURL = cmp.Or(projects.ResolveTemplateIconURL(ctx, composeContent, envContent), composeTemplate.MetaRegistryIconURL)
 	}
 
 	services := projects.ParseComposeServices(ctx, composeContent)

@@ -97,5 +97,8 @@ func (s StringSlice) Value() (driver.Value, error) {
 }
 
 func (s *StringSlice) Scan(value any) error {
+	if value == "" {
+		value = nil
+	}
 	return JSONScan(s, value)
 }

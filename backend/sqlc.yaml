@@ -51,3 +51,6 @@ sql:
           - column: container_registries.repository_names
             go_type:
               type: StringSlice
+          - column: compose_templates.meta_tags
+            go_type:
+              type: StringSlice
