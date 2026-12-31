@@ -98,7 +98,7 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 	}))
 	defer server.Close()
 
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.WithContext(ctx).Create(&database.ImageUpdate{
 		ID:             imageID,
 		Repository:     "ghcr.io/getarcaneapp/arcane",
 		Tag:            "latest",

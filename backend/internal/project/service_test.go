@@ -729,7 +729,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	require.NoError(t, db.Create(projectRecord).Error)
 
 	now := time.Now().UTC().Add(-time.Hour)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:old-full",
 		Repository:     repository,
 		Tag:            "1.2.3",
@@ -738,7 +738,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		CurrentVersion: "1.2.3",
 		CheckTime:      now,
 	}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:old-short",
 		Repository:     "team/app",
 		Tag:            "1.2.3",
@@ -747,7 +747,7 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		CurrentVersion: "1.2.3",
 		CheckTime:      now.Add(time.Minute),
 	}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:build-only",
 		Repository:     buildRepository,
 		Tag:            "latest",
@@ -757,19 +757,19 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		CheckTime:      now.Add(2 * time.Minute),
 	}).Error)
 
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID: "sha256:old-source", Repository: "registry.example.com/team/tracked", Tag: "latest",
 		UpdateType: imageupdateInternal.UpdateTypeSource, HasUpdate: true, CheckTime: now,
 		CurrentVersion: "def456", LatestVersion: new("abc123"),
 	}).Error)
 
-	preview := imageupdateInternal.ImageUpdateRecord{
+	preview := database.ImageUpdate{
 		ID: "project::project-pull::tracked", ProjectID: projectRecord.ID, ServiceName: "tracked",
 		PolicyKey: imageref.UpdatePolicyKey(sourceRef, nil), UpdateType: imageupdateInternal.UpdateTypeSource,
 		HasUpdate: true, CheckTime: now, CurrentVersion: "def456", LatestVersion: new("abc123"),
 	}
 	require.NoError(t, db.Create(&preview).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID: "project::project-pull::worker", ProjectID: projectRecord.ID, ServiceName: "worker",
 		PolicyKey: preview.PolicyKey, UpdateType: imageupdateInternal.UpdateTypeSource,
 		HasUpdate: true, CheckTime: now, CurrentVersion: "def456", LatestVersion: new("abc123"),
@@ -783,11 +783,12 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	assert.Equal(t, "abc123", byRef[sourceRef].CurrentVersion)
 	assert.Equal(t, "abc123", byRef[sourceRef].LatestVersion)
 	assert.False(t, byRef[sourceRef].HasUpdate)
-	byID, err := imageService.GetUpdateInfoByImageIDs(ctx, []string{"sha256:old-source", "sha256:rebuilt"})
+	oldSource, err := db.GetImageUpdate(ctx, "sha256:old-source")
 	require.NoError(t, err)
-	require.Len(t, byID, 2)
-	assert.True(t, byID["sha256:old-source"].HasUpdate)
-	assert.False(t, byID["sha256:rebuilt"].HasUpdate)
+	assert.True(t, oldSource.HasUpdate)
+	rebuilt, err := db.GetImageUpdate(ctx, "sha256:rebuilt")
+	require.NoError(t, err)
+	assert.False(t, rebuilt.HasUpdate)
 
 	services := []composeTypes.ServiceConfig{{Name: "tracked", Image: sourceRef}}
 	previews := svc.details.ServiceUpdateRecords(ctx, []string{projectRecord.ID})
@@ -801,23 +802,23 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	worker := []composeTypes.ServiceConfig{{Name: "worker", Image: sourceRef}}
 	assert.True(t, BuildConfiguredUpdateInfo(projectRecord.ID, worker, byRef, previews).HasUpdate)
 	assert.False(t, BuildConfiguredUpdateInfo(projectRecord.ID, services, byRef, previews).HasUpdate)
-	running := map[string]*types.ImageUpdateInfo{"tracked": byID["sha256:old-source"]}
+	running := map[string]*types.ImageUpdateInfo{"tracked": oldSource.UpdateInfo()}
 	assert.True(t, BuildConfiguredUpdateInfo(projectRecord.ID, services, byRef, previews, running).HasUpdate)
 
 	// Pulling for one container must not mark other containers' old-image records up to date (#2453).
-	var fullRecord imageupdateInternal.ImageUpdateRecord
+	var fullRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:old-full").First(&fullRecord).Error)
 	assert.True(t, fullRecord.HasUpdate)
 
-	var shortRecord imageupdateInternal.ImageUpdateRecord
+	var shortRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:old-short").First(&shortRecord).Error)
 	assert.True(t, shortRecord.HasUpdate)
 
-	var buildRecord imageupdateInternal.ImageUpdateRecord
+	var buildRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:build-only").First(&buildRecord).Error)
 	assert.True(t, buildRecord.HasUpdate)
 
-	var currentRecord imageupdateInternal.ImageUpdateRecord
+	var currentRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", imageID).First(&currentRecord).Error)
 	assert.False(t, currentRecord.HasUpdate)
 	assert.Equal(t, repository, currentRecord.Repository)
@@ -1068,7 +1069,7 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 	}
 
 	now := time.Now().UTC().Add(-time.Hour)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:selected-old",
 		Repository:     privateRepository,
 		Tag:            "9.9.9",
@@ -1077,7 +1078,7 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 		CurrentVersion: "9.9.9",
 		CheckTime:      now,
 	}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:sidecar-old",
 		Repository:     publicRepository,
 		Tag:            "1.27",
@@ -1118,20 +1119,20 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 	assert.Empty(t, authHeadersByRef[publicImageRef], "public image pull should not receive unrelated registry auth")
 
 	// sha256:selected-old may still be in use by another container (#2453).
-	var selectedRecord imageupdateInternal.ImageUpdateRecord
+	var selectedRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:selected-old").First(&selectedRecord).Error)
 	assert.True(t, selectedRecord.HasUpdate)
 
-	var sidecarRecord imageupdateInternal.ImageUpdateRecord
+	var sidecarRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:sidecar-old").First(&sidecarRecord).Error)
 	assert.True(t, sidecarRecord.HasUpdate)
 
-	var privateCurrentRecord imageupdateInternal.ImageUpdateRecord
+	var privateCurrentRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", privateImageID).First(&privateCurrentRecord).Error)
 	assert.False(t, privateCurrentRecord.HasUpdate)
 	assert.Equal(t, privateImageDigest, kit.FromPtr(privateCurrentRecord.LatestDigest))
 
-	var publicCurrentRecord imageupdateInternal.ImageUpdateRecord
+	var publicCurrentRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", publicImageID).First(&publicCurrentRecord).Error)
 	assert.False(t, publicCurrentRecord.HasUpdate)
 	assert.Equal(t, publicImageDigest, kit.FromPtr(publicCurrentRecord.LatestDigest))
@@ -1196,7 +1197,7 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 		Status:  ProjectStatusRunning,
 	}
 	require.NoError(t, db.Create(projectRecord).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:selected-old",
 		Repository:     "registry.example.com/team/app",
 		Tag:            "9.9.9",
@@ -1240,7 +1241,7 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", projectRecord.ID).First(&persistedProject).Error)
 	assert.Equal(t, ProjectStatusRunning, persistedProject.Status)
 
-	var persistedRecord imageupdateInternal.ImageUpdateRecord
+	var persistedRecord database.ImageUpdate
 	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:selected-old").First(&persistedRecord).Error)
 	assert.True(t, persistedRecord.HasUpdate)
 }
@@ -3263,7 +3264,7 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 	}).Error)
 
 	now := time.Now().UTC()
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:updated-image",
 		Repository:     "docker.io/library/nginx",
 		Tag:            "latest",
@@ -3272,7 +3273,7 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		CurrentVersion: "latest",
 		CheckTime:      now,
 	}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:current-image",
 		Repository:     "docker.io/library/redis",
 		Tag:            "7",
@@ -3281,7 +3282,7 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		CurrentVersion: "7",
 		CheckTime:      now.Add(-time.Minute),
 	}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:error-image",
 		Repository:     "docker.io/library/busybox",
 		Tag:            "latest",
@@ -3331,7 +3332,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 		DB: db,
 	})
 
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.Create(&database.ImageUpdate{
 		ID:             "sha256:media-image",
 		Repository:     "registry.example.test/custom/media",
 		Tag:            "latest",
@@ -5040,7 +5041,7 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 	require.NoError(
 		t,
 		db.Create(
-			&imageupdateInternal.ImageUpdateRecord{
+			&database.ImageUpdate{
 				ID: "container::first",
 				PolicyKey: imageref.UpdatePolicyKey(
 					"example:3.1.0",
@@ -5155,7 +5156,7 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	require.NoError(
 		t,
 		db.Create(
-			&imageupdateInternal.ImageUpdateRecord{
+			&database.ImageUpdate{
 				ID: "container::first-container",
 				PolicyKey: imageref.UpdatePolicyKey(
 					"example:3.1.0",
@@ -5205,7 +5206,7 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 
 	// A digest check under another local tag of the image marks the project once, however many replicas share it.
 	require.NoError(t, db.Create(&Project{Name: "third", Path: "third", ImageRefsJSON: `["app:latest"]`}).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{ID: "moving-image", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"}).Error)
+	require.NoError(t, db.Create(&database.ImageUpdate{ID: "moving-image", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"}).Error)
 	containers = append(containers,
 		mobyContainer.Summary{ID: "third-one", Image: "app:latest", ImageID: "moving-image", Labels: map[string]string{"com.docker.compose.project": "third", "com.docker.compose.service": "web"}},
 		mobyContainer.Summary{
@@ -5528,7 +5529,7 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	)
 	projectRecord := &Project{ID: "tag-stopped", Name: "tag-stopped", DirName: new("tag-stopped"), Path: projectPath, Status: ProjectStatusStopped, ImageRefsJSON: `["nginx:3.1.0"]`}
 	require.NoError(t, db.Create(projectRecord).Error)
-	require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{ID: "shared-digest", Repository: "docker.io/library/nginx", Tag: "3.1.0", UpdateType: "digest", CheckTime: time.Now()}).Error)
+	require.NoError(t, db.Create(&database.ImageUpdate{ID: "shared-digest", Repository: "docker.io/library/nginx", Tag: "3.1.0", UpdateType: "digest", CheckTime: time.Now()}).Error)
 	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB: db,
 	})
@@ -5556,7 +5557,7 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	require.NoError(
 		t,
 		db.Create(
-			&imageupdateInternal.ImageUpdateRecord{
+			&database.ImageUpdate{
 				ID:          "project::tag-stopped::app",
 				ProjectID:   projectRecord.ID,
 				ServiceName: "app",
@@ -5612,7 +5613,7 @@ func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
 			require.NoError(
 				t,
 				db.Create(
-					&imageupdateInternal.ImageUpdateRecord{
+					&database.ImageUpdate{
 						ID:          "container::scheduled",
 						ContainerID: "scheduled-container",
 						ImageID:     "shared",
@@ -5688,7 +5689,7 @@ func TestConfiguredProjectAggregatesReplicaAndPreviewChecks(t *testing.T) {
 	require.True(t, runtimeUpdates["web"].HasUpdate)
 	require.Empty(t, runtimeUpdates["web"].LatestVersion, "conflicting replica targets must not choose an arbitrary version")
 	previewTarget := "3.3.0"
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.ImageUpdate{
 		{
 			ProjectID:   "project",
 			ServiceName: "web",

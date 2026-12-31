@@ -104,7 +104,7 @@ func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(
 	})
 	now := time.Now().UTC()
 
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.ImageUpdate{
 		{
 			ID:             "sha256:nginx-latest",
 			Repository:     "docker.io/library/nginx",
@@ -312,7 +312,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		"com.getarcaneapp.arcane.updater.constraint": "4.x",
 	}
 	firstTarget, secondTarget := "3.2.0", "4.0.0"
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.ImageUpdate{
 		{
 			ID:             "shared-image",
 			Repository:     "docker.io/library/example",
@@ -375,23 +375,23 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	require.Len(t, scoped, 2)
 	require.Equal(t, firstTarget, scoped["first"].LatestVersion)
 	require.Equal(t, secondTarget, scoped["second"].LatestVersion)
-	byImage, err := svc.GetUpdateInfoByImageIDs(t.Context(), []string{"shared-image"})
+	byImage, err := svc.GetUpdateInfoByContainers(t.Context(), []mobyContainer.Summary{{ID: "digest", Image: "other:latest", ImageID: "shared-image"}})
 	require.NoError(t, err)
-	require.False(t, byImage["shared-image"].HasUpdate)
-	require.Equal(t, "digest", byImage["shared-image"].UpdateType)
+	require.False(t, byImage["digest"].HasUpdate)
+	require.Equal(t, "digest", byImage["digest"].UpdateType)
 	byRef, err := svc.GetUpdateInfoByImageRefs(t.Context(), []string{"example:3.1.0"})
 	require.NoError(t, err)
 	require.False(t, byRef["example:3.1.0"].HasUpdate)
 	require.Empty(t, byRef["example:3.1.0"].LatestVersion)
 	require.Equal(t, firstTarget, buildUpdateMap(records[:2])["shared-image"].UpdateInfo().LatestVersion)
-	failed := imageupdateInternal.ImageUpdateRecord{
+	failed := database.ImageUpdate{
 		ImageID:     "shared-image",
 		ContainerID: "first",
 		UpdateType:  imageupdateInternal.UpdateTypeTag,
 		LastError:   new("tag listing failed"),
 	}
-	require.Equal(t, "tag listing failed", buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{records[0], failed})["shared-image"].UpdateInfo().Error)
-	for _, ordered := range [][]imageupdateInternal.ImageUpdateRecord{records, {records[2], records[1], records[0]}} {
+	require.Equal(t, "tag listing failed", buildUpdateMap([]database.ImageUpdate{records[0], failed})["shared-image"].UpdateInfo().Error)
+	for _, ordered := range [][]database.ImageUpdate{records, {records[2], records[1], records[0]}} {
 		aggregate := buildUpdateMap(ordered)["shared-image"]
 		require.True(t, aggregate.HasUpdate)
 		require.Empty(t, aggregate.CurrentVersion)
@@ -401,8 +401,8 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		require.Equal(t, records[2].CheckTime, aggregate.CheckTime)
 	}
 	for _, tt := range []struct {
+		imageLevel  database.ImageUpdate
 		name        string
-		imageLevel  imageupdateInternal.ImageUpdateRecord
 		wantBlocked bool
 	}{
 		{
@@ -412,7 +412,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 		{
 			name: "unblocked when the image-level update is pending",
-			imageLevel: imageupdateInternal.ImageUpdateRecord{
+			imageLevel: database.ImageUpdate{
 				ID:         "shared-image",
 				HasUpdate:  true,
 				UpdateType: "digest",
@@ -421,7 +421,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			aggregate := buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{
+			aggregate := buildUpdateMap([]database.ImageUpdate{
 				tt.imageLevel,
 				{
 					ID:            "container::first",
@@ -494,7 +494,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	// applies to every digest-policy container using that image ID.
 	require.NoError(
 		t,
-		db.Create(&imageupdateInternal.ImageUpdateRecord{
+		db.Create(&database.ImageUpdate{
 			ID:             "moving-image",
 			Repository:     "docker.io/library/app",
 			Tag:            "stable",

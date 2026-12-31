@@ -305,6 +305,38 @@ type ImageBuild struct {
 	UpdatedAt       *time.Time
 }
 
+type ImageUpdate struct {
+	ID               string
+	Repository       string
+	Tag              string
+	HasUpdate        bool
+	UpdateType       string
+	CurrentVersion   string
+	LatestVersion    *string
+	CurrentDigest    *string
+	LatestDigest     *string
+	CheckTime        time.Time
+	ResponseTimeMs   int
+	LastError        *string
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	AuthMethod       *string
+	AuthUsername     *string
+	AuthRegistry     *string
+	UsedCredential   bool
+	NotificationSent bool
+	ContainerID      string
+	ImageID          string
+	ProjectID        string
+	ServiceName      string
+	PolicyKey        string
+	LatestSeenAt     *time.Time
+	CurrentCreated   *time.Time
+	LatestCreated    *time.Time
+	BlockedReason    *string
+	BlockedPolicy    *string
+}
+
 type KVEntry struct {
 	Key       string
 	Value     string `json:"-"`

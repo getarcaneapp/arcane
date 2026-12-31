@@ -1,49 +1,6 @@
 package imageupdate
 
-import (
-	"time"
-
-	kit "kit.getarcane.app"
-
-	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/types/v3"
-)
-
 type (
-	ImageUpdateRecord struct {
-		database.BaseModel
-
-		ProjectID   string `json:"projectId,omitempty" gorm:"column:project_id;not null;default:'';index"`
-		ServiceName string `json:"serviceName,omitempty" gorm:"column:service_name;not null;default:''"`
-		PolicyKey   string `json:"-" gorm:"column:policy_key;not null;default:''"`
-
-		ContainerID string `json:"containerId,omitempty" gorm:"column:container_id;not null;default:'';index"`
-		ImageID     string `json:"imageId,omitempty" gorm:"column:image_id;not null;default:'';index"`
-
-		CheckTime        time.Time  `json:"checkTime" gorm:"column:check_time"`
-		LatestSeenAt     *time.Time `json:"latestSeenAt,omitempty" gorm:"column:latest_seen_at"`
-		LatestVersion    *string    `json:"latestVersion,omitempty" gorm:"column:latest_version"`
-		CurrentDigest    *string    `json:"currentDigest,omitempty" gorm:"column:current_digest"`
-		LatestDigest     *string    `json:"latestDigest,omitempty" gorm:"column:latest_digest"`
-		CurrentCreated   *time.Time `json:"currentCreated,omitempty" gorm:"column:current_created"`
-		LatestCreated    *time.Time `json:"latestCreated,omitempty" gorm:"column:latest_created"`
-		LastError        *string    `json:"lastError,omitempty" gorm:"column:last_error"`
-		BlockedReason    *string    `json:"blockedReason,omitempty" gorm:"column:blocked_reason"`
-		BlockedPolicy    *string    `json:"blockedPolicy,omitempty" gorm:"column:blocked_policy"`
-		AuthMethod       *string    `json:"authMethod,omitempty" gorm:"column:auth_method"`
-		AuthUsername     *string    `json:"authUsername,omitempty" gorm:"column:auth_username"`
-		AuthRegistry     *string    `json:"authRegistry,omitempty" gorm:"column:auth_registry"`
-		ID               string     `json:"id" gorm:"primaryKey;type:text"`
-		Repository       string     `json:"repository"`
-		Tag              string     `json:"tag"`
-		UpdateType       string     `json:"updateType" gorm:"column:update_type"`
-		CurrentVersion   string     `json:"currentVersion" gorm:"column:current_version"`
-		ResponseTimeMs   int        `json:"responseTimeMs" gorm:"column:response_time_ms"`
-		HasUpdate        bool       `json:"hasUpdate" gorm:"column:has_update"`
-		UsedCredential   bool       `json:"usedCredential,omitempty" gorm:"column:used_credential"`
-		NotificationSent bool       `json:"notificationSent" gorm:"column:notification_sent;default:false"`
-	}
-
 	ImageUpdate struct {
 		UpdateType     string `json:"updateType"`
 		CurrentVersion string `json:"currentVersion"`
@@ -66,42 +23,3 @@ const (
 	UpdateTypeNotPulled = "not_pulled"
 	UpdateTypeSource    = "source"
 )
-
-func (i *ImageUpdateRecord) TableName() string {
-	return "image_updates"
-}
-
-func (i *ImageUpdateRecord) NeedsUpdate() bool {
-	return i.HasUpdate
-}
-
-func (i *ImageUpdateRecord) IsDigestUpdate() bool {
-	return i.UpdateType == UpdateTypeDigest
-}
-
-func (i *ImageUpdateRecord) IsTagUpdate() bool {
-	return i.UpdateType == UpdateTypeTag
-}
-
-// UpdateInfo returns the public status of this check.
-func (i *ImageUpdateRecord) UpdateInfo() *types.ImageUpdateInfo {
-	return &types.ImageUpdateInfo{
-		HasUpdate:      i.HasUpdate,
-		Blocked:        i.HasUpdate && kit.FromPtr(i.BlockedReason) != "",
-		UpdateType:     i.UpdateType,
-		CurrentVersion: i.CurrentVersion,
-		LatestVersion:  kit.FromPtr(i.LatestVersion),
-		CurrentDigest:  kit.FromPtr(i.CurrentDigest),
-		LatestDigest:   kit.FromPtr(i.LatestDigest),
-		CurrentCreated: i.CurrentCreated,
-		LatestCreated:  i.LatestCreated,
-		CheckTime:      i.CheckTime,
-		ResponseTimeMs: i.ResponseTimeMs,
-		Error:          kit.FromPtr(i.LastError),
-		BlockedReason:  kit.Ternary(i.HasUpdate, kit.FromPtr(i.BlockedReason), ""),
-		AuthMethod:     kit.FromPtr(i.AuthMethod),
-		AuthUsername:   kit.FromPtr(i.AuthUsername),
-		AuthRegistry:   kit.FromPtr(i.AuthRegistry),
-		UsedCredential: i.UsedCredential,
-	}
-}

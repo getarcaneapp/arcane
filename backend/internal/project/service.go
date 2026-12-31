@@ -2544,7 +2544,7 @@ func (s *ProjectService) reconcileSourcePreviews(ctx context.Context, proj *Proj
 		if !valid {
 			continue
 		}
-		var fresh imageupdateInternal.ImageUpdateRecord
+		var fresh database.ImageUpdate
 		if err = s.db.WithContext(ctx).Where("(id = ? OR image_id = ?) AND project_id = '' AND container_id = ''", imageID, imageID).
 			Where("update_type = ? AND tag = ? AND repository IN ? AND check_time > ?", imageupdateInternal.UpdateTypeSource, tag, slices.Collect(maps.Keys(repositories)), preview.CheckTime).
 			Order("check_time DESC").Limit(1).Find(&fresh).Error; err != nil {
@@ -2554,7 +2554,7 @@ func (s *ProjectService) reconcileSourcePreviews(ctx context.Context, proj *Proj
 		if fresh.ID == "" || fresh.HasUpdate || kit.FromPtr(fresh.LastError) != "" {
 			continue
 		}
-		if err = s.db.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).
+		if err = s.db.WithContext(ctx).Model(&database.ImageUpdate{}).
 			Where("id = ? AND policy_key = ? AND check_time = ?", preview.ID, preview.PolicyKey, preview.CheckTime).
 			Updates(map[string]any{
 				"has_update": false, "current_version": fresh.CurrentVersion, "latest_version": fresh.LatestVersion,
@@ -3024,7 +3024,7 @@ func (s *ProjectService) enrichProjectsWithUpdateInfo(
 		slog.WarnContext(ctx, "failed to fetch project list update info", "error", err)
 	}
 
-	recordsByProjectID := make(map[string][]imageupdateInternal.ImageUpdateRecord)
+	recordsByProjectID := make(map[string][]database.ImageUpdate)
 	for _, record := range s.details.ServiceUpdateRecords(ctx, projectIDs) {
 		recordsByProjectID[record.ProjectID] = append(recordsByProjectID[record.ProjectID], record)
 	}
@@ -3103,10 +3103,10 @@ func BuildConfiguredUpdateInfo(
 	projectID string,
 	services []composeTypes.ServiceConfig,
 	byRef map[string]*types.ImageUpdateInfo,
-	records []imageupdateInternal.ImageUpdateRecord,
+	records []database.ImageUpdate,
 	runtimeUpdates ...map[string]*types.ImageUpdateInfo,
 ) *types.ProjectUpdateInfo {
-	checks := make(map[string]*imageupdateInternal.ImageUpdateRecord)
+	checks := make(map[string]*database.ImageUpdate)
 	for i := range records {
 		if records[i].ProjectID == projectID {
 			checks[records[i].ServiceName] = &records[i]

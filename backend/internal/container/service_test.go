@@ -42,7 +42,6 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
-	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
@@ -1247,7 +1246,7 @@ func TestContainerMutationsRefuseQuadletContainers(t *testing.T) {
 func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	db := setupProjectTestDB(t)
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.ImageUpdate{
 		{ID: "shared", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"},
 		{ID: "container::first", PolicyKey: imageref.UpdatePolicyKey("app:1.2.3", tagLabels), ContainerID: "first", ImageID: "shared", HasUpdate: true, UpdateType: "tag"},
 		{
