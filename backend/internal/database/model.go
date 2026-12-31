@@ -43,6 +43,9 @@ type (
 	UpgradeJobResults []types.UpgradeJobResult
 
 	//nolint:recvcheck
+	ProjectBackupVolumes []types.ProjectBackupVolume
+
+	//nolint:recvcheck
 	BackupPolicyOptions struct {
 		Volumes         []string                        `json:"volumes"`
 		SelectionMode   types.SystemVolumeSelectionMode `json:"selectionMode"`
@@ -182,6 +185,18 @@ func (p *UserPreferences) Scan(value any) error {
 		return nil
 	}
 	return jsonv1.Unmarshal([]byte(text.V), p)
+}
+
+func (v ProjectBackupVolumes) Value() (driver.Value, error) {
+	if v == nil {
+		return nil, nil
+	}
+	out, err := jsonv1.Marshal(v)
+	return string(out), err
+}
+
+func (v *ProjectBackupVolumes) Scan(value any) error {
+	return JSONScan(v, value)
 }
 
 func (o BackupPolicyOptions) Value() (driver.Value, error) {

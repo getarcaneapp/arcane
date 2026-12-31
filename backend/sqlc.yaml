@@ -219,6 +219,14 @@ sql:
           - column: vulnerability_risk_snapshots.risk_score
             go_type:
               type: int
+          - column: project_backups.destination
+            go_type:
+              import: getarcane.dev/types/v3
+              package: types
+              type: VolumeBackupDestination
+          - column: project_backups.volumes
+            go_type:
+              type: ProjectBackupVolumes
           - column: backup_policies.options
             go_type:
               type: BackupPolicyOptions

@@ -21,6 +21,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
@@ -152,7 +153,7 @@ func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.Pro
 	return marked
 }
 
-func snapshotTags(entry *ProjectBackup) []string {
+func snapshotTags(entry *database.ProjectBackup) []string {
 	tags := []string{backupInternal.ProjectSnapshotTag, projectTagPrefix + entry.ProjectID, triggerTagPrefix + entry.Trigger}
 	if entry.PolicyID != "" {
 		tags = append(tags, policyTagPrefix+entry.PolicyID)
@@ -163,9 +164,9 @@ func snapshotTags(entry *ProjectBackup) []string {
 	return tags
 }
 
-func snapshotRun(entry *ProjectBackup, p plan) backupInternal.SnapshotRun {
+func snapshotRun(entry *database.ProjectBackup, p plan) backupInternal.SnapshotRun {
 	return backupInternal.SnapshotRun{
-		Snapshots:          entry.snapshots(),
+		Snapshots:          runSnapshots(entry),
 		RunID:              entry.ID,
 		Label:              entry.ProjectName,
 		Tags:               append(snapshotTags(entry), backupInternal.RunSnapshotTag(entry.ID)),
@@ -173,7 +174,7 @@ func snapshotRun(entry *ProjectBackup, p plan) backupInternal.SnapshotRun {
 	}
 }
 
-func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backupInternal.CreateSnapshotInput {
+func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *database.ProjectBackup, p plan) backupInternal.CreateSnapshotInput {
 	mounts := slices.Clone(projectMounts)
 	for _, name := range p.volumeNames() {
 		if path.IsAbs(name) {
