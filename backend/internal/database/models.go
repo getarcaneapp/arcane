@@ -8,6 +8,18 @@ import (
 	"time"
 )
 
+type ApnsDevice struct {
+	ID             string
+	UserID         string
+	RecipientID    string
+	Label          string
+	Events         BoolMap
+	EnvironmentIds StringSlice
+	CreatedAt      time.Time
+	UpdatedAt      *time.Time
+	LastSeenAt     *time.Time
+}
+
 type ComposeTemplate struct {
 	ID                   string
 	Name                 string

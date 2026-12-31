@@ -22,6 +22,9 @@ type (
 
 	//nolint:recvcheck
 	StringSlice []string
+
+	//nolint:recvcheck
+	BoolMap map[string]bool
 )
 
 func (m *BaseModel) BeforeCreate(_ *gorm.DB) (err error) {
@@ -101,4 +104,12 @@ func (s *StringSlice) Scan(value any) error {
 		value = nil
 	}
 	return JSONScan(s, value)
+}
+
+func (m BoolMap) Value() (driver.Value, error) {
+	return JSONValue(m == nil, m)
+}
+
+func (m *BoolMap) Scan(value any) error {
+	return JSONScan(m, value)
 }

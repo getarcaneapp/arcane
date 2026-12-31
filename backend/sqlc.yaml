@@ -93,3 +93,9 @@ sql:
           - column: image_builds.ulimits
             go_type:
               type: JSON
+          - column: apns_devices.events
+            go_type:
+              type: BoolMap
+          - column: apns_devices.environment_ids
+            go_type:
+              type: StringSlice
