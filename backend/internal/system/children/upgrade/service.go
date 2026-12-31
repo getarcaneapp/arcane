@@ -297,6 +297,72 @@ func (s *Service) CheckAgentUpgrade(ctx context.Context, environmentID string) (
 	return types.UpgradeCheckResult{CanUpgrade: refusal == "", Message: cmp.Or(refusal, upgradeAvailableMessage)}, nil
 }
 
+// TriggerAgentUpgrade updates the agent's Swarm service from here when this manager controls it, as an upgrade job does.
+// Every other agent gets the request and upgrades itself; its error is returned as an HTTP error.
+func (s *Service) TriggerAgentUpgrade(ctx context.Context, user types.Actor, environmentID, targetVersion string) (upToDate bool, err error) {
+	env, err := s.environments.GetEnvironmentByID(ctx, environmentID)
+	if err != nil {
+		return false, err
+	}
+	if !env.Enabled {
+		return false, common.Classify(common.ErrBadRequest, errors.New("agent is disabled"))
+	}
+	var info types.VersionInfo
+	versionCtx, cancel := context.WithTimeout(ctx, upgradeJobAgentRequestTimeout)
+	versionErr := s.environments.ProxyJSONRequest(versionCtx, env.ID, http.MethodGet, "/api/app/version?releaseNotes=false", nil, &info)
+	cancel()
+	if versionErr != nil {
+		slog.DebugContext(ctx, "Failed to check whether the agent runs in a Swarm service", "environmentId", env.ID, "error", versionErr)
+	}
+	service, managed := s.agentSwarmService(ctx, info.SwarmServiceID)
+	if !managed {
+		body, marshalErr := json.Marshal(TriggerUpgradeBody{TargetVersion: targetVersion})
+		if marshalErr != nil {
+			return false, fmt.Errorf("encode upgrade request: %w", marshalErr)
+		}
+		var response types.ApiResponse[TriggerUpgradeData]
+		// Without the caller's permissions the agent would treat the request as the manager's own and allow everything.
+		forwardCtx := context.WithValue(ctx, middleware.ContextKeyForwardPermissions, true)
+		if err = s.environments.ProxyJSONRequest(forwardCtx, env.ID, http.MethodPost, "/api/agents/0/system/upgrade", body, &response); err != nil {
+			return false, handlerutil.TranslateRemoteProxyError(err)
+		}
+		return response.Data.UpToDate, nil
+	}
+
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if refusal := swarmAgentRefusal(permissions, managed, remoteAgent{ID: env.ID, Name: env.Name}); refusal != "" {
+		return false, common.Classify(common.ErrForbidden, errors.New(refusal))
+	}
+	managerNewest := strings.TrimSpace(s.versionService.GetAppVersionInfo(ctx, false).NewestVersion)
+	if targetVersion = strings.TrimSpace(targetVersion); targetVersion != "" && strings.TrimPrefix(targetVersion, "v") != strings.TrimPrefix(managerNewest, "v") {
+		return false, common.Classify(common.ErrBadRequest, fmt.Errorf(
+			"agents of Swarm service %s share one image and only move to this manager's newest release; leave out the target version or use docker service update --image", service.Spec.Name,
+		))
+	}
+	info.NewestVersion = cmp.Or(managerNewest, info.NewestVersion) // keep: versiontypes.Info is decoded by ProxyJSONRequest and has ~20 fields
+	if info.AlreadyOnNewest() {
+		return true, nil
+	}
+	// A second update would replace the rollback target with the image being rolled out.
+	if slices.Contains([]mobySwarm.UpdateState{mobySwarm.UpdateStateUpdating, mobySwarm.UpdateStateRollbackStarted}, kit.FromPtr(service.UpdateStatus).State) {
+		return false, common.Classify(common.ErrUpgradeInProgress, fmt.Errorf("swarm service %s is already being updated", service.Spec.Name))
+	}
+	if _, err = s.startAgentSwarmUpdate(ctx, service, managerNewest); err != nil {
+		return false, err
+	}
+	if logErr := s.eventService.LogUserEvent(ctx, eventInternal.EventTypeSystemUpgrade, user.ID, user.Username, database.JSON{
+		"action":        "system_upgrade_swarm",
+		"method":        "swarm",
+		"environmentId": env.ID,
+		"serviceId":     service.ID,
+		"serviceName":   service.Spec.Name,
+		"fromVersion":   info.CurrentVersion,
+	}); logErr != nil {
+		slog.WarnContext(ctx, "Failed to log upgrade event", "error", logErr)
+	}
+	return false, nil
+}
+
 // swarmAgentRefusal checks the environment whose Docker socket updates the service: the manager's, or the agent's own.
 func swarmAgentRefusal(permissions *authz.PermissionSet, managed bool, remote remoteAgent) string {
 	if permissions.Allows(authz.PermSwarmServicesUpdate, kit.Ternary(managed, environmentInternal.LocalEnvironmentID, remote.ID)) {
@@ -1468,20 +1534,24 @@ func (s *Service) agentSwarmService(ctx context.Context, serviceID string) (moby
 
 func (s *Service) updateAgentSwarmService(ctx context.Context, jobID string, service mobySwarm.Service, managerNewest string) (swarmUpdate, error) {
 	start, _ := s.swarmUpdates.LoadOrStore(swarmUpdateKey{jobID: jobID, serviceID: service.ID}, sync.OnceValues(func() (swarmUpdate, error) {
-		// Only the manager's own newest release counts: an agent must not choose the image of the others.
-		targetImage, err := resolveSelfUpgradeTargetImage(swarm.TagOnlyImage(service.Spec.TaskTemplate.ContainerSpec.Image), &types.VersionInfo{NewestVersion: managerNewest})
-		if err != nil {
-			return swarmUpdate{}, fmt.Errorf("choose a release for Swarm service %s: %w. Enable update checks on this manager or use docker service update --image", service.Spec.Name, err)
-		}
-		var logs []string
-		update, err := s.startSwarmUpdate(ctx, service, targetImage, func(line string) { logs = append(logs, line) })
-		return swarmUpdate{ //exhaustruct:enforce
-			previousStatus: update.previousStatus,
-			serviceID:      update.serviceID,
-			logs:           logs,
-		}, err
+		return s.startAgentSwarmUpdate(ctx, service, managerNewest)
 	}))
 	return start.(func() (swarmUpdate, error))()
+}
+
+func (s *Service) startAgentSwarmUpdate(ctx context.Context, service mobySwarm.Service, managerNewest string) (swarmUpdate, error) {
+	// Only the manager's own newest release counts: an agent must not choose the image of the others.
+	targetImage, err := resolveSelfUpgradeTargetImage(swarm.TagOnlyImage(service.Spec.TaskTemplate.ContainerSpec.Image), &types.VersionInfo{NewestVersion: managerNewest})
+	if err != nil {
+		return swarmUpdate{}, fmt.Errorf("choose a release for Swarm service %s: %w. Enable update checks on this manager or use docker service update --image", service.Spec.Name, err)
+	}
+	var logs []string
+	update, err := s.startSwarmUpdate(ctx, service, targetImage, func(line string) { logs = append(logs, line) })
+	return swarmUpdate{ //exhaustruct:enforce
+		previousStatus: update.previousStatus,
+		serviceID:      update.serviceID,
+		logs:           logs,
+	}, err
 }
 
 // resumedSwarmUpdate follows an update an earlier process may have started. Sending it again would make

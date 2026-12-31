@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -100,7 +101,15 @@ func (h *Handler) TriggerUpgrade(ctx context.Context, input *TriggerUpgradeInput
 	// Resolved before triggering, while the version check still describes the running container.
 	upToDate := h.service.versionService.GetAppVersionInfo(ctx, false).AlreadyOnNewest()
 
-	err = h.service.TriggerUpgradeAsync(activity.ActivityRuntimeContext(ctx, h.appCtx), *user, kit.FromPtr(input.Body).TargetVersion)
+	targetVersion := kit.FromPtr(input.Body).TargetVersion
+	if !h.cfg.AgentEnabled && input.EnvironmentID != environmentInternal.LocalEnvironmentID {
+		upToDate, err = h.service.TriggerAgentUpgrade(ctx, *user, input.EnvironmentID, targetVersion)
+	} else {
+		err = h.service.TriggerUpgradeAsync(activity.ActivityRuntimeContext(ctx, h.appCtx), *user, targetVersion)
+	}
+	if agentErr, ok := errors.AsType[huma.StatusError](err); ok {
+		return nil, agentErr
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "System upgrade failed", "error", err, "user", user.Username)
 		apiErr := common.ToAPIError(err)

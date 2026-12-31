@@ -399,7 +399,7 @@ func IsManagerLocalPath(method, suffix string) bool {
 	switch method + " " + suffix {
 	case "POST /swarm/init", "POST /swarm/join", "POST /swarm/leave",
 		"GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
-		"GET /system/upgrade/check", "POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
+		"GET /system/upgrade/check", "POST /system/upgrade", "POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
 		return true
 	}
 
