@@ -98,12 +98,8 @@ linters:
           files:
             - '**/internal/database/migrations/**'
           deny:
-            - pkg: gorm.io
-              desc: Go migrations must use raw SQL, not GORM models.
-            - pkg: getarcane.dev/arcane/v3/internal
-              desc: Go migrations must not depend on application packages that change after the migration version.
-            - pkg: getarcane.dev/types
-              desc: Go migrations must not depend on shared contracts that change after the migration version.
+            - pkg: github.com/pressly/goose
+              desc: Write migrations as .sql files, not Go migrations.
         generate:
           files:
             - '**/cli/pkg/generate/**'

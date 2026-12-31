@@ -8,7 +8,7 @@ env_files = [".env"]
   cmd = "CGO_ENABLED=0 go build -tags 'exclude_frontend' -ldflags='-w -s' -o ./.bin/arcane ./cmd && { [ ! -d ../packages/types/src ] || ./.bin/arcane openapi -f typescript -o ../packages/types/src/api.d.ts; }"
   bin = "./.bin/arcane"
   entrypoint = ["./.bin/arcane"]
-  include_ext = ["go", "tpl", "tmpl", "html"]
+  include_ext = ["go", "tpl", "tmpl", "html", "sql"]
   exclude_dir = [".bin", "data", "node_modules", ".git", "frontend/dist"]
   include_dir = [".", "../types"]
   include_file = []

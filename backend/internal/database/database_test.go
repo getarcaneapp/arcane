@@ -29,7 +29,7 @@ func sqliteMigrationVersions(t *testing.T) []int64 {
 	db, err := stdsql.Open("sqlite", ":memory:")
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, nil)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations.SQLite)
 	require.NoError(t, err)
 	versions := []int64{}
 	for _, source := range provider.ListSources() {
@@ -1972,7 +1972,7 @@ func TestMigration00155_TOTPCredentialsUpDown(t *testing.T) {
 	require.NoError(t, err)
 
 	err = migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 154)
-	require.ErrorContains(t, err, "1 account(s) use an authenticator app")
+	require.ErrorContains(t, err, "turn_authenticator_mfa_off_before_downgrading")
 	var mfaEnabled bool
 	require.NoError(t, rawDB.QueryRowContext(ctx, `SELECT passkey_mfa_enabled FROM users JOIN totp_credentials ON user_id = id`).Scan(&mfaEnabled))
 	assert.True(t, mfaEnabled)
