@@ -267,7 +267,8 @@ func (s *Service) AggregateUpgradeChecks(ctx context.Context) (types.UpgradeChec
 	}, nil
 }
 
-// CheckAgentUpgrade corrects an agent's refusal when this manager can update the agent's Swarm service itself.
+// CheckAgentUpgrade gives the answer an upgrade job would: this manager may update the agent's Swarm service itself,
+// and either way the caller needs the permission to update that service.
 func (s *Service) CheckAgentUpgrade(ctx context.Context, environmentID string) (types.UpgradeCheckResult, error) {
 	env, err := s.environments.GetEnvironmentByID(ctx, environmentID)
 	if err != nil {
@@ -279,7 +280,7 @@ func (s *Service) CheckAgentUpgrade(ctx context.Context, environmentID string) (
 	ctx, cancel := context.WithTimeout(ctx, upgradeJobAgentRequestTimeout)
 	defer cancel()
 	var result types.UpgradeCheckResult
-	if checkErr := s.environments.ProxyJSONRequest(ctx, env.ID, http.MethodGet, "/api/agents/0/system/upgrade/check", nil, &result); checkErr != nil || result.CanUpgrade {
+	if checkErr := s.environments.ProxyJSONRequest(ctx, env.ID, http.MethodGet, "/api/agents/0/system/upgrade/check", nil, &result); checkErr != nil {
 		return result, checkErr
 	}
 	var info types.VersionInfo
@@ -287,10 +288,21 @@ func (s *Service) CheckAgentUpgrade(ctx context.Context, environmentID string) (
 		slog.DebugContext(ctx, "Failed to check whether the agent runs in a Swarm service", "environmentId", env.ID, "error", versionErr)
 		return result, nil
 	}
-	if _, managed := s.agentSwarmService(ctx, info.SwarmServiceID); managed {
-		return types.UpgradeCheckResult{CanUpgrade: true, Message: upgradeAvailableMessage}, nil
+	_, managed := s.agentSwarmService(ctx, info.SwarmServiceID)
+	if info.SwarmServiceID == "" || (!managed && !result.CanUpgrade) {
+		return result, nil
 	}
-	return result, nil
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	refusal := swarmAgentRefusal(permissions, managed, remoteAgent{ID: env.ID, Name: env.Name})
+	return types.UpgradeCheckResult{CanUpgrade: refusal == "", Message: cmp.Or(refusal, upgradeAvailableMessage)}, nil
+}
+
+// swarmAgentRefusal checks the environment whose Docker socket updates the service: the manager's, or the agent's own.
+func swarmAgentRefusal(permissions *authz.PermissionSet, managed bool, remote remoteAgent) string {
+	if permissions.Allows(authz.PermSwarmServicesUpdate, kit.Ternary(managed, environmentInternal.LocalEnvironmentID, remote.ID)) {
+		return ""
+	}
+	return fmt.Sprintf(swarmAgentForbiddenMessage, kit.Ternary(managed, "the manager's own environment", "environment "+remote.Name))
 }
 
 func (s *Service) CanUpgrade(ctx context.Context) (bool, error) {
@@ -1339,11 +1351,10 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 		}
 		service, managed := s.agentSwarmService(ctx, info.SwarmServiceID)
 		if info.SwarmServiceID != "" {
-			// The environment whose Docker socket updates the service: the manager's, or the agent's own.
-			environmentID := kit.Ternary(managed, environmentInternal.LocalEnvironmentID, remote.ID)
-			permissions, permissionsErr := s.roles.ResolveExecutionPermissions(ctx, job.UserID, input.KeyID)
-			if permissionsErr != nil || !permissions.Allows(authz.PermSwarmServicesUpdate, environmentID) {
-				settle(UpgradeResultStatusFailed, fmt.Sprintf(swarmAgentForbiddenMessage, kit.Ternary(managed, "the manager's own environment", "environment "+remote.Name)))
+			// A failed lookup returns no permissions, which refuses.
+			permissions, _ := s.roles.ResolveExecutionPermissions(ctx, job.UserID, input.KeyID)
+			if refusal := swarmAgentRefusal(permissions, managed, remote); refusal != "" {
+				settle(UpgradeResultStatusFailed, refusal)
 				return nil, nil
 			}
 		}
