@@ -131,18 +131,20 @@ func (s *Service) UpdateBackupPolicies(ctx context.Context, volumeName string, u
 		Fields: func(update types.UpdateBackupPolicy) types.UpdateBackupPolicy {
 			return update
 		},
-		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateBackupPolicy) error {
+		Build: func(ctx context.Context, policy *database.BackupPolicy, update types.UpdateBackupPolicy) error {
 			normalized, validatePolicyUpdateErr := backupInternal.ValidatePolicyUpdate(ctx, "volume", update, s.deps.RemoteDestinations)
 			if validatePolicyUpdateErr != nil {
 				return validatePolicyUpdateErr
 			}
-			*policy = backupInternal.Policy{ //exhaustruct:enforce
-				BaseModel:       policy.BaseModel,
+			*policy = database.BackupPolicy{ //exhaustruct:enforce
+				ID:              policy.ID,
+				CreatedAt:       policy.CreatedAt,
+				UpdatedAt:       policy.UpdatedAt,
 				SubjectKind:     backupInternal.PolicyVolume,
 				SubjectID:       volumeName,
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backupInternal.PolicyOptions{
+				Options: database.BackupPolicyOptions{
 					Volumes:         nil,
 					SelectionMode:   "",
 					EnvironmentIDs:  nil,
@@ -230,7 +232,7 @@ func (s *Service) runScheduledBackup(ctx context.Context, t flow.Task) (any, err
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled volume backup created successfully"}, nil
 }
 
-func (s *Service) reschedule(ctx context.Context, policy *backupInternal.Policy) {
+func (s *Service) reschedule(ctx context.Context, policy *database.BackupPolicy) {
 	if !policy.Enabled {
 		s.jobs.Unregister(ctx, policy.ID)
 		return
@@ -275,9 +277,9 @@ func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
 }
 
 func (s *Service) Remove(ctx context.Context, volumeName string) {
-	policies, err := s.deps.Policies.Remove(ctx, backupInternal.PolicyVolume, volumeName)
-	for i := range policies {
-		s.jobs.Unregister(ctx, policies[i].ID)
+	ids, err := s.deps.Policies.Remove(ctx, backupInternal.PolicyVolume, volumeName)
+	for _, id := range ids {
+		s.jobs.Unregister(ctx, id)
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to delete volume backup policy", "volume", volumeName, "error", err)

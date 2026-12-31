@@ -59,7 +59,7 @@ func expandQuery(provider, query string, args []any) (string, []any) {
 	}
 
 	expanded, expandedArgs := expandLists(expandPage(expandSort(expandFilters(query, args), args), args), args)
-	expanded, expandedArgs, ok := renumber(expanded, expandedArgs)
+	expanded, expandedArgs, ok := renumber(provider, expanded, expandedArgs)
 	if !ok || len(expandedArgs) > maxQueryParameters {
 		return query, args
 	}
@@ -222,7 +222,7 @@ func expandLists(query string, args []any) (string, []any) {
 	return expanded, args
 }
 
-func renumber(query string, args []any) (string, []any, bool) {
+func renumber(provider, query string, args []any) (string, []any, bool) {
 	var out strings.Builder
 	used := make([]any, 0, len(args))
 	numbers := make([]int, len(args)+1)
@@ -254,6 +254,12 @@ func renumber(query string, args []any) (string, []any, bool) {
 		number, err := strconv.Atoi(query[i+1 : end])
 		if err != nil || number < 1 || number > len(args) {
 			return "", nil, false
+		}
+		if provider == dbProviderSQLite {
+			used = append(used, args[number-1])
+			out.WriteString(query[:i] + "?")
+			query = query[end:]
+			continue
 		}
 		if numbers[number] == 0 {
 			used = append(used, args[number-1])

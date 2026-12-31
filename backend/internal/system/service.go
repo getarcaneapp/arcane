@@ -618,7 +618,7 @@ func (s *SystemService) backupStore() systembackup.Store {
 			if err := s.db.WithContext(ctx).Model(&SystemBackupRun{}).
 				Where("status <> ? AND trigger NOT IN ? AND COALESCE(policy_id, '') <> ''", SystemBackupStatusRunning,
 					[]SystemBackupTrigger{SystemBackupTriggerSafety, SystemBackupTriggerManual}).
-				Where("policy_id NOT IN (?)", s.db.Model(&backupInternal.Policy{}).Where("subject_kind = ?", backupInternal.PolicySystem).Select("id")).
+				Where("policy_id NOT IN (SELECT id FROM backup_policies WHERE subject_kind = ?)", backupInternal.PolicySystem).
 				Pluck("id", &orphanedIDs).Error; err != nil {
 				return nil, fmt.Errorf("failed to load orphaned system backups: %w", err)
 			}

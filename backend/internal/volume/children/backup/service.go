@@ -105,11 +105,17 @@ type (
 
 	// backupPlan is one run's resolved destinations; it doubles as the run's recovery checkpoint.
 	backupPlan struct {
-		Policy          *backupInternal.Policy `json:"policy,omitempty"`
-		BackupID        string                 `json:"backupId"`
-		S3DestinationID string                 `json:"s3DestinationId"`
-		LocalEnabled    bool                   `json:"localEnabled"`
-		S3Enabled       bool                   `json:"s3Enabled"`
+		Policy          *planPolicy `json:"policy,omitempty"`
+		BackupID        string      `json:"backupId"`
+		S3DestinationID string      `json:"s3DestinationId"`
+		LocalEnabled    bool        `json:"localEnabled"`
+		S3Enabled       bool        `json:"s3Enabled"`
+	}
+
+	planPolicy struct {
+		ID             string `json:"id"`
+		RetentionCount int    `json:"retentionCount"`
+		StopContainers bool   `json:"stopContainers"`
 	}
 
 	// manualBackupInput is a manual backup's workflow payload; the row and plan are frozen before it starts.
@@ -248,7 +254,7 @@ func (s *Service) List(ctx context.Context, volumeName string, params pagination
 }
 
 func (s *Service) resolveBackupPlan(
-	ctx context.Context, hold func(destinationID string), volumeName, trigger string, request types.CreateVolumeBackupRequest, policy *backupInternal.Policy,
+	ctx context.Context, hold func(destinationID string), volumeName, trigger string, request types.CreateVolumeBackupRequest, policy *database.BackupPolicy,
 ) (backupPlan, error) {
 	if trigger != types.VolumeBackupTriggerSafety && policy == nil {
 		var err error
@@ -263,7 +269,9 @@ func (s *Service) resolveBackupPlan(
 		}
 	}
 	defaults, s3DestinationID := backupInternal.DestinationOptions{Local: true, Remote: false}, request.S3DestinationID
+	var planned *planPolicy
 	if policy != nil {
+		planned = &planPolicy{ID: policy.ID, RetentionCount: policy.RetentionCount, StopContainers: policy.StopContainers}
 		defaults, s3DestinationID = backupInternal.DestinationOptions{Local: policy.LocalEnabled, Remote: policy.S3Enabled}, policy.S3DestinationID
 	}
 	destination := kit.Ternary(trigger == types.VolumeBackupTriggerSafety, types.VolumeBackupDestinationLocal, request.Destination)
@@ -279,7 +287,7 @@ func (s *Service) resolveBackupPlan(
 	if err != nil {
 		return backupPlan{}, err
 	}
-	return backupPlan{Policy: policy, S3DestinationID: s3DestinationID, LocalEnabled: selected.Local, S3Enabled: selected.Remote}, nil
+	return backupPlan{Policy: planned, S3DestinationID: s3DestinationID, LocalEnabled: selected.Local, S3Enabled: selected.Remote}, nil
 }
 
 // createBackup runs admitted, when set, once the run is admitted and before its plan resolves, so checks made there
@@ -309,13 +317,15 @@ func (s *Service) CreateSystemManagedBackup(ctx context.Context, volumeName stri
 		return nil, common.Classify(common.ErrBadRequest, errors.New("invalid system-managed volume backup policy id"))
 	}
 	trigger = cmp.Or(trigger, types.VolumeBackupTriggerManual)
-	transient := &backupInternal.Policy{ //exhaustruct:enforce
-		BaseModel:       database.BaseModel{ID: policyID, CreatedAt: time.Time{}, UpdatedAt: nil},
+	transient := &database.BackupPolicy{ //exhaustruct:enforce
+		ID:              policyID,
+		CreatedAt:       time.Time{},
+		UpdatedAt:       nil,
 		SubjectKind:     backupInternal.PolicyVolume,
 		SubjectID:       volumeName,
 		Schedule:        policy.Schedule,
 		S3DestinationID: policy.S3DestinationID,
-		Options: backupInternal.PolicyOptions{
+		Options: database.BackupPolicyOptions{
 			Volumes:         nil,
 			SelectionMode:   "",
 			EnvironmentIDs:  nil,

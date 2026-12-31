@@ -148,7 +148,7 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 		if errorStatus == http.StatusBadGateway {
 			return nil, huma.NewError(errorStatus, err.Error())
 		}
-		if errors.Is(err, common.ErrValidation) {
+		if errors.Is(err, common.ErrValidation) || errors.Is(err, common.ErrConflict) {
 			return nil, handlerutil.APIError(err)
 		}
 		return nil, huma.Error400BadRequest(err.Error())

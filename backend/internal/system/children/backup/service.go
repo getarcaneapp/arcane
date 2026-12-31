@@ -412,13 +412,16 @@ func (s *Service) repositories(ctx context.Context, dockerClient *mobyClient.Cli
 }
 
 func (s *Service) recoveryKey(ctx context.Context, supplied string) (string, error) {
-	if strings.TrimSpace(supplied) != "" {
+	supplied = strings.TrimSpace(supplied)
+	if supplied != "" {
 		if err := backupInternal.ValidateRecoveryKey(supplied); err != nil {
 			return "", err
 		}
-		return supplied, nil
 	}
 	key, err := s.recoveryKeys.Get(ctx, backupInternal.RecoveryKeyConfigID)
+	if supplied != "" && (err != nil || strings.TrimSpace(key) != supplied) {
+		return supplied, nil
+	}
 	if errors.Is(err, backupInternal.ErrRecoveryKeyNotConfigured) {
 		return "", common.Classify(common.ErrValidation, errors.New("enter the recovery key or configure one in system backups"))
 	}
@@ -1550,6 +1553,7 @@ func (s *Service) GenerateRecoveryKey() (*types.SystemBackupRecoveryKey, error) 
 }
 
 func (s *Service) SetRecoveryKey(ctx context.Context, recoveryKey string) (*types.SystemBackupRecoveryKeyStatus, error) {
+	recoveryKey = strings.TrimSpace(recoveryKey)
 	if err := backupInternal.ValidateRecoveryKey(recoveryKey); err != nil {
 		return nil, err
 	}
@@ -1600,7 +1604,7 @@ func (s *Service) SetRecoveryKey(ctx context.Context, recoveryKey string) (*type
 	if runningVolumeBackups > 0 {
 		return nil, rollback(runningVolumeBackupsErr)
 	}
-	if setErr := s.recoveryKeys.Set(held, backupInternal.RecoveryKeyConfigID, recoveryKey); setErr != nil {
+	if setErr := s.recoveryKeys.Set(context.WithoutCancel(held), backupInternal.RecoveryKeyConfigID, recoveryKey); setErr != nil {
 		return nil, rollback(setErr)
 	}
 	return &types.SystemBackupRecoveryKeyStatus{Configured: true}, nil
@@ -1615,12 +1619,12 @@ func (s *Service) rekeyRepositories(ctx context.Context, previous, next string) 
 	if err != nil {
 		return err
 	}
-	if systemRuns == 0 && volumeRuns == 0 {
+	if systemRuns == 0 && volumeRuns == 0 && (previous == "" || !s.dockerService.LocalDockerEnabled()) {
 		return nil
 	}
 	var dockerClient *mobyClient.Client
 	var systemRepositories []backupInternal.Repository
-	if systemRuns > 0 {
+	if systemRuns > 0 || previous != "" {
 		dockerClient, err = s.dockerService.GetClient(ctx)
 		if err != nil {
 			return err
@@ -1633,7 +1637,7 @@ func (s *Service) rekeyRepositories(ctx context.Context, previous, next string) 
 			return rekeyErr
 		}
 	}
-	if volumeRuns == 0 {
+	if volumeRuns == 0 && previous == "" {
 		return nil
 	}
 	migrateErr := s.repository.Rekey(ctx, previous, next)
@@ -1844,7 +1848,7 @@ func (s *Service) UpdatePolicies(ctx context.Context, updates []types.UpdateSyst
 		Fields: func(update types.UpdateSystemBackupPolicy) types.UpdateBackupPolicy {
 			return update.UpdateBackupPolicy
 		},
-		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateSystemBackupPolicy) error {
+		Build: func(ctx context.Context, policy *database.BackupPolicy, update types.UpdateSystemBackupPolicy) error {
 			selectionMode := cmp.Or(update.SelectionMode, types.SystemVolumeSelectionAll)
 			if !selectionMode.Valid() {
 				return common.Classify(common.ErrValidation, errors.New("selectionMode must be all, allowlist, or blocklist"))
@@ -1861,13 +1865,15 @@ func (s *Service) UpdatePolicies(ctx context.Context, updates []types.UpdateSyst
 			}
 			environmentIDs := kit.Unique(kit.TrimNonEmpty(update.EnvironmentIDs))
 			slices.Sort(environmentIDs)
-			*policy = backupInternal.Policy{ //exhaustruct:enforce
-				BaseModel:       policy.BaseModel,
+			*policy = database.BackupPolicy{ //exhaustruct:enforce
+				ID:              policy.ID,
+				CreatedAt:       policy.CreatedAt,
+				UpdatedAt:       policy.UpdatedAt,
 				SubjectKind:     backupInternal.PolicySystem,
 				SubjectID:       "",
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backupInternal.PolicyOptions{ //exhaustruct:enforce
+				Options: database.BackupPolicyOptions{ //exhaustruct:enforce
 					Volumes:         nil,
 					SelectionMode:   selectionMode,
 					EnvironmentIDs:  kit.Ternary(selectionMode == types.SystemVolumeSelectionAll, nil, environmentIDs),
@@ -1953,7 +1959,6 @@ func (s *Service) runScheduledBackup(ctx context.Context, policyID string) (type
 		RemoteDestinations: s.remoteDestinations,
 		Settings:           s.settingsService,
 		Root:               "arcane-system-recovery",
-		Tables:             []string{"system_backup_runs"},
 		Reschedule:         s.rescheduleSystemBackupPolicy,
 	})
 	if errors.Is(disableErr, backupInternal.ErrRemoteOnlyDisabled) {
@@ -2085,7 +2090,7 @@ func (s *Service) resumeScheduledBackup(ctx context.Context, previous types.Sche
 	return summary.outcome(outcome)
 }
 
-func (s *Service) rescheduleSystemBackupPolicy(ctx context.Context, policy *backupInternal.Policy) {
+func (s *Service) rescheduleSystemBackupPolicy(ctx context.Context, policy *database.BackupPolicy) {
 	if s.config.AgentEnabled {
 		return
 	}
