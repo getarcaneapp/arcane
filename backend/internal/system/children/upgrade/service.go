@@ -1115,9 +1115,49 @@ func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
 			})
 		}
 	}
-	managerStatus := kit.Ternary(action.managerSucceeded, UpgradeResultStatusUpdated, UpgradeResultStatusFailed)
-	s.finalizeUpgradeJob(ctx, job, managerStatus, info.CurrentVersion)
-	slog.InfoContext(ctx, "Finalized upgrade job after manager restart", "jobId", job.ID, "managerUpgraded", action.managerSucceeded)
+	finalize := func() {
+		rollout := s.awaitOwnRollout(ctx, info.SwarmServiceID)
+		if ctx.Err() != nil {
+			// Swarm may be rolling this process back: the next start settles the job.
+			return
+		}
+		succeeded := action.managerSucceeded && rollout != mobySwarm.UpdateStateRollbackStarted && rollout != mobySwarm.UpdateStateRollbackCompleted
+		s.finalizeUpgradeJob(ctx, job, kit.Ternary(succeeded, UpgradeResultStatusUpdated, UpgradeResultStatusFailed), info.CurrentVersion)
+		slog.InfoContext(ctx, "Finalized upgrade job after manager restart", "jobId", job.ID, "managerUpgraded", succeeded)
+	}
+	if info.SwarmServiceID == "" {
+		finalize()
+		return
+	}
+	// Startup holds every standalone workflow until this function returns.
+	go finalize()
+}
+
+// awaitOwnRollout waits while Swarm can still roll back the service this process runs in, and returns the last state seen.
+// Only a Swarm manager node can tell; anywhere else it returns at once.
+func (s *Service) awaitOwnRollout(ctx context.Context, serviceID string) mobySwarm.UpdateState {
+	if serviceID == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, upgradeJobManagerWatchTimeout)
+	defer cancel()
+	var state mobySwarm.UpdateState
+	for {
+		// A failed check keeps the last state, so a brief error does not end the wait.
+		if service, err := s.inspectSwarmService(ctx, serviceID); err != nil {
+			slog.DebugContext(ctx, "Failed to check the rollout of this Swarm service", "serviceId", serviceID, "error", err)
+		} else {
+			state = kit.FromPtr(service.UpdateStatus).State
+		}
+		if state != mobySwarm.UpdateStateUpdating && state != mobySwarm.UpdateStateRollbackStarted {
+			return state
+		}
+		select {
+		case <-ctx.Done():
+			return state
+		case <-time.After(swarmServicePollInterval):
+		}
+	}
 }
 
 func resolveResumeAction(job *UpgradeJob, currentVersion, currentDigest string, now time.Time) resumeAction {
@@ -1841,6 +1881,11 @@ func (s *Service) StreamProgress(ctx context.Context, deliver func(types.Upgrade
 			}) {
 				return
 			}
+		}
+		// Swarm can still replace this task with the old version, so the upgrade is not done yet.
+		s.awaitOwnRollout(ctx, info.SwarmServiceID)
+		if ctx.Err() != nil {
+			return
 		}
 		deliver(types.UpgradeProgressEvent{
 			Type:      types.UpgradeProgressEventDone,
