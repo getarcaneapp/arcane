@@ -157,10 +157,10 @@ func makeRefreshToken(t *testing.T, key *mldsa.PrivateKey, id string, exp time.T
 	return signLegacyToken(t, key, claims)
 }
 
-func createTestSession(t *testing.T, db *database.DB, userID string, expiresAt time.Time) (*sessionInternal.UserSession, string) {
+func createTestSession(t *testing.T, db *database.DB, userID string, expiresAt time.Time) (*database.UserSession, string) {
 	t.Helper()
 	sessionSvc := sessionInternal.NewSessionService(db)
-	localSession, refreshJTI, err := sessionSvc.CreateSession(t.Context(), userID, expiresAt, types.SessionMeta{
+	localSession, refreshJTI, err := sessionSvc.CreateSession(t.Context(), db.Queries, userID, expiresAt, types.SessionMeta{
 		UserAgent: "test-agent",
 		IPAddress: "127.0.0.1",
 	})

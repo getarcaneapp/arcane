@@ -160,15 +160,18 @@ func (s *PasskeyService) FinishTOTP(ctx context.Context, transactionID, code str
 	if err != nil {
 		return nil, err
 	}
-	if verifyErr := s.verifyTOTP(ctx, transaction.UserID, code); verifyErr != nil {
-		return nil, verifyErr
-	}
 	user, err := s.loadUserModel(ctx, transaction.UserID)
 	if err != nil {
 		return nil, err
 	}
 	if user.Disabled {
 		return nil, common.ErrUserDisabled
+	}
+	if transaction.SecretHash != nil && *transaction.SecretHash != kit.SHA256Hex(user.PasswordHash) {
+		return nil, ErrPasskeyTransaction
+	}
+	if verifyErr := s.verifyTOTP(ctx, transaction.UserID, code); verifyErr != nil {
+		return nil, verifyErr
 	}
 	if completeTransactionErr := s.completeTransaction(ctx, transaction.ID); completeTransactionErr != nil {
 		return nil, completeTransactionErr

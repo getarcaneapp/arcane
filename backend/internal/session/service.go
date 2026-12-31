@@ -4,13 +4,12 @@ import (
 	"cmp"
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 	"uuid"
-
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -29,63 +28,69 @@ func NewSessionService(db *database.DB) *SessionService {
 	return &SessionService{db: db}
 }
 
-func (s *SessionService) CreateSession(ctx context.Context, userID string, expiresAt time.Time, meta types.SessionMeta) (*UserSession, string, error) {
+func (s *SessionService) CreateSession(ctx context.Context, tx *database.Queries, userID string, expiresAt time.Time, meta types.SessionMeta) (*database.UserSession, string, error) {
 	refreshJTI := uuid.New().String()
 	refreshHash := kit.SHA256Hex(refreshJTI)
 
 	now := time.Now()
 	source := cmp.Or(strings.TrimSpace(meta.Source), UserSessionSourceLocal)
-	session := &UserSession{
+	session := &database.UserSession{
+		ID:               uuid.New().String(),
 		UserID:           userID,
 		RefreshTokenHash: refreshHash,
 		UserAgent:        kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
-		IPAddress:        kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
-		Source:           source,
-		MFAMethod:        kit.NonZeroPtr(strings.TrimSpace(meta.MFAMethod)),
-		MFAVerifiedAt:    meta.MFAVerifiedAt,
+		IpAddress:        kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
+		CreatedAt:        now,
+		UpdatedAt:        new(now.UTC()),
 		LastUsedAt:       now,
 		ExpiresAt:        expiresAt,
+		Source:           &source,
+		MfaMethod:        kit.NonZeroPtr(strings.TrimSpace(meta.MFAMethod)),
+		MfaVerifiedAt:    meta.MFAVerifiedAt,
 	}
-	if err := s.db.WithContext(ctx).Create(session).Error; err != nil {
+	if err := tx.CreateSession(ctx, database.CreateSessionParams(*session)); err != nil {
 		return nil, "", fmt.Errorf("failed to create user session: %w", err)
 	}
 	return session, refreshJTI, nil
 }
 
-func (s *SessionService) CreateFederatedSession(ctx context.Context, userID string, expiresAt time.Time, credentialID string) (*UserSession, error) {
+func (s *SessionService) CreateFederatedSession(ctx context.Context, tx *database.Queries, userID string, expiresAt time.Time, credentialID string) (*database.UserSession, error) {
 	refreshHash := kit.SHA256Hex(uuid.New().String())
 	now := time.Now()
 
-	session := &UserSession{
+	session := &database.UserSession{
+		ID:                    uuid.New().String(),
 		UserID:                userID,
 		RefreshTokenHash:      refreshHash,
-		Source:                UserSessionSourceFederated,
-		FederatedCredentialID: kit.NonZeroPtr(strings.TrimSpace(credentialID)),
+		CreatedAt:             now,
+		UpdatedAt:             new(now.UTC()),
 		LastUsedAt:            now,
 		ExpiresAt:             expiresAt,
+		Source:                new(UserSessionSourceFederated),
+		FederatedCredentialID: kit.NonZeroPtr(strings.TrimSpace(credentialID)),
 	}
-	if err := s.db.WithContext(ctx).Create(session).Error; err != nil {
+	if err := tx.CreateSession(ctx, database.CreateSessionParams(*session)); err != nil {
 		return nil, fmt.Errorf("failed to create federated user session: %w", err)
 	}
 	return session, nil
 }
 
-func (s *SessionService) GetSessionByID(ctx context.Context, sessionID string) (*UserSession, error) {
+func (s *SessionService) GetSessionByID(ctx context.Context, sessionID string) (*database.UserSession, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, common.ErrInvalidToken
 	}
 
-	var session UserSession
-	if err := s.db.WithContext(ctx).Where("id = ?", sessionID).First(&session).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, common.ErrInvalidToken
-		}
+	session, err := s.db.GetSession(ctx, sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, common.ErrInvalidToken
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to get user session: %w", err)
 	}
 	return &session, nil
 }
 
-func (s *SessionService) RotateRefreshToken(ctx context.Context, sessionID, refreshJTI string, meta types.SessionMeta) (*UserSession, string, error) {
+func (s *SessionService) RotateRefreshToken(ctx context.Context, sessionID, refreshJTI string, meta types.SessionMeta) (*database.UserSession, string, error) {
 	if strings.TrimSpace(sessionID) == "" || strings.TrimSpace(refreshJTI) == "" {
 		return nil, "", common.ErrInvalidToken
 	}
@@ -94,37 +99,36 @@ func (s *SessionService) RotateRefreshToken(ctx context.Context, sessionID, refr
 	newHash := kit.SHA256Hex(newRefreshJTI)
 
 	now := time.Now()
-	var rotated UserSession
+	var rotated database.UserSession
 
-	err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var session UserSession
-		if err := tx.Where("id = ?", sessionID).First(&session).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return common.ErrInvalidToken
-			}
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		session, err := tx.GetSession(ctx, sessionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return common.ErrInvalidToken
+		}
+		if err != nil {
 			return fmt.Errorf("failed to get user session for rotation: %w", err)
 		}
-		if err := ValidateActive(&session); err != nil {
-			return err
+		if validateErr := ValidateActive(&session); validateErr != nil {
+			return validateErr
 		}
 		if subtle.ConstantTimeCompare([]byte(session.RefreshTokenHash), []byte(kit.SHA256Hex(refreshJTI))) != 1 {
 			return common.ErrInvalidToken
 		}
 
-		updates := map[string]any{
-			"refresh_token_hash": newHash,
-			"last_used_at":       now,
-			"updated_at":         now,
-			"user_agent":         kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
-			"ip_address":         kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
+		updated, err := tx.RotateSession(ctx, database.RotateSessionParams{ //exhaustruct:enforce
+			RefreshTokenHash:        newHash,
+			LastUsedAt:              now,
+			UpdatedAt:               &now,
+			UserAgent:               kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
+			IpAddress:               kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
+			ID:                      session.ID,
+			CheckedRefreshTokenHash: session.RefreshTokenHash,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to rotate refresh token: %w", err)
 		}
-		result := tx.Model(&UserSession{}).
-			Where("id = ? AND refresh_token_hash = ? AND revoked_at IS NULL", session.ID, session.RefreshTokenHash).
-			Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to rotate refresh token: %w", result.Error)
-		}
-		if result.RowsAffected != 1 {
+		if updated != 1 {
 			return common.ErrInvalidToken
 		}
 		rotated = session
@@ -138,7 +142,7 @@ func (s *SessionService) RotateRefreshToken(ctx context.Context, sessionID, refr
 	rotated.LastUsedAt = now
 	rotated.UpdatedAt = &now
 	rotated.UserAgent = kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent))
-	rotated.IPAddress = kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress))
+	rotated.IpAddress = kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress))
 
 	return &rotated, newRefreshJTI, nil
 }
@@ -148,10 +152,10 @@ func (s *SessionService) RevokeSession(ctx context.Context, sessionID string) er
 		return nil
 	}
 
-	now := time.Now()
-	if err := s.db.WithContext(ctx).Model(&UserSession{}).
-		Where("id = ? AND revoked_at IS NULL", sessionID).
-		Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; err != nil {
+	if err := s.db.RevokeSession(ctx, database.RevokeSessionParams{ //exhaustruct:enforce
+		Now: new(time.Now()),
+		ID:  sessionID,
+	}); err != nil {
 		return fmt.Errorf("failed to revoke user session: %w", err)
 	}
 	return nil
@@ -159,38 +163,32 @@ func (s *SessionService) RevokeSession(ctx context.Context, sessionID string) er
 
 func (s *SessionService) DeleteExpiredSessions(ctx context.Context, revokedRetention time.Duration) (int64, error) {
 	now := time.Now()
-	revokedCutoff := now.Add(-revokedRetention)
-	result := s.db.WithContext(ctx).
-		Where("expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)", now, revokedCutoff).
-		Delete(&UserSession{})
-	if result.Error != nil {
-		return 0, fmt.Errorf("failed to delete expired user sessions: %w", result.Error)
+	deleted, err := s.db.DeleteExpiredSessions(ctx, database.DeleteExpiredSessionsParams{ //exhaustruct:enforce
+		Now:           now,
+		RevokedBefore: new(now.Add(-revokedRetention)),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to delete expired user sessions: %w", err)
 	}
-	return result.RowsAffected, nil
+	return deleted, nil
 }
 
-func (s *SessionService) RevokeAllUserSessionsExcept(ctx context.Context, userID, exceptSessionID string) error {
-	return RevokeAllUserSessionsExceptInDB(ctx, s.db.DB, userID, exceptSessionID)
-}
-
-func RevokeAllUserSessionsExceptInDB(ctx context.Context, db *gorm.DB, userID, exceptSessionID string) error {
+func RevokeAllUserSessionsExceptInDB(ctx context.Context, db *database.Queries, userID, exceptSessionID string) error {
 	if strings.TrimSpace(userID) == "" {
 		return common.ErrInvalidToken
 	}
 
-	now := time.Now()
-	query := db.WithContext(ctx).Model(&UserSession{}).
-		Where("user_id = ? AND revoked_at IS NULL", userID)
-	if strings.TrimSpace(exceptSessionID) != "" {
-		query = query.Where("id <> ?", exceptSessionID)
-	}
-	if err := query.Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; err != nil {
+	if err := db.RevokeUserSessions(ctx, database.RevokeUserSessionsParams{ //exhaustruct:enforce
+		Now:      new(time.Now()),
+		UserID:   userID,
+		ExceptID: exceptSessionID,
+	}); err != nil {
 		return fmt.Errorf("failed to revoke user sessions: %w", err)
 	}
 	return nil
 }
 
-func ValidateActive(userSession *UserSession) error {
+func ValidateActive(userSession *database.UserSession) error {
 	if userSession == nil {
 		return common.ErrInvalidToken
 	}

@@ -169,6 +169,23 @@ type TemplateRegistry struct {
 	UpdatedAt   *time.Time
 }
 
+type UserSession struct {
+	ID                    string
+	UserID                string
+	RefreshTokenHash      string
+	UserAgent             *string
+	IpAddress             *string
+	CreatedAt             time.Time
+	UpdatedAt             *time.Time
+	LastUsedAt            time.Time
+	ExpiresAt             time.Time
+	RevokedAt             *time.Time
+	Source                *string
+	FederatedCredentialID *string
+	MfaMethod             *string
+	MfaVerifiedAt         *time.Time
+}
+
 type Webhook struct {
 	ID              string
 	Name            string

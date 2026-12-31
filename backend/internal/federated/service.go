@@ -30,7 +30,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -270,10 +269,11 @@ func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *au
 			return fmt.Errorf("failed to update federated credential: %w", updateCredentialErr)
 		}
 		if revokeActiveSessions {
-			now := time.Now()
-			if revokeCredentialSessionsErr := tx.Model(&sessionInternal.UserSession{}).
-				Where("(user_id = ? OR federated_credential_id = ?) AND revoked_at IS NULL", updated.IdentityUserID, updated.ID).
-				Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; revokeCredentialSessionsErr != nil {
+			if revokeCredentialSessionsErr := database.New(tx.Statement.ConnPool).RevokeFederatedSessions(ctx, database.RevokeFederatedSessionsParams{ //exhaustruct:enforce
+				Now:                   new(time.Now()),
+				UserID:                updated.IdentityUserID,
+				FederatedCredentialID: &updated.ID,
+			}); revokeCredentialSessionsErr != nil {
 				return fmt.Errorf("failed to revoke federated credential sessions: %w", revokeCredentialSessionsErr)
 			}
 		}
