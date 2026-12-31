@@ -260,13 +260,14 @@ func (s *Service) SyncRegistriesToEnvironment(ctx context.Context, envID string)
 		return targetErr
 	}
 	return s.fanOutSyncToEnvironment(ctx, target, "registries", "/api/registries/sync",
-		func(reg registryInternal.ContainerRegistry) (types.ContainerRegistrySync, bool, error) {
+		s.db.ListAllContainerRegistries,
+		func(reg database.ContainerRegistry) (types.ContainerRegistrySync, bool, error) {
 			registryType, typeErr := registryInternal.NormalizeRegistryType(reg.RegistryType)
 			if typeErr != nil {
 				return types.ContainerRegistrySync{}, false, fmt.Errorf("normalize registry type for sync %s: %w", reg.ID, typeErr)
 			}
 
-			decrypted, err := crypto.Decrypt(kit.Ternary(registryType == registryInternal.RegistryTypeECR, reg.AWSSecretAccessKey, reg.Token))
+			decrypted, err := crypto.Decrypt(kit.Ternary(registryType == registryInternal.RegistryTypeECR, kit.FromPtr(reg.AWSSecretAccessKey), reg.Token))
 			if err != nil {
 				return types.ContainerRegistrySync{}, false, fmt.Errorf("failed to decrypt %s for registry %s for sync: %w",
 					kit.Ternary(registryType == registryInternal.RegistryTypeECR, "ECR secret", "token"), reg.ID, err)
@@ -282,11 +283,11 @@ func (s *Service) SyncRegistriesToEnvironment(ctx context.Context, envID string)
 				Enabled:            reg.Enabled,
 				RegistryType:       registryType,
 				RepositoryNames:    reg.RepositoryNames,
-				AWSAccessKeyID:     kit.Ternary(registryType == registryInternal.RegistryTypeECR, reg.AWSAccessKeyID, ""),
+				AWSAccessKeyID:     kit.Ternary(registryType == registryInternal.RegistryTypeECR, kit.FromPtr(reg.AWSAccessKeyID), ""),
 				AWSSecretAccessKey: kit.Ternary(registryType == registryInternal.RegistryTypeECR, decrypted, ""),
-				AWSRegion:          kit.Ternary(registryType == registryInternal.RegistryTypeECR, reg.AWSRegion, ""),
+				AWSRegion:          kit.Ternary(registryType == registryInternal.RegistryTypeECR, kit.FromPtr(reg.AWSRegion), ""),
 				CreatedAt:          reg.CreatedAt,
-				UpdatedAt:          reg.UpdatedAt,
+				UpdatedAt:          kit.FromPtr(reg.UpdatedAt),
 			}, true, nil
 		},
 		func(items []types.ContainerRegistrySync) types.ContainerRegistrySyncRequest {
@@ -301,6 +302,7 @@ func (s *Service) SyncRemoteDestinationsToEnvironment(ctx context.Context, envID
 		return targetErr
 	}
 	return s.fanOutSyncToEnvironment(ctx, target, "remote destinations", "/api/backups/s3/sync",
+		gorm.G[destinationInternal.RemoteDestination](s.db.DB).Find,
 		func(destination destinationInternal.RemoteDestination) (types.RemoteDestination, bool, error) {
 			if destination.Type != types.RemoteDestinationTypeS3 {
 				acquireCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -333,6 +335,7 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 	}
 	credentials := make(map[string]types.GitCredentialInput)
 	return s.fanOutSyncToEnvironment(ctx, target, "git repositories", "/api/git/repositories/sync",
+		gorm.G[gitrepoInternal.GitRepository](s.db.DB).Find,
 		func(repo gitrepoInternal.GitRepository) (types.GitRepositorySync, bool, error) {
 			decrypt := func(value, what string) (string, error) {
 				if value == "" {
@@ -410,6 +413,7 @@ func (s *Service) fanOutSyncToEnvironment[Model, Item, Request any](
 	target *Target,
 	kind string,
 	path string,
+	load func(context.Context) ([]Model, error),
 	toSyncItem func(Model) (Item, bool, error),
 	wrap func([]Item) Request,
 ) error {
@@ -419,9 +423,9 @@ func (s *Service) fanOutSyncToEnvironment[Model, Item, Request any](
 	}
 	defer unlock()
 
-	var records []Model
-	if loadRecordsErr := s.db.WithContext(ctx).Find(&records).Error; loadRecordsErr != nil {
-		return fmt.Errorf("failed to get %s: %w", kind, loadRecordsErr)
+	records, err := load(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get %s: %w", kind, err)
 	}
 
 	syncItems := make([]Item, 0, len(records))

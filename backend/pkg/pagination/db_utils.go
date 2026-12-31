@@ -49,25 +49,24 @@ func (params QueryParams) PaginateSortAndMapDB[M, D any](query *gorm.DB, records
 	return out, paginationResp, nil
 }
 
-func ApplyBooleanFilter(q *gorm.DB, column, value string) *gorm.DB {
-	if value == "" {
-		return q
-	}
-
-	parts := strings.Split(value, ",")
-	var boolValues []bool
-
-	for _, part := range parts {
-		if value, valid := kit.ParseBool(part); valid {
-			boolValues = append(boolValues, value)
+func BooleanFilter(value string) *bool {
+	var filter *bool
+	for part := range strings.SplitSeq(value, ",") {
+		parsed, valid := kit.ParseBool(part)
+		if !valid {
+			continue
 		}
+		if filter != nil && *filter != parsed {
+			return nil
+		}
+		filter = &parsed
 	}
+	return filter
+}
 
-	if len(boolValues) == 1 {
-		return q.Where(column+" = ?", boolValues[0])
-	} else if len(boolValues) > 1 {
-		return q.Where(column+" IN ?", boolValues)
+func ApplyBooleanFilter(q *gorm.DB, column, value string) *gorm.DB {
+	if filter := BooleanFilter(value); filter != nil {
+		return q.Where(column+" = ?", *filter)
 	}
-
 	return q
 }

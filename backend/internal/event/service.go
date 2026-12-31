@@ -439,7 +439,7 @@ func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel
 	if readErr != nil {
 		return fmt.Errorf("manager event sync failed with status %d", resp.StatusCode)
 	}
-	return fmt.Errorf("manager event sync failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
+	return fmt.Errorf("manager event sync failed: %w", &agent.StatusError{StatusCode: resp.StatusCode, Body: bodyBytes})
 }
 
 func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {

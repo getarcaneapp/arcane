@@ -69,7 +69,7 @@ func TranslateRemoteProxyError(err error) error {
 				Details: problem.Details,
 			}
 		}
-		return huma.NewError(statusErr.StatusCode, "agent returned error: "+string(statusErr.Body), nil)
+		return huma.NewError(statusErr.StatusCode, "agent returned error: "+statusErr.Error())
 	}
 
 	if decodeErr, ok := errors.AsType[*agent.DecodeError](err); ok {
