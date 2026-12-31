@@ -47,7 +47,7 @@ func setupSyncTestService(t *testing.T) (*Service, *database.DB, string) {
 	ctx := t.Context()
 	db := databaseTesting.New(t)
 	require.NoError(t, db.Create(&environmentInternal.Environment{ID: "0"}).Error)
-	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{ID: "repo-1"}).Error)
+	require.NoError(t, db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{ID: "repo-1"}))
 
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,

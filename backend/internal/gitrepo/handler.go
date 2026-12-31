@@ -74,7 +74,7 @@ type (
 )
 
 func (h *GitRepositoryHandler) ListCredentials(ctx context.Context, _ *struct{}) (*handlerutil.Out[[]types.GitCredential], error) {
-	data, err := h.repoService.ListCredentials(ctx)
+	data, err := h.repoService.ListCredentials(ctx, nil)
 	if err != nil {
 		return nil, handlerutil.APIError(err)
 	}
@@ -154,15 +154,8 @@ func (h *GitRepositoryHandler) CreateRepository(ctx context.Context, input *Crea
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to create git repository")
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*GitRepository, types.GitRepository](repo, func(err error) string {
-		return "Failed to map git repository"
-	})
-	if mapErr != nil {
-		return nil, mapErr
-	}
-
 	h.repoService.queueSync(ctx)
-	return &handlerutil.Out[types.GitRepository]{Body: body}, nil
+	return handlerutil.OK(toAPIRepository(repo)), nil
 }
 
 func (h *GitRepositoryHandler) GetRepository(ctx context.Context, input *GetGitRepositoryInput) (*handlerutil.Out[types.GitRepository], error) {
@@ -172,16 +165,7 @@ func (h *GitRepositoryHandler) GetRepository(ctx context.Context, input *GetGitR
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to retrieve git repository")
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*GitRepository, types.GitRepository](repo, func(err error) string {
-		return "Failed to map git repository"
-	})
-	if mapErr != nil {
-		return nil, mapErr
-	}
-
-	return &handlerutil.Out[types.GitRepository]{
-		Body: body,
-	}, nil
+	return handlerutil.OK(toAPIRepository(repo)), nil
 }
 
 func (h *GitRepositoryHandler) UpdateRepository(ctx context.Context, input *UpdateGitRepositoryInput) (*handlerutil.Out[types.GitRepository], error) {
@@ -202,21 +186,14 @@ func (h *GitRepositoryHandler) UpdateRepository(ctx context.Context, input *Upda
 	})
 	if err != nil {
 		apiErr := common.ToAPIError(err)
-		if apiErr.Code == common.APIErrorCodeValidationError {
+		if apiErr.Code == common.APIErrorCodeValidationError || apiErr.Code == common.APIErrorCodeConflict {
 			return nil, handlerutil.APIError(err)
 		}
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to update git repository")
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*GitRepository, types.GitRepository](repo, func(err error) string {
-		return "Failed to map git repository"
-	})
-	if mapErr != nil {
-		return nil, mapErr
-	}
-
 	h.repoService.queueSync(ctx)
-	return &handlerutil.Out[types.GitRepository]{Body: body}, nil
+	return handlerutil.OK(toAPIRepository(repo)), nil
 }
 
 func (h *GitRepositoryHandler) DeleteRepository(ctx context.Context, input *DeleteGitRepositoryInput) (*handlerutil.Out[types.MessageResponse], error) {

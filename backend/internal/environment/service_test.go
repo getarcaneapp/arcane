@@ -24,7 +24,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -1134,13 +1133,13 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 				}))
 				syncResource = service.SyncRegistriesToEnvironment
 			case "repository token", "repository SSH key":
-				require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
+				require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
 					ID:     "bad-credential",
 					Name:   "Repository",
 					URL:    "https://example.com/repo.git",
-					Token:  kit.Ternary(kind == "repository token", "invalid-ciphertext", ""),
-					SSHKey: kit.Ternary(kind == "repository token", "", "invalid-ciphertext"),
-				}).Error)
+					Token:  new(kit.Ternary(kind == "repository token", "invalid-ciphertext", "")),
+					SSHKey: new(kit.Ternary(kind == "repository token", "", "invalid-ciphertext")),
+				}))
 				syncResource = service.SyncRepositoriesToEnvironment
 			case "S3 secret":
 				require.NoError(t, db.SaveRemoteDestination(t.Context(), database.SaveRemoteDestinationParams{
@@ -1164,12 +1163,12 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 func TestSyncRepositoriesPreservesEmptyCredentials(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	db := setupSyncDB(t)
-	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
 		ID:       "public-repo",
 		Name:     "Public",
 		URL:      "https://example.com/public.git",
 		AuthType: "none",
-	}).Error)
+	}))
 	agentHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload types.GitRepositorySyncRequest
 		if err := json.UnmarshalRead(r.Body, &payload); err != nil {

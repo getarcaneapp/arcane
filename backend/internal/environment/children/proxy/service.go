@@ -334,9 +334,20 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 		return targetErr
 	}
 	credentials := make(map[string]types.GitCredentialInput)
+	stored := make(map[string]database.GitCredential)
 	return s.fanOutSyncToEnvironment(ctx, target, "git repositories", "/api/git/repositories/sync",
-		gorm.G[gitrepoInternal.GitRepository](s.db.DB).Find,
-		func(repo gitrepoInternal.GitRepository) (types.GitRepositorySync, bool, error) {
+		func(ctx context.Context) ([]database.GitRepository, error) {
+			repositories, err := s.db.ListAllGitRepositories(ctx)
+			if err != nil {
+				return nil, err
+			}
+			rows, err := s.db.ListAllGitCredentials(ctx)
+			for _, row := range rows {
+				stored[row.ID] = row
+			}
+			return repositories, err
+		},
+		func(repo database.GitRepository) (types.GitRepositorySync, bool, error) {
 			decrypt := func(value, what string) (string, error) {
 				if value == "" {
 					return "", nil
@@ -350,22 +361,22 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 			if repo.CredentialID != nil {
 				id := *repo.CredentialID
 				if _, ok := credentials[id]; !ok {
-					var credential gitrepoInternal.GitCredential
-					if err := s.db.WithContext(ctx).First(&credential, "id = ?", id).Error; err != nil {
-						return types.GitRepositorySync{}, false, fmt.Errorf("failed to load git credential for sync: %w", err)
+					credential, found := stored[id]
+					if !found {
+						return types.GitRepositorySync{}, false, fmt.Errorf("git credential %s of repository %s changed during the sync", id, repo.ID)
 					}
-					input, err := credential.Decrypt()
+					input, err := gitrepoInternal.DecryptCredential(credential)
 					if err != nil {
 						return types.GitRepositorySync{}, false, err
 					}
 					credentials[id] = input
 				}
 			}
-			token, err := decrypt(repo.Token, "token")
+			token, err := decrypt(kit.FromPtr(repo.Token), "token")
 			if err != nil {
 				return types.GitRepositorySync{}, false, err
 			}
-			sshKey, err := decrypt(repo.SSHKey, "SSH key")
+			sshKey, err := decrypt(kit.FromPtr(repo.SSHKey), "SSH key")
 			if err != nil {
 				return types.GitRepositorySync{}, false, err
 			}
@@ -385,7 +396,7 @@ func (s *Service) SyncRepositoriesToEnvironment(ctx context.Context, envID strin
 				URL:                    repo.URL,
 				Provider:               repo.Provider,
 				AuthType:               repo.AuthType,
-				Username:               repo.Username,
+				Username:               kit.FromPtr(repo.Username),
 				Token:                  token,
 				SSHKey:                 sshKey,
 				SSHHostKeyVerification: repo.SSHHostKeyVerification,
@@ -439,7 +450,7 @@ func (s *Service) fanOutSyncToEnvironment[Model, Item, Request any](
 		}
 	}
 
-	reqBody, err := json.Marshal(wrap(syncItems))
+	reqBody, err := json.Marshal(wrap(syncItems), json.Deterministic(true))
 	if err != nil {
 		return fmt.Errorf("failed to marshal sync request: %w", err)
 	}
