@@ -108,6 +108,7 @@ var (
 	ErrNoGlobalAdminRemains                    = Classify(ErrConflict, errors.New("At least one user must retain a global Admin role assignment"))
 	ErrProjectNotFound                         = Classify(ErrNotFound, errors.New("Project not found"))
 	ErrContainerRegistryNotFound               = Classify(ErrNotFound, errors.New("Container registry not found"))
+	ErrContainerRegistryConflict               = Classify(ErrConflict, errors.New("Container registry changed; reload it and try again"))
 	ErrProjectArchived                         = Classify(ErrConflict, errors.New("project is archived and must be unarchived before this action"))
 	ErrProjectLocked                           = Classify(ErrConflict, errors.New("another operation on this project is still running"))
 	ErrProjectMustBeStopped                    = Classify(ErrConflict, errors.New("project must be stopped before archiving"))

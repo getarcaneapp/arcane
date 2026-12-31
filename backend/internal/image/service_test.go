@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
@@ -167,14 +168,16 @@ func createTestPullRegistry(t *testing.T, db *database.DB, localUrl, username, t
 	encryptedToken, err := crypto.Encrypt(token)
 	require.NoError(t, err)
 
-	reg := &registryInternal.ContainerRegistry{
-		URL:          localUrl,
-		Username:     username,
-		Token:        encryptedToken,
-		Enabled:      true,
-		RegistryType: registryInternal.RegistryTypeGeneric,
-	}
-	require.NoError(t, db.WithContext(t.Context()).Create(reg).Error)
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+		ID:              uuid.New().String(),
+		URL:             localUrl,
+		Username:        username,
+		Token:           encryptedToken,
+		Enabled:         true,
+		RegistryType:    registryInternal.RegistryTypeGeneric,
+		RepositoryNames: database.StringSlice{},
+		CreatedAt:       time.Now(),
+	}))
 }
 
 func TestGetPullOptionsWithAuth_DBRegistryUsesValidCredentials(t *testing.T) {

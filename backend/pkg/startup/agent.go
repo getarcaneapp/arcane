@@ -43,8 +43,7 @@ type (
 	}
 
 	enrollmentRejectedError struct {
-		detail string
-		status int
+		*agent.StatusError
 	}
 )
 
@@ -55,10 +54,6 @@ const (
 )
 
 var ErrAwaitingSwarmManagers = errors.New("waiting for Docker to report Swarm managers")
-
-func (e *enrollmentRejectedError) Error() string {
-	return fmt.Sprintf("enrollment failed with status %d: %s", e.status, e.detail)
-}
 
 func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	if !strings.HasPrefix(opts.Config.AgentToken, types.EnrollmentTokenPrefix) {
@@ -92,7 +87,7 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 			return token, nil
 		}
 		rejected, ok := errors.AsType[*enrollmentRejectedError](err)
-		permanent := ok && rejected.status < http.StatusInternalServerError && rejected.status != http.StatusRequestTimeout && rejected.status != http.StatusTooManyRequests
+		permanent := ok && rejected.StatusCode < http.StatusInternalServerError && rejected.StatusCode != http.StatusRequestTimeout && rejected.StatusCode != http.StatusTooManyRequests
 		// A rejoined worker can still have its retired node's key on disk.
 		if stored != "" && (len(host.SwarmManagerIDs) == 0 || permanent) {
 			slog.WarnContext(ctx, "Agent enrollment failed; using the stored agent token", "error", err)
@@ -165,7 +160,7 @@ func PairAgent(ctx context.Context, cfg *agent.Config) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 
 	switch {
 	case resp.StatusCode == http.StatusOK:
@@ -178,7 +173,7 @@ func PairAgent(ctx context.Context, cfg *agent.Config) error {
 		slog.WarnContext(ctx, "Manager did not recognize ARCANE_AGENT_TOKEN; set ARCANE_AGENT_TOKEN to a new enrollment token from the manager", "managerUrl", cfg.MTLS.ManagerURL)
 		return nil
 	}
-	return fmt.Errorf("pairing failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	return fmt.Errorf("pairing failed: %w", &agent.StatusError{StatusCode: resp.StatusCode, Body: body})
 }
 
 func loadEnrolledAgentToken(ctx context.Context, store AgentTokenStore) string {
@@ -246,10 +241,9 @@ func requestAgentEnrollment(ctx context.Context, attempt agentEnrollmentAttempt)
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		rejection, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return "", &enrollmentRejectedError{
-			detail: strings.TrimSpace(string(detail)),
-			status: resp.StatusCode,
+			StatusError: &agent.StatusError{StatusCode: resp.StatusCode, Body: rejection},
 		}
 	}
 

@@ -331,23 +331,17 @@ func createTestRegistry(t *testing.T, db *database.DB, id string) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	localRegistry := &registryInternal.ContainerRegistry{
-		BaseModel: database.BaseModel{
-			ID:        id,
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
-		URL:          "registry.example.com",
-		Username:     "registry-user",
-		Token:        encryptedToken,
-		Enabled:      true,
-		Insecure:     false,
-		RegistryType: registryInternal.RegistryTypeGeneric,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-
-	require.NoError(t, db.WithContext(t.Context()).Create(localRegistry).Error)
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+		ID:              id,
+		URL:             "registry.example.com",
+		Username:        "registry-user",
+		Token:           encryptedToken,
+		Enabled:         true,
+		RegistryType:    registryInternal.RegistryTypeGeneric,
+		RepositoryNames: database.StringSlice{},
+		CreatedAt:       now,
+		UpdatedAt:       &now,
+	}))
 }
 
 func createTestECRRegistry(t *testing.T, db *database.DB, id string) {
@@ -357,23 +351,18 @@ func createTestECRRegistry(t *testing.T, db *database.DB, id string) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	localRegistry := &registryInternal.ContainerRegistry{
-		BaseModel: database.BaseModel{
-			ID:        id,
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+		ID:                 id,
 		URL:                "123456789012.dkr.ecr.us-east-1.amazonaws.com",
 		Enabled:            true,
 		RegistryType:       registryInternal.RegistryTypeECR,
-		AWSAccessKeyID:     "AKIA1234567890EXAMPLE",
-		AWSSecretAccessKey: encryptedSecret,
-		AWSRegion:          "us-east-1",
+		AWSAccessKeyID:     new("AKIA1234567890EXAMPLE"),
+		AWSSecretAccessKey: &encryptedSecret,
+		AWSRegion:          new("us-east-1"),
+		RepositoryNames:    database.StringSlice{},
 		CreatedAt:          now,
-		UpdatedAt:          now,
-	}
-
-	require.NoError(t, db.WithContext(t.Context()).Create(localRegistry).Error)
+		UpdatedAt:          &now,
+	}))
 }
 
 func TestEnvironmentService_SyncRegistriesToRemoteEnvironments_SyncsEligibleRemotes(t *testing.T) {
@@ -1135,13 +1124,15 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 			var syncResource func(context.Context, string) error
 			switch kind {
 			case "registry token", "ECR secret":
-				require.NoError(t, db.Create(&registryInternal.ContainerRegistry{
+				require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
 					ID:                 "bad-credential",
 					URL:                "registry.example.com",
 					Token:              "invalid-ciphertext",
 					RegistryType:       kit.Ternary(kind == "ECR secret", registryInternal.RegistryTypeECR, registryInternal.RegistryTypeGeneric),
-					AWSSecretAccessKey: kit.Ternary(kind == "ECR secret", "invalid-ciphertext", ""),
-				}).Error)
+					AWSSecretAccessKey: new(kit.Ternary(kind == "ECR secret", "invalid-ciphertext", "")),
+					RepositoryNames:    database.StringSlice{},
+					CreatedAt:          time.Now(),
+				}))
 				syncResource = service.SyncRegistriesToEnvironment
 			case "repository token", "repository SSH key":
 				require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
@@ -1225,13 +1216,18 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 	})
 	token, err := crypto.Encrypt("secret")
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&registryInternal.ContainerRegistry{
-		ID:           "ghcr",
-		URL:          "ghcr.io",
-		Username:     "user",
-		Token:        token,
-		RegistryType: registryInternal.RegistryTypeGeneric,
-	}).Error)
+	changeRegistry := func(url string) {
+		require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+			ID:              "ghcr",
+			URL:             url,
+			Username:        "user",
+			Token:           token,
+			RegistryType:    registryInternal.RegistryTypeGeneric,
+			RepositoryNames: database.StringSlice{},
+			CreatedAt:       time.Now(),
+		}))
+	}
+	changeRegistry("ghcr.io")
 	require.NoError(t, db.Create(&Environment{
 		ID:          "remote",
 		ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
@@ -1248,9 +1244,6 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 		Scheduler:       &environmentTestScheduler{},
 	})
 	localSync := func() error { return service.SyncRegistriesToEnvironment(t.Context(), "remote") }
-	changeRegistry := func(url string) {
-		require.NoError(t, db.Model(&registryInternal.ContainerRegistry{}).Where("id = ?", "ghcr").Update("url", url).Error)
-	}
 
 	require.NoError(t, localSync())
 	require.NoError(t, localSync())

@@ -17,6 +17,7 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
+        initialisms: [id, url, aws, ecr]
         rename:
           kv: KVEntry
         overrides:
@@ -31,6 +32,11 @@ sql:
             go_type:
               type: string
               pointer: true
+          - db_type: pg_catalog.bool
+            nullable: true
+            go_type:
+              type: bool
+              pointer: true
           - db_type: json
             nullable: true
             go_type:
@@ -42,3 +48,6 @@ sql:
           - column: events.metadata
             go_type:
               type: JSON
+          - column: container_registries.repository_names
+            go_type:
+              type: StringSlice

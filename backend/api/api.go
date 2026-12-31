@@ -114,6 +114,24 @@ const (
 
 var featureRoutes []func(huma.API, SetupParams)
 
+func omitSubmittedValues(_ huma.Context, _ string, value any) (any, error) {
+	var problem *huma.ErrorModel
+	switch response := value.(type) {
+	case *huma.ErrorModel:
+		problem = response
+	case *handlerutil.ProblemError:
+		problem = response.ErrorModel
+	default:
+		return value, nil
+	}
+	for i, detail := range problem.Errors {
+		if detail != nil {
+			problem.Errors[i] = &huma.ErrorDetail{Message: detail.Message, Location: detail.Location}
+		}
+	}
+	return value, nil
+}
+
 func SetupAPI(p SetupParams) *authz.OperationRecorder {
 	p.Echo.JSONSerializer = jsonx.Serializer{}
 	sse.WriteTimeout = time.Hour
@@ -131,6 +149,7 @@ func SetupAPI(p SetupParams) *authz.OperationRecorder {
 		humaConfig.SchemasPath = ""
 	}
 	humaConfig.DocsPath = ""
+	humaConfig.Transformers = append(humaConfig.Transformers, omitSubmittedValues)
 	humaConfig.Servers = []*huma.Server{{URL: p.Config.GetAppURL() + "/api"}}
 	humaConfig.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		"BearerAuth": {

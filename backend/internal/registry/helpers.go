@@ -14,7 +14,10 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/google/go-containerregistry/pkg/name"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/types/v3"
 )
@@ -58,6 +61,26 @@ func (t registrySchemeTransport) RoundTrip(req *http.Request) (*http.Response, e
 		return t.inner.RoundTrip(cloned)
 	}
 	return t.inner.RoundTrip(req)
+}
+
+func toAPIRegistry(record *database.ContainerRegistry) types.ContainerRegistry {
+	host, namespace := registry.SplitRegistryURL(record.URL)
+	return types.ContainerRegistry{
+		CreatedAt:       record.CreatedAt,
+		UpdatedAt:       kit.FromPtr(record.UpdatedAt),
+		Description:     record.Description,
+		ID:              record.ID,
+		URL:             record.URL,
+		Host:            host,
+		Namespace:       namespace,
+		Username:        record.Username,
+		RegistryType:    record.RegistryType,
+		AWSAccessKeyID:  kit.FromPtr(record.AWSAccessKeyID),
+		AWSRegion:       kit.FromPtr(record.AWSRegion),
+		RepositoryNames: record.RepositoryNames,
+		Insecure:        record.Insecure,
+		Enabled:         record.Enabled,
+	}
 }
 
 func validateECRRegistryEndpoint(registryURL string, insecure bool) error {

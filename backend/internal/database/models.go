@@ -8,6 +8,25 @@ import (
 	"time"
 )
 
+type ContainerRegistry struct {
+	ID                  string
+	URL                 string
+	Username            string
+	Token               string
+	Description         *string
+	Insecure            bool
+	Enabled             bool
+	CreatedAt           time.Time
+	UpdatedAt           *time.Time
+	RegistryType        string
+	AWSAccessKeyID      *string
+	AWSSecretAccessKey  *string
+	AWSRegion           *string
+	ECRToken            *string
+	ECRTokenGeneratedAt *time.Time
+	RepositoryNames     StringSlice
+}
+
 type CustomImage struct {
 	ID        string
 	Slot      string

@@ -51,11 +51,11 @@ func PublishEventToManager(ctx context.Context, event *TunnelEvent) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusNoContent {
-		message, readErr := io.ReadAll(io.LimitReader(resp.Body, 512))
+		message, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		if readErr != nil {
 			return fmt.Errorf("manager rejected agent event with status %d (reading response body: %w)", resp.StatusCode, readErr)
 		}
-		return fmt.Errorf("manager rejected agent event with status %d: %s", resp.StatusCode, strings.TrimSpace(string(message)))
+		return fmt.Errorf("manager rejected agent event: %w", &StatusError{StatusCode: resp.StatusCode, Body: message})
 	}
 	return nil
 }
