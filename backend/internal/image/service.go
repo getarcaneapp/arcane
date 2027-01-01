@@ -1122,7 +1122,7 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 			}
 		}
 		agedCount, aged := agedCounts[img.ID]
-		if _, used := inUse[img.ID]; used || dockerInternal.IsHelperImage(tags) ||
+		if _, used := inUse[img.ID]; used || s.dockerService.KeepsOnPrune(ctx, tags) ||
 			(options.Mode == types.PruneImageModeDangling && len(tags) > 0) || (serverUntil && !aged) ||
 			(!cutoff.IsZero() && !time.Unix(img.Created, 0).Before(cutoff)) {
 			continue
@@ -1333,7 +1333,7 @@ func (s *ImageService) CheckImageAccess(ctx context.Context, envID, perm, imageR
 	})
 }
 
-func (s *ImageService) ListImagesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.ImageSummary, pagination.Response, error) {
+func (s *ImageService) ListImagesPaginated(ctx context.Context, params pagination.QueryParams, includeInternal bool) ([]types.ImageSummary, pagination.Response, error) {
 	var (
 		dockerImages []mobyImage.Summary
 		containers   []mobyContainer.Summary
@@ -1381,6 +1381,10 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 				AllowedRefs: allowedRefs,
 			})
 		})
+	}
+
+	if !includeInternal {
+		dockerImages = dockerInternal.WithoutInternalImages(dockerImages)
 	}
 
 	imageIDs := make([]string, 0, len(dockerImages))
@@ -1688,8 +1692,9 @@ func MapDockerImagesToDTOs(
 				labels, _ := kit.AsStringMap(di.Labels)
 				return labels
 			}(),
-			InUse:  len(usedBy) > 0 || dockerInternal.IsHelperImage(di.RepoTags),
-			UsedBy: usedBy,
+			InUse:    len(usedBy) > 0,
+			Internal: dockerInternal.IsInternalImage(di.RepoTags),
+			UsedBy:   usedBy,
 			UpdateInfo: func() *types.ImageUpdateInfo {
 				if updateRecord, exists := updateMap[di.ID]; exists {
 					return updateRecord.UpdateInfo()

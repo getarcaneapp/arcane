@@ -24,6 +24,7 @@
 		'pruneContainerUntil',
 		'pruneImageMode',
 		'pruneImageUntil',
+		'pruneInternalImages',
 		'pruneVolumeMode',
 		'pruneNetworkMode',
 		'pruneNetworkUntil',

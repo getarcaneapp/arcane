@@ -102,6 +102,7 @@ func newListCmd() *cobra.Command {
 		start         int
 		inUseOnly     bool
 		unusedOnly    bool
+		internal      bool
 		all           bool
 	}
 	command := &cobra.Command{
@@ -132,6 +133,9 @@ func newListCmd() *cobra.Command {
 			}
 			if opts.unusedOnly {
 				query.Set("inUse", "false")
+			}
+			if opts.internal {
+				query.Set("includeInternal", "true")
 			}
 			if opts.updatesFilter != "" {
 				query.Set("updates", opts.updatesFilter)
@@ -182,6 +186,7 @@ func newListCmd() *cobra.Command {
 	command.Flags().StringVar(&opts.search, "search", "", "Only show images whose name, tag or ID contains this text")
 	command.Flags().BoolVar(&opts.inUseOnly, "inuse", false, "Only show images currently in use")
 	command.Flags().BoolVar(&opts.unusedOnly, "unused", false, "Only show images not in use")
+	command.Flags().BoolVar(&opts.internal, "include-internal", false, "Include Arcane-internal images")
 	command.PreRunE = func(cmd *cobra.Command, _ []string) error { return cmdutil.ExclusiveFlags(cmd, "inuse", "unused") }
 	return command
 }
@@ -510,7 +515,7 @@ func searchImageCandidates(ctx context.Context, c *client.Client, identifier str
 		}
 	}
 	for _, term := range kit.Unique(kit.TrimNonEmpty(terms)) {
-		searchPath := fmt.Sprintf("%s?search=%s&limit=%d", clitypes.Images(c.EnvID()), url.QueryEscape(term), cmdutil.ShowAllLimit)
+		searchPath := fmt.Sprintf("%s?search=%s&limit=%d&includeInternal=true", clitypes.Images(c.EnvID()), url.QueryEscape(term), cmdutil.ShowAllLimit)
 		result, err := c.GetJSON[[]types.ImageSummary](ctx, searchPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to search images: %w", err)

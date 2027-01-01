@@ -99,6 +99,18 @@
 	const canReadImage = $derived(hasShownPermission('images:read'));
 
 	let tagDialogImage = $state.raw<ImageRow | null>(null);
+	let tablePreferences = $state<{ persistCustomSettings(settings: Record<string, unknown>): void }>();
+	let customSettings = $state.raw<Record<string, unknown>>({});
+
+	function setShowInternal(value: boolean) {
+		customSettings = { ...customSettings, showInternalImages: value };
+		tablePreferences?.persistCustomSettings(customSettings);
+		requestOptions = {
+			...requestOptions,
+			includeInternal: value,
+			pagination: { page: 1, limit: requestOptions.pagination?.limit ?? images.pagination.itemsPerPage }
+		};
+	}
 
 	function invalidateImages() {
 		return queryClient.invalidateQueries({ queryKey: queryKeys.images.listPrefix(environmentStore.shownKey) });
@@ -421,6 +433,9 @@
 		{:else}
 			<span class="text-muted-foreground italic">{m.images_untagged()}</span>
 		{/if}
+		{#if item.internal}
+			<Badge variant="blue">{m.internal()}</Badge>
+		{/if}
 		{#if item.hardened}
 			<HardenedImageBadge info={item.hardened} />
 		{/if}
@@ -612,6 +627,7 @@
 		subtitle={(item) => ((mobileFieldVisibility['id'] ?? false) ? item.id : null)}
 		badges={[
 			inUseBadge(mobileFieldVisibility['inUse'] ?? true),
+			(item: ImageRow) => (item.internal ? { variant: 'blue' as const, text: m.internal() } : null),
 			(item: ImageRow) => {
 				if (!(mobileFieldVisibility['hardened'] ?? true) || !item.hardened) return null;
 				const display = hardenedImageDisplay(item.hardened);
@@ -749,12 +765,23 @@
 	</RowActionsMenu>
 {/snippet}
 
+{#snippet CustomViewOptions()}
+	<DropdownMenu.CheckboxItem
+		checked={requestOptions.includeInternal}
+		onCheckedChange={(checked) => setShowInternal(!!checked)}
+	>
+		{`${m.common_show()} ${m.internal()} ${m.images()}`}
+	</DropdownMenu.CheckboxItem>
+{/snippet}
+
 <ArcaneTable
+	bind:this={tablePreferences}
 	persistKey="arcane-image-table"
 	items={images}
 	bind:requestOptions
 	bind:selectedIds={() => selectedIds, setSelectedIds}
 	bind:mobileFieldVisibility
+	bind:customSettings
 	{bulkActions}
 	{onRetry}
 	{refreshError}
@@ -762,6 +789,7 @@
 	{mobileFields}
 	rowActions={RowActions}
 	mobileCard={ImageMobileCardSnippet}
+	customViewOptions={CustomViewOptions}
 >
 	{#snippet emptyState()}
 		<EmptyState icon={ImagesIcon} title={m.no_images_yet()} description={m.pull_or_build_image_to_start()} />

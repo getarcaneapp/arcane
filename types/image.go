@@ -93,6 +93,7 @@ type (
 		Size        int64 `json:"size"`
 		VirtualSize int64 `json:"virtualSize"`
 		InUse       bool  `json:"inUse"`
+		Internal    bool  `json:"internal,omitempty" doc:"Whether Arcane uses this image for its own work"`
 	}
 
 	ImageAttestationList struct {

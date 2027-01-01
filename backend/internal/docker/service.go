@@ -512,7 +512,7 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 		}
 	}
 	return s.listCoalesced(ctx, &s.imageListFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyImage.Summary, error) {
-		imageList, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
+		imageList, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list Docker images: %w", err)
 		}
@@ -729,7 +729,7 @@ func (s *DockerClientService) GetAllContainers(ctx context.Context) ([]mobyConta
 	return containers, running, stopped, total, nil
 }
 
-func (s *DockerClientService) GetAllImages(ctx context.Context) ([]mobyImage.Summary, types.ImageUsageCounts, error) {
+func (s *DockerClientService) GetAllImages(ctx context.Context, includeInternal bool) ([]mobyImage.Summary, types.ImageUsageCounts, error) {
 	g, groupCtx := errgroup.WithContext(ctx)
 
 	var images []mobyImage.Summary
@@ -753,6 +753,9 @@ func (s *DockerClientService) GetAllImages(ctx context.Context) ([]mobyImage.Sum
 		return nil, types.ImageUsageCounts{}, err
 	}
 
+	if !includeInternal {
+		images = WithoutInternalImages(images)
+	}
 	return images, CountImageUsage(images, containers, time.Now()), nil
 }
 
@@ -786,9 +789,18 @@ func InUseImageIDs(containers []mobyContainer.Summary) map[string]struct{} {
 	return inUseImageIDs
 }
 
-// IsHelperImage reports whether Arcane itself runs the image, so it counts as in use and is never pruned.
-func IsHelperImage(tags []string) bool {
+// IsInternalImage reports whether Arcane runs the image for its own work, such as volume helpers and backups.
+func IsInternalImage(tags []string) bool {
 	return slices.ContainsFunc(tags, volumes.IsToolsImage)
+}
+
+func WithoutInternalImages(images []mobyImage.Summary) []mobyImage.Summary {
+	return slices.DeleteFunc(slices.Clone(images), func(img mobyImage.Summary) bool { return IsInternalImage(img.RepoTags) })
+}
+
+// KeepsOnPrune reports whether prune must leave an unused image with these tags alone.
+func (s *DockerClientService) KeepsOnPrune(ctx context.Context, tags []string) bool {
+	return IsInternalImage(tags) && !s.settingsService.GetBoolSetting(ctx, "pruneInternalImages")
 }
 
 // BuildImageUsageMap names what uses each image: the swarm stack or project a container belongs to, else the container.
@@ -824,7 +836,7 @@ func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summ
 		case types.HardenedImageEndOfLife:
 			counts.HardenedEndOfLife++
 		}
-		if _, ok := inUseImageIDs[img.ID]; ok || IsHelperImage(img.RepoTags) {
+		if _, ok := inUseImageIDs[img.ID]; ok {
 			counts.Inuse++
 			continue
 		}

@@ -57,6 +57,7 @@ export const environmentSettingsSchema = z.object({
 	pruneContainerUntil: z.string().trim(),
 	pruneImageMode: z.enum(['none', 'dangling', 'all', 'olderThan']),
 	pruneImageUntil: z.string().trim(),
+	pruneInternalImages: z.boolean(),
 	pruneVolumeMode: z.enum(['none', 'anonymous', 'all']),
 	pruneNetworkMode: z.enum(['none', 'unused', 'olderThan']),
 	pruneNetworkUntil: z.string().trim(),
