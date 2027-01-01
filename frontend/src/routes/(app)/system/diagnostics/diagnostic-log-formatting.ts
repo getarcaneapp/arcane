@@ -27,6 +27,7 @@ function appendAttrParts(prefix: string, value: unknown, parts: string[]) {
 		return;
 	}
 
+	if (prefix === 'duration' && typeof value === 'number') value = `${Number((value / 1e6).toPrecision(3))}ms`;
 	parts.push(`${prefix}=${formatAttrValue(value)}`);
 }
 

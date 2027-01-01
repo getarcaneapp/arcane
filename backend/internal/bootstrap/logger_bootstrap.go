@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/streams/logs"
 
 	"getarcane.dev/arcane/v3/api/ws"
@@ -326,9 +327,13 @@ func SetupSlogLogger(cfg *config.Config, telemetryHandler slog.Handler) {
 	lv := new(slog.LevelVar)
 	lv.Set(logLevels[strings.ToLower(cfg.LogLevel)])
 
-	replaceErrorAttr := func(_ []string, a slog.Attr) slog.Attr {
+	replaceAttr := func(_ []string, a slog.Attr) slog.Attr {
 		if err, ok := a.Value.Any().(error); ok && a.Value.Kind() == slog.KindAny {
 			return slog.String(a.Key, err.Error())
+		}
+		if a.Value.Kind() == slog.KindDuration {
+			d := a.Value.Duration()
+			return slog.String(a.Key, d.Round(kit.Ternary(d < time.Millisecond, time.Microsecond, 100*time.Microsecond)).String())
 		}
 		return a
 	}
@@ -339,13 +344,13 @@ func SetupSlogLogger(cfg *config.Config, telemetryHandler slog.Handler) {
 	if cfg.LogJson {
 		h = slog.NewJSONHandler(out, &slog.HandlerOptions{
 			Level:       lv,
-			ReplaceAttr: replaceErrorAttr,
+			ReplaceAttr: replaceAttr,
 		})
 	} else {
 		h = tint.NewTextHandler(out, &tint.Options{
 			Level:       lv,
 			TimeFormat:  "Jan 02 15:04:05.000",
-			ReplaceAttr: replaceErrorAttr,
+			ReplaceAttr: replaceAttr,
 		})
 	}
 
