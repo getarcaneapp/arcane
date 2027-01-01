@@ -81,19 +81,19 @@ WHERE id IN (
 );
 
 -- name: ListPatchTargets :many
-SELECT id, image_name, fixable_count, total_count, scan_time FROM (
-  SELECT id, image_name, status, fixable_count, total_count, scan_time, created_at, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position FROM vulnerability_scans
+SELECT id, image_name, fixable_count, total_count, completed_at FROM (
+  SELECT id, image_name, fixable_count, total_count, completed_at, created_at, has_result, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY COALESCE(completed_at, scan_time) DESC, id DESC) AS position FROM vulnerability_scans
 ) AS scans
-WHERE scans.position = 1 AND status = 'completed' AND id IN (SELECT image_id FROM vulnerability_reports)
+WHERE scans.position = 1 AND has_result = TRUE AND id IN (SELECT image_id FROM vulnerability_reports)
   AND image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id
   AND image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'
   AND (fixable_count > 0 OR id IN (SELECT original_image_id FROM image_patches WHERE environment_id = @environment_id))
   AND (CAST(sqlc.narg('excluded_names') AS JSON) IS NULL OR image_name NOT IN (SELECT excluded.key FROM json_each(sqlc.narg('excluded_names')) AS excluded))
   AND (CAST(sqlc.narg('search') AS TEXT) IS NULL OR image_name LIKE sqlc.narg('search'))
-ORDER BY CASE CAST(@sort_desc AS TEXT) WHEN 'scanTime' THEN scan_time WHEN 'createdAt' THEN created_at END DESC,
+ORDER BY CASE CAST(@sort_desc AS TEXT) WHEN 'scanTime' THEN completed_at WHEN 'createdAt' THEN created_at END DESC,
   CASE CAST(@sort_desc AS TEXT) WHEN 'imageName' THEN image_name END DESC,
   CASE CAST(@sort_desc AS TEXT) WHEN 'fixableCount' THEN fixable_count END DESC,
-  CASE CAST(@sort_asc AS TEXT) WHEN 'scanTime' THEN scan_time WHEN 'createdAt' THEN created_at END,
+  CASE CAST(@sort_asc AS TEXT) WHEN 'scanTime' THEN completed_at WHEN 'createdAt' THEN created_at END,
   CASE CAST(@sort_asc AS TEXT) WHEN 'imageName' THEN image_name END,
   CASE CAST(@sort_asc AS TEXT) WHEN 'fixableCount' THEN fixable_count END,
   id
@@ -101,9 +101,9 @@ LIMIT CAST(@page_size AS BIGINT) OFFSET CAST(@page_start AS BIGINT);
 
 -- name: CountPatchTargets :one
 SELECT COUNT(*) FROM (
-  SELECT id, image_name, status, fixable_count, scan_time, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position FROM vulnerability_scans
+  SELECT id, image_name, fixable_count, has_result, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY COALESCE(completed_at, scan_time) DESC, id DESC) AS position FROM vulnerability_scans
 ) AS scans
-WHERE scans.position = 1 AND status = 'completed' AND id IN (SELECT image_id FROM vulnerability_reports)
+WHERE scans.position = 1 AND has_result = TRUE AND id IN (SELECT image_id FROM vulnerability_reports)
   AND image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id
   AND image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'
   AND (fixable_count > 0 OR id IN (SELECT original_image_id FROM image_patches WHERE environment_id = @environment_id))

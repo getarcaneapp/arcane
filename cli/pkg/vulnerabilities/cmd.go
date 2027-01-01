@@ -1,6 +1,7 @@
 package vulnerabilities
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -254,7 +255,7 @@ func newImageCmd() *cobra.Command {
 						output.Header("Image Vulnerability Summary")
 						output.KeyValue("Image ID", data.ImageID)
 						output.KeyValue("Status", string(data.Status))
-						output.KeyValue("Scanned", data.ScanTime)
+						output.KeyValue("Scanned", cmp.Or(data.CompletedAt, &data.ScanTime))
 						output.KeyValue("Phase", strings.ReplaceAll(string(data.ScanPhase), "_", " "))
 						output.KeyValue("Error", data.Error)
 						if hasResults(data) {
@@ -271,6 +272,9 @@ func newImageCmd() *cobra.Command {
 					return scanError(args[0], scanErr)
 				}
 				switch {
+				case scan.Data.Status != types.VulnerabilityScanStatusCompleted && scan.Data.CompletedAt != nil:
+					latest := kit.Ternary(scan.Data.Status == types.VulnerabilityScanStatusFailed, "failed: "+scan.Data.Error, "is still running")
+					output.Info("These results are from %s. The latest scan %s", output.Time(*scan.Data.CompletedAt), latest)
 				case hasResults(scan.Data):
 				case scan.Data.Status == types.VulnerabilityScanStatusFailed:
 					return fmt.Errorf("the last scan of %s failed: %s", args[0], scan.Data.Error)
@@ -460,7 +464,7 @@ func printSeveritySummary(s *types.VulnerabilitySeveritySummary) {
 }
 
 func hasResults(scan types.VulnerabilityScanSummary) bool {
-	return scan.Status == types.VulnerabilityScanStatusCompleted || kit.FromPtr(scan.Summary).Total > 0
+	return scan.Status == types.VulnerabilityScanStatusCompleted || scan.CompletedAt != nil || kit.FromPtr(scan.Summary).Total > 0
 }
 
 func scanError(image string, err error) error {
