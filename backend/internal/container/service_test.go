@@ -229,7 +229,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 
 	httpClient := server.Client()
 	cli, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
 		mobyClient.WithAPIVersion("1.41"),
 		mobyClient.WithHTTPClient(httpClient),
 	)
@@ -396,10 +396,71 @@ func TestRetainedVolumeMountPoints(t *testing.T) {
 		{Type: mobyMount.TypeVolume, Name: "image-other", Destination: "/image-volume"},
 	}
 
-	retained := retainedVolumeMountPoints(original, updated, mountPoints)
+	retained := retainedVolumeMountPoints("linux", original, updated, mountPoints)
 
 	require.Len(t, retained, 3)
 	require.Equal(t, []string{"anon-cache", "anon-mount", "image-data"}, []string{retained[0].Name, retained[1].Name, retained[2].Name})
+
+	winRetained := retainedVolumeMountPoints("windows",
+		mobyContainer.HostConfig{Binds: []string{`C:\cache`, `removed:C:\removed`, `kept:C:\kept`}},
+		mobyContainer.HostConfig{Binds: []string{`C:/cache`, `kept:C:\kept`}},
+		[]mobyContainer.MountPoint{
+			{Type: mobyMount.TypeVolume, Name: "anon-cache", Destination: `c:\cache`},
+			{Type: mobyMount.TypeVolume, Name: "removed", Destination: `c:\removed`},
+			{Type: mobyMount.TypeVolume, Name: "kept", Destination: `c:\kept`},
+			{Type: mobyMount.TypeVolume, Name: "image-data", Destination: `c:\data`},
+		},
+	)
+	require.Len(t, winRetained, 2)
+	require.Equal(t, []string{"anon-cache", "image-data"}, []string{winRetained[0].Name, winRetained[1].Name})
+}
+
+func TestContainerServiceStartExecWindowsShell(t *testing.T) {
+	db := setupProjectTestDB(t)
+
+	for _, tt := range []struct {
+		name string
+		want []string
+		opts ExecOptions
+	}{
+		{name: "auto shell", opts: ExecOptions{Shell: AutoShell}, want: []string{"cmd.exe"}},
+		{name: "unix shell falls back", opts: ExecOptions{Shell: "/bin/sh"}, want: []string{"cmd.exe"}},
+		{name: "explicit shell kept", opts: ExecOptions{Shell: "powershell.exe"}, want: []string{"powershell.exe"}},
+		{name: "command wins over shell", opts: ExecOptions{Shell: AutoShell, Command: []string{"ipconfig", "/all"}}, want: []string{"ipconfig", "/all"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var decodeErr error
+			var got struct{ Cmd []string }
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					_, _ = io.WriteString(w, `{"Id":"c1","Platform":"windows","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/exec/exec-1/start") {
+					w.Header().Set("Connection", "Upgrade")
+					w.Header().Set("Upgrade", "tcp")
+					w.WriteHeader(http.StatusSwitchingProtocols)
+					return
+				}
+				decodeErr = json.UnmarshalRead(r.Body, &got)
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"Id":"exec-1"}`)
+			}))
+			t.Cleanup(server.Close)
+
+			svc := NewContainerService(ContainerServiceParams{
+				EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
+				DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
+			})
+
+			session, err := svc.StartExec(t.Context(), "c1", tt.opts)
+			require.NoError(t, err)
+			t.Cleanup(session.hijackedResp.Close)
+			require.NoError(t, decodeErr)
+			require.Equal(t, tt.want, got.Cmd)
+		})
+	}
 }
 
 func TestRecreateContainerDaemonCorrelation(t *testing.T) {
@@ -817,10 +878,42 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	})
 }
 
+func TestContainerServiceGetContainerProcessesWindowsOmitsPsArgs(t *testing.T) {
+	var gotArgs []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if dockerTestPath(r.URL.Path) == "/containers/container-1/json" {
+			_, _ = io.WriteString(w, `{"Id":"container-1","Platform":"windows","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
+			return
+		}
+		gotArgs = append(gotArgs, r.URL.Query().Get("ps_args"))
+		_, _ = io.WriteString(w, `{"Titles":["Name","PID"],"Processes":[["w3wp.exe","1234"]]}`)
+	}))
+	t.Cleanup(server.Close)
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     setupProjectTestDB(t),
+		Config: &config.Config{},
+		Env:    settingsInternal.Env{},
+	})
+	require.NoError(t, err)
+	svc := NewContainerService(ContainerServiceParams{
+		DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
+		SettingsService: settingsService,
+	})
+
+	processes, err := svc.GetContainerProcesses(t.Context(), "container-1")
+	require.NoError(t, err)
+	require.Equal(t, []string{""}, gotArgs)
+	require.Equal(t, [][]string{{"w3wp.exe", "1234"}}, processes.Processes)
+}
+
 func TestContainerServiceGetContainerProcessesPodmanFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case dockerTestPath(r.URL.Path) == "/containers/container-1/json":
+			_, _ = io.WriteString(w, `{"Id":"container-1","Platform":"linux","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
 		case dockerTestPath(r.URL.Path) == "/containers/container-1/top":
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"executing ps(1) in container: crun: executable file 'ps' not found in $PATH"}`)

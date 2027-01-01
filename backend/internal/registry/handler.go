@@ -12,6 +12,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -81,9 +82,17 @@ func (h *ContainerRegistryHandler) ListRegistries(ctx context.Context, input *Li
 }
 
 func (h *ContainerRegistryHandler) ListToolsImageVersions(ctx context.Context, input *ListToolsImageVersionsInput) (*handlerutil.Out[types.ToolsImageVersions], error) {
-	versions, err := h.registryService.ListToolsImageVersions(ctx, input.Registry)
+	versions, err := h.registryService.ListToolsImageVersions(ctx, volumes.ToolsImage{Registry: input.Registry})
 	if err != nil {
 		return nil, huma.Error502BadGateway("Failed to list tools image versions: " + err.Error())
+	}
+	return handlerutil.OK(versions), nil
+}
+
+func (h *ContainerRegistryHandler) ListRusticImageVersions(ctx context.Context, input *ListToolsImageVersionsInput) (*handlerutil.Out[types.ToolsImageVersions], error) {
+	versions, err := h.registryService.ListToolsImageVersions(ctx, volumes.ToolsImage{Repository: volumes.RusticRepoPath, Registry: input.Registry})
+	if err != nil {
+		return nil, huma.Error502BadGateway("Failed to list Rustic image versions: " + err.Error())
 	}
 	return handlerutil.OK(versions), nil
 }

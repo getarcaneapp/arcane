@@ -13,6 +13,7 @@ import type {
 	ContainerRegistryRepositoryTagRow
 } from '#lib/types/ui/containerregistry.js';
 import type { Paginated, SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { HelperImage } from '#lib/utils/registry.js';
 import { transformPaginationParams } from '#lib/utils/tables.js';
 
 import BaseAPIService from './api-service';
@@ -28,12 +29,13 @@ class ContainerRegistryService extends BaseAPIService {
 		return this.handleResponse(this.api.get(`/registries/${id}`));
 	}
 
-	async getToolsImageVersions(
+	async getHelperImageVersions(
 		environmentId: string,
+		image: HelperImage,
 		registry: string
 	): Promise<{ latest: string; versions: string[] }> {
 		return this.handleResponse(
-			this.api.get(`/agents/${environmentId}/registries/tools/versions`, { params: { registry } })
+			this.api.get(`/agents/${environmentId}/registries/${image}/versions`, { params: { registry } })
 		);
 	}
 

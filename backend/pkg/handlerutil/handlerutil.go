@@ -25,6 +25,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/validation"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -41,6 +42,10 @@ type (
 		ctx context.Context
 	}
 
+	VolumeInput struct {
+		VolumeName string `path:"volumeName" doc:"Volume name"`
+	}
+
 	ProblemError struct {
 		*huma.ErrorModel
 
@@ -53,6 +58,11 @@ type (
 		mergeCounts func(jsontext.Value) error
 	}
 )
+
+func (input *VolumeInput) Resolve(huma.Context) []error {
+	input.VolumeName = volumes.EngineName(input.VolumeName)
+	return nil
+}
 
 func OK[T any](data T) *Out[T] {
 	return &Out[T]{

@@ -17,7 +17,9 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,6 +134,7 @@ type (
 
 	Engine struct {
 		imageService *imageInternal.ImageService
+		settings     *settingsInternal.SettingsService
 		admission    *runs.Admission
 		db           *database.DB
 		repositories map[string]chan struct{}
@@ -374,10 +377,17 @@ func NewResourceRequester(ctx context.Context, requestedBy types.Actor, environm
 	}
 }
 
-func NewEngine(admission *runs.Admission, imageService *imageInternal.ImageService, db *database.DB, authorize func(context.Context, types.BackupRequester) error) *Engine {
+func NewEngine(
+	admission *runs.Admission,
+	imageService *imageInternal.ImageService,
+	settings *settingsInternal.SettingsService,
+	db *database.DB,
+	authorize func(context.Context, types.BackupRequester) error,
+) *Engine {
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:forbidigo // Queued stats refreshes outlive requests and stop with the engine.
 	return &Engine{
 		imageService: imageService,
+		settings:     settings,
 		admission:    admission,
 		db:           db,
 		Authorize:    authorize,
@@ -486,6 +496,13 @@ func (e *Engine) RestoreSnapshot(ctx context.Context, dockerClient *mobyClient.C
 	command := RestoreCommand(snapshotID, cmp.Or(options.DestinationPath, target.Target), options)
 	mounts := append([]mobyMount.Mount{target}, options.ExtraMounts...)
 	_, err := e.run(ctx, dockerClient, repository, password, command, mounts...)
+	if runtime.GOOS == "windows" && options.DeleteExtra {
+		firstErr := err
+		if _, err = e.run(ctx, dockerClient, repository, password, command, mounts...); err == nil && firstErr != nil {
+			slog.WarnContext(ctx, "first restore pass failed, verifying the result again", "snapshot", snapshotID, "error", firstErr)
+			_, err = e.run(ctx, dockerClient, repository, password, command, mounts...)
+		}
+	}
 	return snapshotPathError(err, options.SourcePath)
 }
 
@@ -557,6 +574,9 @@ func (e *Engine) ListSnapshotFiles(ctx context.Context, dockerClient *mobyClient
 	var files []string
 	if unmarshalErr := json.Unmarshal([]byte(output), &files); unmarshalErr != nil {
 		return nil, fmt.Errorf("failed to decode Rustic file list: %w", unmarshalErr)
+	}
+	for i, file := range files {
+		files[i] = filepath.ToSlash(file)
 	}
 	if name := path.Base(cleanedPath); len(files) == 1 && path.Base(files[0]) == name {
 		_, probeErr := e.runContainer(ctx, dockerClient, repository, password, []string{"ls", "--json", "--", source + name + "/"})
@@ -659,6 +679,9 @@ func VolumeOwnerFromTags(tags []string) (VolumeOwner, bool) {
 }
 
 func (o VolumeOwner) Apply(ctx context.Context, exec HelperExec, containerID string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	if _, _, err := exec(ctx, containerID, "", []string{
 		"sh",
 		"-c",
@@ -1001,9 +1024,13 @@ func (e *Engine) run(ctx context.Context, dockerClient *mobyClient.Client, repos
 }
 
 func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Client, repository Repository, password string, command []string, extraMounts ...mobyMount.Mount) (string, error) {
-	if _, err := dockerClient.ImageInspect(ctx, rustic.DefaultImage); err != nil {
-		if pullErr := e.imageService.PullImage(ctx, rustic.DefaultImage, io.Discard, types.SystemUser, nil); pullErr != nil {
-			return "", fmt.Errorf("failed to pull official Rustic image: %w", pullErr)
+	image := e.settings.GetSettingsConfig().RusticImage()
+	if _, err := dockerClient.ImageInspect(ctx, image.Reference()); err != nil || image.AlwaysPull {
+		if pullErr := e.imageService.PullImage(ctx, image.Reference(), io.Discard, types.SystemUser, nil); pullErr != nil {
+			if err != nil {
+				return "", fmt.Errorf("failed to pull the Rustic image: %w", pullErr)
+			}
+			slog.WarnContext(ctx, "failed to pull the Rustic image, using the local one", "image", image.Reference(), "error", pullErr)
 		}
 	}
 	arcane, inspectErr := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
@@ -1027,6 +1054,7 @@ func (e *Engine) runContainer(ctx context.Context, dockerClient *mobyClient.Clie
 	return rustic.Run(
 		ctx,
 		dockerClient,
+		image.Reference(),
 		password,
 		command,
 		repository.Environment,
@@ -1722,7 +1750,7 @@ func (r *VolumeRepository) StorageMount(ctx context.Context, dockerClient *mobyC
 func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
 	inspect, err := r.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, selfcontainer.InspectCurrentArcaneContainer)
 	if err == nil {
-		if mirrored := docker.MountForDestination(inspect.Mounts, "/backups", "/backups"); mirrored != nil {
+		if mirrored := docker.MountForDestination(volumes.LinuxMounts(inspect.Mounts), "/backups", "/backups"); mirrored != nil {
 			if mirrored.Type != mobyMount.TypeVolume {
 				return ""
 			}
@@ -1733,7 +1761,7 @@ func (r *VolumeRepository) StorageVolume(ctx context.Context) string {
 }
 
 func storageMountFromMounts(ctx context.Context, mounts []mobyContainer.MountPoint, target string, readOnly bool) *mobyMount.Mount {
-	mirroredMount := docker.MountForDestination(mounts, "/backups", target)
+	mirroredMount := docker.MountForDestination(volumes.LinuxMounts(mounts), "/backups", target)
 	if mirroredMount == nil {
 		return nil
 	}
@@ -1758,12 +1786,12 @@ func (r *VolumeRepository) Local(ctx context.Context, dockerClient *mobyClient.C
 
 func (r *VolumeRepository) LocalInitialized(ctx context.Context, dockerClient *mobyClient.Client) bool {
 	inspect, err := selfcontainer.InspectCurrentArcaneContainer(ctx, dockerClient)
-	if err != nil || docker.MountForDestination(inspect.Mounts, "/backups", "/backups") == nil {
+	if err != nil || docker.MountForDestination(volumes.LinuxMounts(inspect.Mounts), "/backups", "/backups") == nil {
 		return true
 	}
 	_, err = acfs.Host{}.Stat(
 		ctx,
-		path.Join("/backups", path.Base(volumeRepositoryPath), "config"),
+		volumes.ContainerPath(path.Join("/backups", path.Base(volumeRepositoryPath), "config")),
 		acfs.StatOptions{
 			FollowFinal: true,
 		},
@@ -2231,18 +2259,18 @@ func CurrentMounts(ctx context.Context, dockerClient *mobyClient.Client) (mounts
 	if err != nil {
 		return nil, true, fmt.Errorf("failed to inspect Arcane container mounts: %w", err)
 	}
-	return inspect.Mounts, true, nil
+	return volumes.LinuxMounts(inspect.Mounts), true, nil
 }
 
 func SourceMounts(opts SourceMountOptions) ([]mobyMount.Mount, error) {
 	if !opts.InContainer {
 		return []mobyMount.Mount{{Type: mobyMount.TypeBind, Source: opts.ContainerPath, Target: opts.Target, ReadOnly: !opts.Writable}}, nil
 	}
-	primary := docker.MountForSubpath(opts.Mounts, opts.ContainerPath, opts.Target)
+	primary := docker.MountForSubpath(opts.Mounts, volumes.LinuxPath(opts.ContainerPath), opts.Target)
 	if primary == nil {
 		return nil, fmt.Errorf("%s must be mounted into the Arcane container from a bind or named volume for backups", opts.ContainerPath)
 	}
-	nested := docker.NestedMounts(opts.Mounts, opts.ContainerPath, opts.Target)
+	nested := docker.NestedMounts(opts.Mounts, volumes.LinuxPath(opts.ContainerPath), opts.Target)
 	result := make([]mobyMount.Mount, 0, 1+len(nested))
 	for _, resolved := range append([]mobyMount.Mount{*primary}, nested...) {
 		if opts.Writable && resolved.ReadOnly {

@@ -28,7 +28,7 @@ tests:
     vp -C packages/tests run check
 
 # Backend, CLI, and types modules
-go: backend cli types
+go: backend cli types windows
 
 backend:
     cd backend && golangci-lint run -c ../.golangci.yml ./...
@@ -38,6 +38,9 @@ cli:
 
 types:
     cd types && golangci-lint run -c ../.golangci.yml ./...
+
+windows:
+    cd backend && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet -tags exclude_frontend ./...
 
 # Agent tunnel protobuf definitions
 proto:

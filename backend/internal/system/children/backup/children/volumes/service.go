@@ -32,6 +32,7 @@ import (
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -234,7 +235,11 @@ func (s *Service) normalizeSystemVolumePolicyUpdate(ctx context.Context, input t
 	if err != nil {
 		return types.SystemVolumeBackupPolicy{}, err
 	}
-	names := kit.Unique(kit.TrimNonEmpty(input.VolumeNames))
+	names := kit.TrimNonEmpty(input.VolumeNames)
+	for i, name := range names {
+		names[i] = volumes.EngineName(name)
+	}
+	names = kit.Unique(names)
 	slices.Sort(names)
 	return types.SystemVolumeBackupPolicy{
 		ID:              input.ID,

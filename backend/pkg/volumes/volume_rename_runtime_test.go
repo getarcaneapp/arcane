@@ -38,8 +38,7 @@ func TestCreateProjectVolumeCopyHolderContainerInternal_UsesPassiveHolderCommand
 		t.Context(),
 		newTestDockerClient(t, server),
 		projectVolumeCopyRuntime{Image: "arcane:local"},
-		"nginx_data",
-		true,
+		"nginx_data:/volume:ro",
 	)
 	require.NoError(t, err)
 	defer cleanup()

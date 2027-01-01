@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -92,6 +93,7 @@ type (
 
 const (
 	projectVolumeCopyMountPath    = "/volume"
+	copyTreeScript                = `set -o pipefail; tar -C "$1" -cf - . | tar -C "$2" -xf -`
 	projectVolumeRenameOwnerLabel = "com.getarcaneapp.arcane.rename-owner"
 )
 
@@ -407,13 +409,38 @@ func removeProjectVolumeWithRetry(ctx context.Context, dockerClient *mobyClient.
 }
 
 func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client, copyRuntime projectVolumeCopyRuntime, sourceVolume, targetVolume string) error {
-	sourceID, cleanupSource, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, sourceVolume, true)
+	classify := func(err error) error {
+		if isProjectVolumeCopyNoSpaceError(err) {
+			return common.Classify(common.ErrInsufficientStorage, &types.ProjectVolumeRenameInsufficientSpaceError{
+				SourceVolume: sourceVolume,
+				TargetVolume: targetVolume,
+				Detail:       err.Error(),
+			})
+		}
+		return fmt.Errorf("write target volume archive: %w", err)
+	}
+	target := targetVolume + ":" + projectVolumeCopyMountPath
+	if runtime.GOOS == "windows" {
+		holderID, cleanup, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, sourceVolume+":/source:ro", target)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		if _, err = dockerClient.ContainerStart(ctx, holderID, mobyClient.ContainerStartOptions{}); err != nil {
+			return fmt.Errorf("start volume copy holder: %w", err)
+		}
+		if err = execProjectVolumeHolder(ctx, dockerClient, holderID, io.Discard, "sh", "-c", copyTreeScript, "sh", "/source", projectVolumeCopyMountPath); err != nil {
+			return classify(err)
+		}
+		return nil
+	}
+	sourceID, cleanupSource, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, sourceVolume+":"+projectVolumeCopyMountPath+":ro")
 	if err != nil {
 		return err
 	}
 	defer cleanupSource()
 
-	targetID, cleanupTarget, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, targetVolume, false)
+	targetID, cleanupTarget, err := createProjectVolumeCopyHolderContainer(ctx, dockerClient, copyRuntime, target)
 	if err != nil {
 		return err
 	}
@@ -452,14 +479,7 @@ func copyProjectVolumeData(ctx context.Context, dockerClient *mobyClient.Client,
 		Content:         content,
 	})
 	if err != nil {
-		if isProjectVolumeCopyNoSpaceError(err) {
-			return common.Classify(common.ErrInsufficientStorage, &types.ProjectVolumeRenameInsufficientSpaceError{
-				SourceVolume: sourceVolume,
-				TargetVolume: targetVolume,
-				Detail:       err.Error(),
-			})
-		}
-		return fmt.Errorf("write target volume archive: %w", err)
+		return classify(err)
 	}
 
 	if copyRuntime.Podman {
@@ -598,16 +618,10 @@ func execProjectVolumeHolder(ctx context.Context, dockerClient *mobyClient.Clien
 func createProjectVolumeCopyHolderContainer(ctx context.Context,
 	dockerClient *mobyClient.Client,
 	copyRuntime projectVolumeCopyRuntime,
-	volumeName string,
-	readOnly bool) (string,
+	binds ...string) (string,
 	func(),
 	error,
 ) {
-	bind := volumeName + ":" + projectVolumeCopyMountPath
-	if readOnly {
-		bind += ":ro"
-	}
-
 	resp, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 		Config: &mobyContainer.Config{
 			Image:           copyRuntime.Image,
@@ -618,7 +632,7 @@ func createProjectVolumeCopyHolderContainer(ctx context.Context,
 		},
 		HostConfig: HostConfig(HelperHost{
 			Image: copyRuntime.Image,
-			Binds: []string{bind},
+			Binds: binds,
 			Keep:  true,
 		}),
 	})

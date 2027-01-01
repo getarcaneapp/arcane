@@ -2296,7 +2296,7 @@ func removableVolumeNames(compProj *composeTypes.Project) []string {
 	names := make([]string, 0, len(compProj.Volumes))
 	for _, vol := range compProj.Volumes {
 		if !vol.External {
-			names = append(names, vol.Name)
+			names = append(names, volumes.EngineName(vol.Name))
 		}
 	}
 	return names
@@ -4816,7 +4816,7 @@ func (s *ProjectService) prepareProjectRenameVolumeMigration(
 	sourceVolumeNames := make([]string, 0, len(composeProject.Volumes))
 	for key, volume := range composeProject.Volumes {
 		if !volume.External && (volume.Name == oldComposeName+"_"+key || volume.Name == newComposeName+"_"+key) {
-			sourceVolumeNames = append(sourceVolumeNames, oldComposeName+"_"+key)
+			sourceVolumeNames = append(sourceVolumeNames, volumes.EngineName(oldComposeName+"_"+key))
 		}
 	}
 	s.VolumeRenaming.Publish(VolumeRenameLease{

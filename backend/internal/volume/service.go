@@ -1011,7 +1011,7 @@ func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResp
 // RenameVolume copies an unused volume to a new name and removes the source.
 func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName string, user types.Actor) (*types.Volume, error) {
 	oldName = strings.TrimSpace(oldName)
-	newName = strings.TrimSpace(newName)
+	newName = volumes.EngineName(strings.TrimSpace(newName))
 	if oldName == "" || newName == "" || oldName == newName {
 		return nil, common.ErrVolumeRenameInvalid
 	}

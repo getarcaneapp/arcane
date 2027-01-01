@@ -1141,7 +1141,7 @@ func (s *Service) discoverRemoteBackups(ctx context.Context, destinationID strin
 }
 
 func discoveredVolumeBackup(destinationID, root string, snapshot backupInternal.DiscoveredSnapshot) *types.VolumeBackup {
-	volumeName := strings.TrimSpace(snapshot.Label)
+	volumeName := volumes.EngineName(strings.TrimSpace(snapshot.Label))
 	if volumeName == "" || volumeName == systemRecoverySnapshotLabel || slices.Contains(snapshot.Tags, backupInternal.ProjectSnapshotTag) {
 		return nil
 	}

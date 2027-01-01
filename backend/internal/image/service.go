@@ -57,7 +57,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/registry"
-	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
@@ -1029,7 +1028,7 @@ func ShouldRetryAnonymousPull(pullOptions mobyClient.ImagePullOptions, pullErr e
 }
 
 func IsHelperImage(tags []string) bool {
-	return slices.Contains(tags, rustic.DefaultImage) || slices.ContainsFunc(tags, volumes.IsToolsImage)
+	return slices.ContainsFunc(tags, volumes.IsToolsImage)
 }
 
 func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until string) (map[string]int, map[string][]string, error) {

@@ -22,6 +22,7 @@ import (
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -34,7 +35,10 @@ const (
 var errBackupNotFound = common.Classify(common.ErrNotFound, errors.New("volume backup not found"))
 
 func backupMountWarningFromArcaneMounts(mounts []mobyContainer.MountPoint) string {
-	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool { return m.Destination == "/restores" })
+	mounts = volumes.LinuxMounts(mounts)
+	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool {
+		return m.Destination == "/restores"
+	})
 	if docker.MountForDestination(mounts, "/backups", "/backups") != nil || restoresMounted {
 		return ""
 	}

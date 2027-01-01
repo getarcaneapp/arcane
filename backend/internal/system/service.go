@@ -483,6 +483,9 @@ func resolveUpgraderRuntimeOptions(
 	isRunningInDocker func() bool,
 	selectReachableNetwork func(context.Context, *mobyContainer.InspectResponse, string) string,
 ) ([]string, []mobyMount.Mount, mobyContainer.NetworkMode, error) {
+	if pipe, ok := vuln.NamedPipeMount(dockerHost, currentContainer); ok {
+		return vuln.BuildDockerHostEnv(dockerHost), []mobyMount.Mount{pipe}, "", nil
+	}
 	scheme, socketPath, err := vuln.ParseDockerHost(dockerHost)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("resolve docker host %q: %w", dockerHost, err)

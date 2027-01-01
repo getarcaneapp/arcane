@@ -427,7 +427,7 @@ func (s *Service) inspectVolumes(ctx context.Context, project types.Project, req
 		case slices.ContainsFunc(inspected, func(volume types.ProjectVolume) bool { return volume.Key == key }):
 		case scheduled:
 			slog.WarnContext(ctx, "Scheduled project backup skipped an unavailable volume", "projectId", project.ID, "volume", key)
-		case path.IsAbs(key):
+		case filepath.IsAbs(key):
 			return nil, common.Classify(common.ErrValidation, fmt.Errorf("%s is not a writable bind mount declared and deployed by project %s", key, project.Name))
 		default:
 			return nil, common.Classify(common.ErrValidation, fmt.Errorf("project %s has no volume %s", project.Name, key))
@@ -708,7 +708,7 @@ func (s *Service) snapshot(
 		Verify:   nil,
 		Rejected: reject,
 		Mounts:   projectMounts,
-		Volumes:  slices.DeleteFunc(p.volumeNames(), path.IsAbs),
+		Volumes:  slices.DeleteFunc(p.volumeNames(), filepath.IsAbs),
 	}, func(ctx context.Context, mounts []mobyMount.Mount) error {
 		var env []byte
 		var externalEnv bool
@@ -761,7 +761,7 @@ func (s *Service) containerUse(ctx context.Context, composeName string, targets 
 		return nil, nil, err
 	}
 	active, inUse, err = projects.ProjectContainerUse(ctx, dockerClient, composeName, running)
-	if err != nil || !slices.ContainsFunc(targets, path.IsAbs) || len(inUse) == 0 {
+	if err != nil || !slices.ContainsFunc(targets, filepath.IsAbs) || len(inUse) == 0 {
 		return active, inUse, err
 	}
 	// Docker reports a volume name even when the local driver mounts a host directory.
@@ -842,14 +842,20 @@ func (s *Service) writeManifest(ctx context.Context, dockerClient *mobyClient.Cl
 		}
 	}
 	holder, err := dockerClient.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
-		Config:     &mobyContainer.Config{Image: image, Cmd: []string{"true"}, NetworkDisabled: true, Labels: volumes.Labels()},
-		HostConfig: &mobyContainer.HostConfig{Mounts: []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: name, Target: "/meta"}}},
+		Config: &mobyContainer.Config{Image: image, Cmd: []string{"sleep", "infinity"}, NetworkDisabled: true, Labels: volumes.Labels()},
+		HostConfig: volumes.HostConfig(volumes.HelperHost{
+			Image:  image,
+			Mounts: []mobyMount.Mount{{Type: mobyMount.TypeVolume, Source: name, Target: "/meta"}},
+			Keep:   true,
+		}),
 	})
 	if err != nil {
 		remove()
 		return "", nil, fmt.Errorf("create project backup manifest holder: %w", err)
 	}
-	copyErr := docker.CopyToContainer(ctx, dockerClient, holder.ID, "/meta", files)
+	copyErr := volumes.CopyToVolume(ctx, dockerClient, holder.ID, "/meta", func(directory string) error {
+		return docker.CopyToContainer(ctx, dockerClient, holder.ID, directory, files)
+	})
 	removeHolderCtx, cancelRemoveHolder := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancelRemoveHolder()
 	_, removeHolderErr := dockerClient.ContainerRemove(removeHolderCtx, holder.ID, volumes.RemoveOptions())
@@ -2004,7 +2010,7 @@ func (s *Service) missingVolumes(ctx context.Context, project types.Project, man
 	}
 	var create []mobyClient.VolumeCreateOptions
 	for _, target := range targets {
-		if path.IsAbs(target.Key) {
+		if filepath.IsAbs(target.Key) {
 			continue
 		}
 		current := resolved[slices.IndexFunc(resolved, func(volume types.ProjectVolume) bool { return volume.Key == target.Key })]
