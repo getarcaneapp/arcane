@@ -74,9 +74,7 @@
 				? m.common_delete_title({ resource: m.common_user() })
 				: m.users_delete_selected_title({ count: ids.length });
 		const message =
-			ids.length === 1
-				? m.users_delete_selected_message_one()
-				: m.users_delete_selected_message({ count: ids.length, users: ids.length });
+			ids.length === 1 ? m.users_delete_selected_message_one() : m.users_delete_selected_message({ count: ids.length });
 		const success =
 			ids.length === 1
 				? m.common_delete_success({ resource: m.common_user() })

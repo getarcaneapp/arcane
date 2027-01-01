@@ -2,7 +2,9 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -168,10 +170,30 @@ func (e *StatusError) Error() string {
 	if e == nil {
 		return "unexpected status code"
 	}
-	if body := strings.TrimSpace(string(e.Body)); body != "" {
-		return fmt.Sprintf("unexpected status code %d: %s", e.StatusCode, body)
+	text := fmt.Sprintf("unexpected status code %d", e.StatusCode)
+	var problem struct {
+		Detail  string `json:"detail"`
+		Error   string `json:"error"`
+		Message string `json:"message"`
+		Data    struct {
+			Error string `json:"error"`
+		} `json:"data"`
+		Errors []struct {
+			Message  string `json:"message"`
+			Location string `json:"location"`
+		} `json:"errors"`
 	}
-	return fmt.Sprintf("unexpected status code %d", e.StatusCode)
+	if json.Unmarshal(e.Body, &problem) != nil {
+		return text
+	}
+	if reason := cmp.Or(problem.Detail, problem.Error, problem.Data.Error, problem.Message); reason != "" {
+		text += ": " + reason
+	}
+	reasons := []string{text}
+	for _, item := range problem.Errors {
+		reasons = append(reasons, strings.TrimPrefix(item.Location+": "+item.Message, ": "))
+	}
+	return strings.Join(reasons, "; ")
 }
 
 func (e *DecodeError) Error() string {

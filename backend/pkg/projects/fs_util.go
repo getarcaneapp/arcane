@@ -19,7 +19,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 )
 
-var ErrProjectDirExists = errors.New("project directory already exists")
+var (
+	ErrProjectDirExists      = errors.New("project directory already exists")
+	ErrComposeFileUnreadable = errors.New("possible compose file can't be read")
+)
 
 func ReadProjectFiles(ctx context.Context, projectPath, composePath string) (composeContent, envContent string, err error) {
 	if strings.TrimSpace(composePath) == "" {

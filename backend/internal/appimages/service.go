@@ -3,6 +3,7 @@ package appimages
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"embed"
 	"encoding/hex"
 	"errors"
@@ -14,9 +15,8 @@ import (
 	"slices"
 	"strings"
 
-	"gorm.io/gorm"
-
 	kit "kit.getarcane.app"
+	"kit.getarcane.app/semver"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
@@ -40,7 +40,7 @@ type (
 
 	customImageTarget struct {
 		slot ImageSlot
-		size int
+		size int32
 	}
 
 	ApplicationImagesService struct {
@@ -69,9 +69,10 @@ const (
 )
 
 var (
-	ErrImageSlotInvalid = common.Classify(common.ErrValidation, errors.New("image slot must be mark, full, favicon or pwa"))
-	ErrImageTooLarge    = common.Classify(common.ErrValidation, fmt.Errorf("image must be %d MB or smaller", ImageMaxBytes>>20))
-	ErrPWAIconInvalid   = common.Classify(common.ErrValidation, fmt.Errorf("PWA icon must be a square PNG between %[1]dx%[1]d and %[2]dx%[2]d pixels", pwaIconMinSize, pwaIconMaxSize))
+	ErrUIConfigurationDisabled = common.Classify(common.ErrValidation, errors.New("this cannot be changed because UI configuration is disabled"))
+	ErrImageSlotInvalid        = common.Classify(common.ErrValidation, errors.New("image slot must be mark, full, favicon or pwa"))
+	ErrImageTooLarge           = common.Classify(common.ErrValidation, fmt.Errorf("image must be %d MB or smaller", ImageMaxBytes>>20))
+	ErrPWAIconInvalid          = common.Classify(common.ErrValidation, fmt.Errorf("PWA icon must be a square PNG between %[1]dx%[1]d and %[2]dx%[2]d pixels", pwaIconMinSize, pwaIconMaxSize))
 
 	imageSlots = map[ImageSlot]imageSlotSpec{
 		ImageSlotMark: {
@@ -92,7 +93,7 @@ var (
 		},
 	}
 
-	pwaIconSizes = []int{72, 96, 128, 144, 152, 192, 384, 512}
+	pwaIconSizes = []int32{72, 96, 128, 144, 152, 192, 384, 512}
 
 	customImageTargets = map[string]customImageTarget{
 		"logo":               {slot: ImageSlotMark, size: customImageSize},
@@ -121,7 +122,7 @@ func NewApplicationImagesService(embeddedFS embed.FS, settingsService *settingsI
 
 	// Only non-stable builds load the development artwork; its 512px icon also replaces the standalone marks.
 	sets := map[string]map[string]appImage{"images": service.standard}
-	if !isStableVersion(config.Version) {
+	if !semver.IsStable(strings.TrimSpace(config.Version)) {
 		sets["images/development"] = service.development
 	}
 	aliases := map[string][]string{"images/development/icon-512x512": {"logo", "logo-animated"}}
@@ -157,8 +158,8 @@ func NewApplicationImagesService(embeddedFS embed.FS, settingsService *settingsI
 
 func (s *ApplicationImagesService) GetImageWithColor(ctx context.Context, name, colorOverride string, loop bool) ([]byte, string, error) {
 	if target, isCustomizable := customImageTargets[name]; isCustomizable && s.settingsService.GetStringSetting(ctx, imageSlots[target.slot].hashKey) != "" {
-		var custom CustomImage
-		if err := s.db.WithContext(ctx).Where("slot = ? AND size = ?", target.slot, target.size).Limit(1).Find(&custom).Error; err != nil {
+		custom, err := s.db.GetCustomImage(ctx, database.GetCustomImageParams{Slot: string(target.slot), Size: target.size})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, "", fmt.Errorf("failed to load custom image: %w", err)
 		}
 		if len(custom.Data) > 0 {
@@ -218,12 +219,17 @@ func (s *ApplicationImagesService) UploadImage(ctx context.Context, slot ImageSl
 	}
 
 	sum := sha256.Sum256(data)
-	return s.settingsService.UpdateSettingWithChanges(ctx, spec.hashKey, hex.EncodeToString(sum[:8]), func(tx *gorm.DB) error {
-		if deleteErr := tx.Where("slot = ?", slot).Delete(&CustomImage{}).Error; deleteErr != nil {
+	if s.settingsService.SettingsSnapshot(settingsInternal.SettingVisibilityPublic).ReadOnly {
+		return ErrUIConfigurationDisabled
+	}
+	return s.settingsService.UpdateSettingWithChanges(ctx, spec.hashKey, hex.EncodeToString(sum[:8]), func(tx *database.Queries) error {
+		if deleteErr := tx.DeleteCustomImages(ctx, string(slot)); deleteErr != nil {
 			return fmt.Errorf("failed to replace custom image: %w", deleteErr)
 		}
-		if createErr := tx.Create(&images).Error; createErr != nil {
-			return fmt.Errorf("failed to save custom image: %w", createErr)
+		for _, image := range images {
+			if createErr := tx.CreateCustomImage(ctx, database.CreateCustomImageParams(image)); createErr != nil {
+				return fmt.Errorf("failed to save custom image: %w", createErr)
+			}
 		}
 		return nil
 	})
@@ -234,8 +240,11 @@ func (s *ApplicationImagesService) DeleteImage(ctx context.Context, slot ImageSl
 	if !ok {
 		return ErrImageSlotInvalid
 	}
-	return s.settingsService.UpdateSettingWithChanges(ctx, spec.hashKey, "", func(tx *gorm.DB) error {
-		if err := tx.Where("slot = ?", slot).Delete(&CustomImage{}).Error; err != nil {
+	if s.settingsService.SettingsSnapshot(settingsInternal.SettingVisibilityPublic).ReadOnly {
+		return ErrUIConfigurationDisabled
+	}
+	return s.settingsService.UpdateSettingWithChanges(ctx, spec.hashKey, "", func(tx *database.Queries) error {
+		if err := tx.DeleteCustomImages(ctx, string(slot)); err != nil {
 			return fmt.Errorf("failed to delete custom image: %w", err)
 		}
 		return nil

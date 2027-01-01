@@ -18,6 +18,7 @@ import (
 	"kit.getarcane.app/acfs"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/types/v3"
 )
@@ -212,17 +213,17 @@ func readProgressStream(r io.Reader, deliver func(types.UpgradeProgressEvent) bo
 	return scanner.Err()
 }
 
-func seedUpgradeResults(requested []string, manager UpgradeJobResult, remotes []remoteAgent) (UpgradeJobResults, error) {
+func seedUpgradeResults(requested []string, manager types.UpgradeJobResult, remotes []remoteAgent) (database.UpgradeJobResults, error) {
 	wanted := func(id string) bool {
 		return len(requested) == 0 || slices.Contains(requested, id)
 	}
-	results := make(UpgradeJobResults, 0, len(remotes)+1)
+	results := make(database.UpgradeJobResults, 0, len(remotes)+1)
 	if wanted(environmentInternal.LocalEnvironmentID) {
 		results = append(results, manager)
 	}
 	for _, remote := range remotes {
 		if wanted(remote.ID) {
-			results = append(results, UpgradeJobResult{
+			results = append(results, types.UpgradeJobResult{
 				EnvironmentID:   remote.ID,
 				EnvironmentName: remote.Name,
 				Status:          UpgradeResultStatusPending,
@@ -230,7 +231,7 @@ func seedUpgradeResults(requested []string, manager UpgradeJobResult, remotes []
 		}
 	}
 	unknown := slices.DeleteFunc(slices.Clone(requested), func(id string) bool {
-		return slices.ContainsFunc(results, func(r UpgradeJobResult) bool {
+		return slices.ContainsFunc(results, func(r types.UpgradeJobResult) bool {
 			return r.EnvironmentID == id
 		})
 	})

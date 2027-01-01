@@ -5,11 +5,9 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -21,28 +19,10 @@ import (
 func newResetPasswordTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-	))
-
-	db := &database.DB{DB: gormDB}
-	t.Cleanup(func() {
-		require.NoError(t, db.Close())
-	})
-	return db
+	return databaseTesting.New(t)
 }
 
-func createGlobalAdmin(t *testing.T, db *database.DB) (*userInternal.User, *userInternal.UserService) {
+func createGlobalAdmin(t *testing.T, db *database.DB) (*database.User, *userInternal.UserService) {
 	t.Helper()
 	ctx := t.Context()
 	roleService := roleInternal.NewRoleService(db)
@@ -54,14 +34,14 @@ func createGlobalAdmin(t *testing.T, db *database.DB) (*userInternal.User, *user
 	})
 	passwordHash, err := userService.HashPassword(t.Context(), "old-password")
 	require.NoError(t, err)
-	adminUser, err := userService.CreateUser(ctx, &userInternal.User{
+	adminUser, err := userService.CreateUser(ctx, &database.User{
 		ID:                     "admin-1",
 		Username:               "arcane",
 		PasswordHash:           passwordHash,
 		RequiresPasswordChange: true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, roleService.ReplaceUserAssignments(ctx, adminUser.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleService.ReplaceUserAssignments(ctx, adminUser.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin},
 	}))
 
@@ -73,9 +53,9 @@ func TestResetPasswordInternalResetsPasswordAndRevokesSessions(t *testing.T) {
 	ctx := t.Context()
 	adminUser, userService := createGlobalAdmin(t, db)
 	sessionService := sessionInternal.NewSessionService(db)
-	firstSession, _, err := sessionService.CreateSession(ctx, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	firstSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
-	secondSession, _, err := sessionService.CreateSession(ctx, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	secondSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
 
 	require.NoError(t, resetPassword(ctx, db, "arcane", "new-password", validation.PasswordPolicy{MinLength: 8}))
@@ -99,16 +79,16 @@ func TestResetPasswordInternalRollsBackWhenSessionRevocationFails(t *testing.T) 
 	ctx := t.Context()
 	adminUser, userService := createGlobalAdmin(t, db)
 	sessionService := sessionInternal.NewSessionService(db)
-	localSession, _, err := sessionService.CreateSession(ctx, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
+	localSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
-	require.NoError(t, db.Exec(`
+	databaseTesting.Exec(t, db, `
 		CREATE TRIGGER fail_user_session_revocation
 		BEFORE UPDATE OF revoked_at ON user_sessions
 		WHEN NEW.revoked_at IS NOT NULL
 		BEGIN
 			SELECT RAISE(ABORT, 'forced session revocation failure');
 		END;
-	`).Error)
+	`)
 
 	err = resetPassword(ctx, db, adminUser.Username, "new-password", validation.PasswordPolicy{MinLength: 8})
 	require.Error(t, err)
@@ -129,7 +109,7 @@ func TestResetPasswordInternalRejectsNonAdmin(t *testing.T) {
 	_, userService := createGlobalAdmin(t, db)
 	passwordHash, err := userService.HashPassword(t.Context(), "old-password")
 	require.NoError(t, err)
-	nonAdmin, err := userService.CreateUser(ctx, &userInternal.User{
+	nonAdmin, err := userService.CreateUser(ctx, &database.User{
 		ID:                     "user-1",
 		Username:               "operator",
 		PasswordHash:           passwordHash,

@@ -89,18 +89,8 @@ func AllowedComposeProjects(ctx context.Context, db *database.DB, listContainers
 	if len(projectIDs) == 0 || db == nil {
 		return map[string]struct{}{}, false, nil
 	}
-	type projRow struct {
-		ID                 string  `gorm:"column:id"`
-		ComposeProjectName *string `gorm:"column:compose_project_name"`
-		DirName            *string `gorm:"column:dir_name"`
-		Name               string  `gorm:"column:name"`
-		Path               string  `gorm:"column:path"`
-	}
-	var rows []projRow
-	if err := db.WithContext(ctx).
-		Table("projects").
-		Select("id, name, dir_name, compose_project_name, path").
-		Scan(&rows).Error; err != nil {
+	rows, err := db.ListProjectIdentities(ctx)
+	if err != nil {
 		return nil, false, fmt.Errorf("failed to resolve allowed compose projects: %w", err)
 	}
 	grantedPaths := make(map[string][]string, len(projectIDs))
@@ -157,11 +147,8 @@ func AllowedProjectImageRefs(ctx context.Context, db *database.DB, envID, perm s
 	if len(projectIDs) == 0 || db == nil {
 		return map[string]struct{}{}, false, nil
 	}
-	var rawRefs []string
-	if err := db.WithContext(ctx).
-		Table("projects").
-		Where("id IN ?", projectIDs).
-		Pluck("image_refs_json", &rawRefs).Error; err != nil {
+	rawRefs, err := db.ListProjectImageRefs(ctx, projectIDs)
+	if err != nil {
 		return nil, false, fmt.Errorf("failed to resolve allowed project image refs: %w", err)
 	}
 	allowed := make(map[string]struct{})
@@ -170,7 +157,7 @@ func AllowedProjectImageRefs(ctx context.Context, db *database.DB, envID, perm s
 			continue
 		}
 		var imageRefs []string
-		if err := json.Unmarshal([]byte(raw), &imageRefs); err != nil {
+		if json.Unmarshal([]byte(raw), &imageRefs) != nil {
 			continue
 		}
 		for _, imageRef := range imageRefs {

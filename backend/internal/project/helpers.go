@@ -1,23 +1,26 @@
 package project
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"slices"
 	"sync"
+	"time"
+	"uuid"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/builds/api"
 
 	buildInternal "getarcane.dev/arcane/v3/internal/build"
-	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
+	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	projectsync "getarcane.dev/arcane/v3/internal/project/children/sync"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -32,7 +35,7 @@ type (
 
 	projectMetadataEnv struct {
 		projectsDirectoryErr error
-		gitOpsSyncs          map[string]GitOpsSync
+		gitOpsSyncs          map[string]database.ListGitOpsSyncSourcesRow
 		pathMapper           func() *projects.PathMapper
 		projectsRoots        func() []types.ProjectsDirectoryStatus
 		composeFiles         map[string]string
@@ -47,12 +50,9 @@ type (
 	}
 
 	projectCleanupDecision struct {
+		project database.ListProjectIdentitiesRow
 		reason  string
-		project Project
-	}
-
-	tagStore struct {
-		tx *gorm.DB
+		onDisk  bool
 	}
 )
 
@@ -76,7 +76,7 @@ func (env *projectMetadataEnv) composeFile(projectID string, resolve func() (str
 	return path, nil
 }
 
-func (env *projectMetadataEnv) withGitCommit(ctx context.Context, proj *Project) context.Context {
+func (env *projectMetadataEnv) withGitCommit(ctx context.Context, proj *database.Project) context.Context {
 	if env == nil || ctx.Value(projects.GitCommitKey{}) != nil {
 		return ctx
 	}
@@ -133,63 +133,101 @@ func knownServices(model *composeTypes.Project, services []string) []string {
 	})
 }
 
-func deleteProjectWithTags(tx *gorm.DB, projectID string) error {
-	if err := tx.Where("project_id = ?", projectID).Delete(&ProjectTag{}).Error; err != nil {
-		return fmt.Errorf("delete project tags: %w", err)
+func deleteProject(ctx context.Context, tx *database.Queries, projectID string) error {
+	if _, err := tx.LockProject(ctx, projectID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("lock project: %w", err)
 	}
-	if err := tx.Where("mode IN ? AND project_id = ?", GitOpsPushModes, projectID).Delete(&GitOpsSync{}).Error; err != nil {
+	if err := tx.DeleteProjectGitBackups(ctx, &projectID); err != nil {
 		return fmt.Errorf("delete project git backups: %w", err)
 	}
-	if err := tx.Delete(&Project{}, "id = ?", projectID).Error; err != nil {
+	if err := tx.DeleteProject(ctx, projectID); err != nil {
 		return fmt.Errorf("delete project: %w", err)
 	}
 	// After the project row: that delete waits for an update check holding the row lock, so its rows are visible here.
-	if err := tx.Where("project_id = ?", projectID).Delete(&imageupdateInternal.ImageUpdateRecord{}).Error; err != nil {
+	if err := tx.DeleteProjectImageUpdates(ctx, projectID); err != nil {
 		return fmt.Errorf("delete project image updates: %w", err)
 	}
 	return nil
 }
 
-func insertProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error {
-	if err := tx.Create(project).Error; err != nil {
+func insertProject(ctx context.Context, tx *database.Queries, gitOpsSync *GitOpsSync, project *database.Project) error {
+	now := time.Now().UTC()
+	*project = database.Project{ //exhaustruct:enforce
+		ID:                 cmp.Or(project.ID, uuid.New().String()),
+		Name:               project.Name,
+		DirName:            project.DirName,
+		Path:               project.Path,
+		Status:             project.Status,
+		ServiceCount:       project.ServiceCount,
+		RunningCount:       project.RunningCount,
+		CreatedAt:          now,
+		UpdatedAt:          &now,
+		StatusReason:       project.StatusReason,
+		GitOpsManagedBy:    project.GitOpsManagedBy,
+		ComposeProjectName: project.ComposeProjectName,
+		IsArchived:         project.IsArchived,
+		ArchivedAt:         project.ArchivedAt,
+		ImageRefsJSON:      project.ImageRefsJSON,
+		BuildImageRefsJSON: project.BuildImageRefsJSON,
+	}
+	if err := tx.CreateProject(ctx, database.CreateProjectParams(*project)); err != nil {
 		return err
 	}
 	if gitOpsSync == nil {
 		return nil
 	}
-	return linkGitOpsProject(tx, gitOpsSync, project)
+	return linkGitOpsProject(ctx, tx, gitOpsSync, project)
 }
 
-func deleteCreatedProject(tx *gorm.DB, gitOpsSync *GitOpsSync, projectID string) error {
+func deleteCreatedProject(ctx context.Context, tx *database.Queries, gitOpsSync *GitOpsSync, projectID string) error {
 	if gitOpsSync != nil {
-		if err := tx.Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", gitOpsSync.ID, projectID).Update("project_id", nil).Error; err != nil {
+		if err := tx.UnlinkGitOpsSyncProject(ctx, database.UnlinkGitOpsSyncProjectParams{ //exhaustruct:enforce
+			UpdatedAt: new(time.Now().UTC()),
+			ID:        gitOpsSync.ID,
+			ProjectID: &projectID,
+		}); err != nil {
 			return fmt.Errorf("unlink GitOps sync: %w", err)
 		}
 	}
-	return deleteProjectWithTags(tx, projectID)
+	return deleteProject(ctx, tx, projectID)
 }
 
-func linkGitOpsProject(tx *gorm.DB, gitOpsSync *GitOpsSync, project *Project) error {
-	if kit.FromPtr(gitOpsSync.ProjectID) != project.ID {
-		if err := tx.Model(&GitOpsSync{}).Where("id = ?", gitOpsSync.ID).Update("project_id", project.ID).Error; err != nil {
-			return fmt.Errorf("failed to update sync with project ID: %w", err)
-		}
-	}
+func linkGitOpsProject(ctx context.Context, tx *database.Queries, gitOpsSync *GitOpsSync, project *database.Project) error {
+	now := time.Now().UTC()
 	if kit.FromPtr(project.GitOpsManagedBy) != gitOpsSync.ID {
-		if err := tx.Model(&Project{}).Where("id = ?", project.ID).Update("gitops_managed_by", gitOpsSync.ID).Error; err != nil {
+		linked, err := tx.LinkProjectToGitOps(ctx, database.LinkProjectToGitOpsParams{ //exhaustruct:enforce
+			SyncID:    &gitOpsSync.ID,
+			UpdatedAt: &now,
+			ID:        project.ID,
+		})
+		if err != nil {
 			return fmt.Errorf("failed to mark project as GitOps-managed: %w", err)
 		}
+		if linked == 0 {
+			return common.Classify(common.ErrConflict, fmt.Errorf("project %s was deleted or is already managed by a different GitOps sync", project.ID))
+		}
+	}
+	updated, err := tx.SetGitOpsSyncProject(ctx, database.SetGitOpsSyncProjectParams{ //exhaustruct:enforce
+		ProjectID: &project.ID,
+		UpdatedAt: &now,
+		ID:        gitOpsSync.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to update sync with project ID: %w", err)
+	}
+	if updated == 0 {
+		return common.Classify(common.ErrNotFound, fmt.Errorf("GitOps sync %s was deleted", gitOpsSync.ID))
 	}
 	return nil
 }
 
-func projectRecord(p Project) types.ProjectRecord {
+func projectRecord(p database.Project) types.ProjectRecord {
 	return types.ProjectRecord{
 		ID:                 p.ID,
 		Name:               p.Name,
 		DirName:            p.DirName,
 		Path:               p.Path,
-		Status:             string(p.Status),
+		Status:             p.Status,
 		StatusReason:       p.StatusReason,
 		ServiceCount:       p.ServiceCount,
 		RunningCount:       p.RunningCount,
@@ -203,7 +241,7 @@ func projectRecord(p Project) types.ProjectRecord {
 	}
 }
 
-func projectRecords(projectsList []Project) []types.ProjectRecord {
+func projectRecords(projectsList []database.Project) []types.ProjectRecord {
 	records := make([]types.ProjectRecord, len(projectsList))
 	for i, p := range projectsList {
 		records[i] = projectRecord(p)
@@ -211,50 +249,20 @@ func projectRecords(projectsList []Project) []types.ProjectRecord {
 	return records
 }
 
-func (s tagStore) CountTag(projectID, name string, source types.ProjectTagSource) (int64, error) {
-	var count int64
-	err := s.tx.Model(&ProjectTag{}).Where("project_id = ? AND name = ? AND source = ?", projectID, name, source).Count(&count).Error
-	return count, err
-}
-
-func (s tagStore) CountSource(projectID string, source types.ProjectTagSource) (int64, error) {
-	var count int64
-	err := s.tx.Model(&ProjectTag{}).Where("project_id = ? AND source = ?", projectID, source).Count(&count).Error
-	return count, err
-}
-
-func (s tagStore) StoredColor(name string) (types.ProjectTagColor, bool, error) {
-	var row ProjectTag
-	err := s.tx.Where("name = ?", name).Order("source DESC, color").First(&row).Error
-	switch {
-	case err == nil:
-		return types.ProjectTagColor(row.Color), true, nil
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return "", false, nil
-	default:
-		return "", false, err
+func identityRecords(identities []database.ListProjectIdentitiesRow) []types.ProjectRecord {
+	records := make([]types.ProjectRecord, len(identities))
+	for i, p := range identities {
+		records[i] = types.ProjectRecord{
+			ID:                 p.ID,
+			Name:               p.Name,
+			DirName:            p.DirName,
+			Path:               p.Path,
+			Status:             p.Status,
+			GitOpsManagedBy:    p.GitOpsManagedBy,
+			ComposeProjectName: p.ComposeProjectName,
+		}
 	}
-}
-
-func (s tagStore) Insert(rows []types.ProjectTagAssignment) error {
-	tagRows := make([]ProjectTag, 0, len(rows))
-	for _, row := range rows {
-		tagRows = append(tagRows, ProjectTag{ProjectID: row.ProjectID, Name: row.Name, Source: string(row.Source), Color: string(row.Color)})
-	}
-	return s.tx.Create(tagRows).Error
-}
-
-func (s tagStore) InsertIgnoringConflict(row types.ProjectTagAssignment) error {
-	tagRow := ProjectTag{ProjectID: row.ProjectID, Name: row.Name, Source: string(row.Source), Color: string(row.Color)}
-	return s.tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&tagRow).Error
-}
-
-func (s tagStore) DeleteTag(projectID, name string, source types.ProjectTagSource) error {
-	return s.tx.Where("project_id = ? AND name = ? AND source = ?", projectID, name, source).Delete(&ProjectTag{}).Error
-}
-
-func (s tagStore) DeleteSource(projectID string, source types.ProjectTagSource) error {
-	return s.tx.Where("project_id = ? AND source = ?", projectID, source).Delete(&ProjectTag{}).Error
+	return records
 }
 
 func projectEnvDetails(ctx context.Context, projectPath string) (string, bool, error) {

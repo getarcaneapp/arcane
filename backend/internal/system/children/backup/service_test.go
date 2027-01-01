@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
@@ -21,6 +19,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
@@ -49,16 +48,10 @@ func TestRecoveryEnvironmentIncludesRuntimeSecrets(t *testing.T) {
 		AdminStaticAPIKey: "admin-key",
 		FilePerm:          0o640,
 	}
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     &database.DB{DB: db},
+		DB:     db,
 		Config: &config.Config{},
 		Env:    settingsInternal.Env{},
 	})
@@ -79,16 +72,10 @@ func TestRecoveryEnvironmentIncludesEnvSourcedSettings(t *testing.T) {
 		"dockerHost":        "tcp://docker:2375",
 		"projectsDirectory": "/srv/projects",
 	}
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     &database.DB{DB: db},
+		DB:     db,
 		Config: &config.Config{},
 		Env:    settingsEnv,
 	})
@@ -108,14 +95,7 @@ func TestRecoveryEnvironmentIncludesEnvSourcedSettings(t *testing.T) {
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
@@ -127,7 +107,7 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
 }
 
-func (t *recordingTransport) ProxyJSONRequestForEnvironment(_ context.Context, env environmentInternal.Environment, method, path string, body []byte, _ any) error {
+func (t *recordingTransport) ProxyJSONRequestForEnvironment(_ context.Context, env database.Environment, method, path string, body []byte, _ any) error {
 	var request types.CreateSystemBackupRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		return err
@@ -142,30 +122,25 @@ func (t *recordingTransport) ProxyJSONRequestForEnvironment(_ context.Context, e
 
 func TestBackUpRemoteEnvironments(t *testing.T) {
 	const managerKey = "QWERTY-ABCDEF-234567-GHIJKL-MNOPQR-STUVWX-YZ2345-ZXCVBN"
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&backupInternal.SystemBackupRecoveryConfig{}, &environmentInternal.Environment{}))
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "system-backup-fanout-test-key-32byte", Environment: "test"})
-	db := &database.DB{DB: gormDB}
 	recoveryKeys := backupInternal.NewRecoveryKeyStore(db)
 	require.NoError(t, recoveryKeys.Set(t.Context(), backupInternal.RecoveryKeyConfigID, managerKey))
 	for _, id := range []string{"env-new", "env-offline", "env-done"} {
-		require.NoError(t, gormDB.Create(&environmentInternal.Environment{
-			BaseModel: database.BaseModel{ID: id},
-			Name:      id,
-			ApiUrl:    "http://" + id,
-			Enabled:   true,
-		}).Error)
+		_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
+			ID:      id,
+			Name:    id,
+			ApiURL:  "http://" + id,
+			Enabled: true,
+		})
+		require.NoError(t, environmentErr)
 	}
-	require.NoError(t, gormDB.Create(&environmentInternal.Environment{
-		BaseModel: database.BaseModel{ID: "env-disabled"},
-		Name:      "env-disabled",
-		ApiUrl:    "http://env-disabled",
-	}).Error)
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
+		ID:     "env-disabled",
+		Name:   "env-disabled",
+		ApiURL: "http://env-disabled",
+	})
+	require.NoError(t, environmentErr)
 	run := &types.SystemBackupRun{
 		ID:              "system-run",
 		Destination:     types.SystemBackupDestinationLocalS3,

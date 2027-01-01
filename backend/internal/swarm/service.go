@@ -30,6 +30,7 @@ import (
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
@@ -213,7 +214,7 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 	}
 	// A paired manager whose tunnel is down must make its workers retry, not enroll standalone.
 	pairedOffline := false
-	remotes = slices.DeleteFunc(remotes, func(env environmentInternal.Environment) bool {
+	remotes = slices.DeleteFunc(remotes, func(env database.Environment) bool {
 		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
 			return true
 		}
@@ -283,7 +284,7 @@ func (s *SwarmService) ServiceTaskNames(ctx context.Context, serviceID string) (
 }
 
 func (s *SwarmService) IsEnabled(ctx context.Context) (bool, error) {
-	enabled, err := s.kvService.GetBool(ctx, KVKeySwarmEnabled, false)
+	enabled, err := s.kvService.GetTyped(ctx, KVKeySwarmEnabled, false, strconv.ParseBool)
 	if err != nil {
 		return false, fmt.Errorf("failed to read swarm enabled state: %w", err)
 	}
@@ -728,7 +729,7 @@ func (s *SwarmService) SyncSwarmEnabledState(ctx context.Context) error {
 
 	enabled := info.Swarm.LocalNodeState == mobySwarm.LocalNodeStateActive && strings.TrimSpace(info.Swarm.NodeID) != ""
 
-	if setBoolErr := s.kvService.SetBool(ctx, KVKeySwarmEnabled, enabled); setBoolErr != nil {
+	if setBoolErr := s.kvService.Set(ctx, KVKeySwarmEnabled, strconv.FormatBool(enabled)); setBoolErr != nil {
 		return fmt.Errorf("persist swarm enabled state: %w", setBoolErr)
 	}
 
@@ -736,7 +737,7 @@ func (s *SwarmService) SyncSwarmEnabledState(ctx context.Context) error {
 }
 
 func (s *SwarmService) persistSwarmEnabledState(ctx context.Context, enabled bool) {
-	if err := s.kvService.SetBool(ctx, KVKeySwarmEnabled, enabled); err != nil {
+	if err := s.kvService.Set(ctx, KVKeySwarmEnabled, strconv.FormatBool(enabled)); err != nil {
 		slog.WarnContext(ctx, "Failed to persist swarm enabled state", "enabled", enabled, "error", err)
 	}
 }

@@ -1,6 +1,6 @@
 {
 	"name": "@getarcaneapp/types",
-	"version": "3.5.1",
+	"version": "3.6.0",
 	"description": "The TypeScript types of the Arcane API",
 	"license": "BSD-3-Clause",
 	"repository": {

@@ -141,6 +141,9 @@ var overrideDocRules = map[string]overrideDocRule{
 	"vulnerabilityScanInterval": {
 		requires: "ARCANE_FEATURE_VULNERABILITY_MANAGEMENT_ENABLED=true and ARCANE_VULNERABILITY_SCAN_ENABLED=true to have effect at runtime.",
 	},
+	"vulnerabilityRiskAlertThreshold": {
+		requires: "ARCANE_FEATURE_VULNERABILITY_MANAGEMENT_ENABLED=true and ARCANE_VULNERABILITY_SCAN_ENABLED=true to have effect at runtime.",
+	},
 	"vulnerabilityThreatIntelEnabled": {
 		requires: "ARCANE_FEATURE_VULNERABILITY_MANAGEMENT_ENABLED=true to have effect at runtime.",
 	},

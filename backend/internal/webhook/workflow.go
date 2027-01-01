@@ -53,7 +53,7 @@ func (s *WebhookService) activeWebhook(ctx context.Context, t flow.Task) (*Webho
 	if err := t.Payload(&run); err != nil {
 		return nil, err
 	}
-	wh, err := s.GetWebhookByID(ctx, run.ID, run.EnvironmentID)
+	wh, err := getWebhook(ctx, s.db.Queries, run.ID, run.EnvironmentID)
 	if err != nil {
 		return nil, err
 	}

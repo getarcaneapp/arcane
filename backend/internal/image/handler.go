@@ -3,6 +3,7 @@ package image
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -512,7 +512,7 @@ func (h *ImageHandler) GetImageBuild(ctx context.Context, input *GetImageBuildIn
 
 	buildRecord, err := h.buildService.GetImageBuildByID(ctx, input.EnvironmentID, input.BuildID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, huma.Error404NotFound("build not found")
 		}
 		return nil, huma.Error500InternalServerError("Failed to retrieve build history: " + err.Error())

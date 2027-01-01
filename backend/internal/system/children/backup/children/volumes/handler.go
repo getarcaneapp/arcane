@@ -55,7 +55,7 @@ func (h *Handler) GetSystemVolumeConfig(ctx context.Context, _ *struct{}) (*Syst
 
 func (h *Handler) UpdateSystemVolumeConfig(ctx context.Context, input *UpdateSystemVolumeBackupConfigInput) (*SystemVolumeBackupConfigOutput, error) {
 	config, err := h.service.UpdateConfig(ctx, input.Body.Policies)
-	if errors.Is(err, common.ErrValidation) {
+	if errors.Is(err, common.ErrValidation) || errors.Is(err, common.ErrConflict) {
 		return nil, handlerutil.APIError(err)
 	}
 	if err != nil {

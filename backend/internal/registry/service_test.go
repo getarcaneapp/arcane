@@ -14,13 +14,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"gorm.io/gorm"
 
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
@@ -33,6 +32,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/types/v3"
@@ -51,21 +51,14 @@ type (
 func setupContainerRegistryTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&ContainerRegistry{}, &kvInternal.KVEntry{}, &settingsInternal.SettingVariable{}))
-	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS projects (id text PRIMARY KEY, name text, path text)").Error)
+	db := databaseTesting.New(t)
 
 	crypto.InitEncryption(crypto.Config{
 		Environment:   "test",
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
 
-	return &database.DB{DB: db}
+	return db
 }
 
 func createTestPullRegistry(t *testing.T, db *database.DB, localUrl, username, token string) {
@@ -74,17 +67,19 @@ func createTestPullRegistry(t *testing.T, db *database.DB, localUrl, username, t
 	encryptedToken, err := crypto.Encrypt(token)
 	require.NoError(t, err)
 
-	record := &ContainerRegistry{
-		URL:          localUrl,
-		Username:     username,
-		Token:        encryptedToken,
-		Enabled:      true,
-		RegistryType: RegistryTypeGeneric,
-	}
-	require.NoError(t, db.WithContext(t.Context()).Create(record).Error)
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+		ID:              uuid.New().String(),
+		URL:             localUrl,
+		Username:        username,
+		Token:           encryptedToken,
+		Enabled:         true,
+		RegistryType:    RegistryTypeGeneric,
+		RepositoryNames: database.StringSlice{},
+		CreatedAt:       time.Now(),
+	}))
 }
 
-func createTestECRRegistry(t *testing.T, db *database.DB, ecrPassword string) *ContainerRegistry {
+func createTestECRRegistry(t *testing.T, db *database.DB, ecrPassword string) *database.ContainerRegistry {
 	t.Helper()
 
 	var encryptedToken string
@@ -96,15 +91,20 @@ func createTestECRRegistry(t *testing.T, db *database.DB, ecrPassword string) *C
 		generatedAt = new(time.Now().UTC())
 	}
 
-	record := &ContainerRegistry{
+	record := &database.ContainerRegistry{
+		ID:                  uuid.New().String(),
 		URL:                 "123456789012.dkr.ecr.us-east-1.amazonaws.com",
 		RegistryType:        RegistryTypeECR,
-		AWSRegion:           "us-east-1",
-		ECRToken:            encryptedToken,
+		AWSAccessKeyID:      new(""),
+		AWSSecretAccessKey:  new(""),
+		AWSRegion:           new("us-east-1"),
+		ECRToken:            &encryptedToken,
 		ECRTokenGeneratedAt: generatedAt,
 		Enabled:             true,
+		RepositoryNames:     database.StringSlice{},
+		CreatedAt:           time.Now(),
 	}
-	require.NoError(t, db.WithContext(t.Context()).Create(record).Error)
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams(*record)))
 	return record
 }
 
@@ -288,7 +288,7 @@ func TestContainerRegistryService_UpdateRegistryRejectsECRTargetChangeWithStored
 	require.NoError(t, err)
 	require.Equal(t, "999999999999.dkr.ecr.us-east-1.amazonaws.com", updated.URL)
 
-	decryptedSecret, decryptErr := crypto.Decrypt(updated.AWSSecretAccessKey)
+	decryptedSecret, decryptErr := crypto.Decrypt(kit.FromPtr(updated.AWSSecretAccessKey))
 	require.NoError(t, decryptErr)
 	require.Equal(t, "new-secret-key", decryptedSecret)
 }
@@ -307,10 +307,15 @@ func TestContainerRegistryService_UpdateRegistry_ClearingECRKeysSwitchesToIAMRol
 	}, nil)
 	require.NoError(t, err)
 
-	require.NoError(t, db.WithContext(t.Context()).Model(reg).Updates(ContainerRegistry{
-		ECRToken:            "cached-token",
+	require.NoError(t, db.SetContainerRegistryECRToken(t.Context(), database.SetContainerRegistryECRTokenParams{
+		ID:                  reg.ID,
+		URL:                 reg.URL,
+		AWSRegion:           reg.AWSRegion,
+		AWSAccessKeyID:      reg.AWSAccessKeyID,
+		AWSSecretAccessKey:  reg.AWSSecretAccessKey,
+		ECRToken:            new("cached-token"),
 		ECRTokenGeneratedAt: new(time.Now().UTC()),
-	}).Error)
+	}))
 
 	updated, err := svc.UpdateRegistry(t.Context(), reg.ID, types.ContainerRegistry{
 		AWSAccessKeyID: "",
@@ -344,13 +349,13 @@ func TestContainerRegistryService_SyncRegistries_ClearsECRSecretWhenManagerSends
 			RegistryType: RegistryTypeECR,
 			AWSRegion:    "us-east-1",
 			CreatedAt:    existing.CreatedAt,
-			UpdatedAt:    existing.UpdatedAt,
+			UpdatedAt:    kit.FromPtr(existing.UpdatedAt),
 		},
 	})
 	require.NoError(t, err)
 
-	var updated ContainerRegistry
-	require.NoError(t, db.WithContext(t.Context()).First(&updated, "id = ?", existing.ID).Error)
+	updated, err := db.GetContainerRegistry(t.Context(), existing.ID)
+	require.NoError(t, err)
 	assert.Empty(t, updated.AWSAccessKeyID)
 	assert.Empty(t, updated.AWSSecretAccessKey)
 }
@@ -359,11 +364,13 @@ func TestContainerRegistryService_SyncRegistries_ClearsGenericTokenWhenManagerSe
 	db := setupContainerRegistryTestDB(t)
 	createTestPullRegistry(t, db, "https://registry.example.com", "registry-user", "old-token")
 
-	var existing ContainerRegistry
-	require.NoError(t, db.WithContext(t.Context()).First(&existing).Error)
+	registries, err := db.ListAllContainerRegistries(t.Context())
+	require.NoError(t, err)
+	require.Len(t, registries, 1)
+	existing := registries[0]
 
 	svc := newRegistryTestService(t, db, nil)
-	err := svc.SyncRegistries(t.Context(), []types.ContainerRegistrySync{
+	err = svc.SyncRegistries(t.Context(), []types.ContainerRegistrySync{
 		{
 			ID:           existing.ID,
 			URL:          existing.URL,
@@ -372,13 +379,13 @@ func TestContainerRegistryService_SyncRegistries_ClearsGenericTokenWhenManagerSe
 			Enabled:      true,
 			RegistryType: RegistryTypeGeneric,
 			CreatedAt:    existing.CreatedAt,
-			UpdatedAt:    existing.UpdatedAt,
+			UpdatedAt:    kit.FromPtr(existing.UpdatedAt),
 		},
 	})
 	require.NoError(t, err)
 
-	var updated ContainerRegistry
-	require.NoError(t, db.WithContext(t.Context()).First(&updated, "id = ?", existing.ID).Error)
+	updated, err := db.GetContainerRegistry(t.Context(), existing.ID)
+	require.NoError(t, err)
 
 	decryptedToken, err := crypto.Decrypt(updated.Token)
 	require.NoError(t, err)
@@ -692,7 +699,7 @@ func TestContainerRegistryService_InspectImageDigest_ECRCredentials(t *testing.T
 		require.NoError(t, err)
 		require.Len(t, staleEntries, 1)
 
-		_, err = svc.UpdateRegistry(t.Context(), record.ID, types.ContainerRegistry{
+		updated, err := svc.UpdateRegistry(t.Context(), record.ID, types.ContainerRegistry{
 			AWSRegion:          "us-east-1",
 			AWSAccessKeyID:     "AKIAUPDATED",
 			AWSSecretAccessKey: "updated-secret",
@@ -705,10 +712,15 @@ func TestContainerRegistryService_InspectImageDigest_ECRCredentials(t *testing.T
 
 		newEncryptedToken, err := crypto.Encrypt("new-ecr-password")
 		require.NoError(t, err)
-		require.NoError(t, db.WithContext(t.Context()).Model(&ContainerRegistry{}).Where("id = ?", record.ID).Updates(map[string]any{
-			"ecr_token":              newEncryptedToken,
-			"ecr_token_generated_at": time.Now().UTC(),
-		}).Error)
+		require.NoError(t, db.SetContainerRegistryECRToken(t.Context(), database.SetContainerRegistryECRTokenParams{
+			ID:                  updated.ID,
+			URL:                 updated.URL,
+			AWSRegion:           updated.AWSRegion,
+			AWSAccessKeyID:      updated.AWSAccessKeyID,
+			AWSSecretAccessKey:  updated.AWSSecretAccessKey,
+			ECRToken:            &newEncryptedToken,
+			ECRTokenGeneratedAt: new(time.Now().UTC()),
+		}))
 
 		staleCred, err := svc.resolveCachedCredential(t.Context(), staleEntries[0])
 		require.NoError(t, err)

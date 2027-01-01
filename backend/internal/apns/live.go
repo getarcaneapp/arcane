@@ -96,18 +96,19 @@ func (s *ApnsService) RunLiveActivities(ctx context.Context, activities *activit
 			return
 		case <-s.devicesChanged:
 		}
-		var count int64
+		paired := false
 		if s.Enabled(ctx) && !s.repairRequired(ctx) {
-			if err := s.db.WithContext(ctx).Model(&Device{}).Count(&count).Error; err != nil {
+			var err error
+			if paired, err = s.db.HasApnsDevices(ctx); err != nil {
 				slog.WarnContext(ctx, "Failed to check Live Activity devices", "error", err)
 				continue
 			}
 		}
-		if count == 0 && stop != nil {
+		if !paired && stop != nil {
 			stop()
 			stop = nil
 		}
-		if count > 0 && stop == nil {
+		if paired && stop == nil {
 			watchCtx, cancel := context.WithCancel(ctx)
 			tracker := &liveTracker{
 				service:     s,
@@ -515,7 +516,7 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 	}
 	attributes := kit.FromPtr(activity.Attributes)
 	if pending == nil {
-		for batch := range slices.Chunk(recipients, 500) {
+		for batch := range slices.Chunk(recipients, maxRecipients) {
 			pending = append(pending, liveBatch{eventID: uuid.New().String(), recipients: batch})
 		}
 	} else {
@@ -550,7 +551,7 @@ func (s *ApnsService) sendLive(ctx context.Context, environmentID string, activi
 		if marshalErr != nil {
 			return total, pending[i:], fmt.Errorf("marshal Live Activity: %w", marshalErr)
 		}
-		status, _, result, postErr := s.postEvent(ctx, raw, signer)
+		status, _, result, postErr := s.postEvent(ctx, channelID, raw, signer)
 		if postErr != nil {
 			return total, pending[i:], postErr
 		}

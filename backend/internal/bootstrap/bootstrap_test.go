@@ -6,14 +6,13 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	libcrypto "kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 )
@@ -29,16 +28,10 @@ func newTestSettingsModule(t *testing.T, cfg *config.Config) *settingsInternal.M
 
 func newTestSettingsService(t *testing.T, cfg *config.Config, env settingsInternal.Env) *settingsInternal.SettingsService {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
-		DB:     &database.DB{DB: db},
+		DB:     db,
 		Config: cfg,
 		Env:    env,
 	})

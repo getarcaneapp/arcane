@@ -160,6 +160,7 @@ const (
 	NotificationEventPruneReport          NotificationEventType = "prune_report"
 	NotificationEventAutoHeal             NotificationEventType = "auto_heal"
 	NotificationEventMetricsAlert         NotificationEventType = "metrics_alert"
+	NotificationEventRiskAlert            NotificationEventType = "risk_alert"
 	NotificationEventContainerOOM         NotificationEventType = "container_oom"
 	NotificationEventContainerDied        NotificationEventType = "container_died"
 	NotificationEventContainerUnhealthy   NotificationEventType = "container_unhealthy"
@@ -197,6 +198,7 @@ var (
 		NotificationEventPruneReport,
 		NotificationEventAutoHeal,
 		NotificationEventMetricsAlert,
+		NotificationEventRiskAlert,
 		NotificationEventContainerOOM,
 		NotificationEventContainerDied,
 		NotificationEventContainerUnhealthy,

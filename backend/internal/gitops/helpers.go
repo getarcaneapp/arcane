@@ -202,22 +202,14 @@ func validateUpdateMode(syncRecord *projectInternal.GitOpsSync, change SyncUpdat
 	return nil
 }
 
-func applyRedeployPolicyUpdate(syncRecord *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) (bool, error) {
+func updatedRedeployPolicy(syncRecord *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool) (*string, error) {
 	targetType := kit.Ternary(submitted["targetType"], req.TargetType, syncRecord.TargetType)
 	if !submitted["redeployPolicy"] && !submitted["redeployAfterSync"] {
-		return false, validateRedeployPolicyForTarget(targetType, syncRecord.EffectiveRedeployPolicy())
+		return nil, validateRedeployPolicyForTarget(targetType, syncRecord.EffectiveRedeployPolicy())
 	}
 	policy, err := resolveRedeployPolicy(req, submitted, syncRecord.EffectiveRedeployPolicy())
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	if targetErr := validateRedeployPolicyForTarget(targetType, policy); targetErr != nil {
-		return false, targetErr
-	}
-	updates["redeploy_policy"] = policy
-	updates["redeploy_after_sync"] = policy == types.GitOpsRedeployPolicyAlways
-	if policy == types.GitOpsRedeployPolicyNever && syncRecord.PendingRedeploy {
-		updates["pending_redeploy"] = false
-	}
-	return policy != syncRecord.EffectiveRedeployPolicy(), nil
+	return &policy, validateRedeployPolicyForTarget(targetType, policy)
 }

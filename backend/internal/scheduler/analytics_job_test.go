@@ -4,16 +4,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/config"
-	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 )
@@ -21,20 +20,13 @@ import (
 func setupAnalyticsStateServices(t *testing.T) (*settingsInternal.SettingsService, *kvInternal.KVService) {
 	t.Helper()
 	ctx := t.Context()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	require.NoError(t, db.AutoMigrate(&kvInternal.KVEntry{}))
+	db := databaseTesting.New(t)
 
-	wrappedDB := &database.DB{DB: db}
-	settingsService, err := newSettingsServiceForTest(t, ctx, wrappedDB)
+	settingsService, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "instanceId", "test-instance"))
 
-	return settingsService, kvInternal.NewKVService(wrappedDB)
+	return settingsService, kvInternal.NewKVService(db)
 }
 
 func newHeartbeatServer(t *testing.T) (*httptest.Server, <-chan []byte, *atomic.Int32) {
@@ -77,7 +69,7 @@ func TestAnalyticsJob_Run_OnlyReportsEnabledReleases(t *testing.T) {
 			defer server.Close()
 
 			config.Version = tt.version
-			require.NoError(t, settingsService.SetBoolSetting(ctx, "analyticsEnabled", tt.enabled))
+			require.NoError(t, settingsService.UpdateSetting(ctx, "analyticsEnabled", strconv.FormatBool(tt.enabled)))
 			job := NewAnalyticsJob(settingsService, kvService, server.Client(), &config.Config{Environment: config.AppEnvironmentProduction})
 			job.heartbeatURL = server.URL
 

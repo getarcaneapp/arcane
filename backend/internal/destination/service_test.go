@@ -12,43 +12,31 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/remotestore"
 	"getarcane.dev/types/v3"
 )
 
-func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService, *gorm.DB) {
+func setupRemoteDestinationServiceTest(t *testing.T) (*RemoteDestinationService, *database.DB) {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&RemoteDestination{}))
-	require.NoError(t, gormDB.Exec("CREATE TABLE system_backup_runs (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE volume_backups (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE backup_policies (s3_destination_id text, s3_enabled numeric)").Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE project_backups (s3_destination_id text, remote_snapshot_id text, local_snapshot_id text, destination text, status text)").Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE backup_repository_stats (id text)").Error)
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-s3-destination-32bytes",
 		Environment:   "test",
 	})
 	noReferences := func(context.Context, string) error { return nil }
-	return NewRemoteDestinationService(RemoteDestinationServiceParams{DB: &database.DB{DB: gormDB}, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), gormDB
+	return NewRemoteDestinationService(RemoteDestinationServiceParams{DB: db, CheckRemoteReferences: noReferences, ForgetRemoteReferences: noReferences}), db
 }
 
 func TestRemoteDestinationService_CRUD(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, _ := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 
 	created, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
@@ -68,8 +56,8 @@ func TestRemoteDestinationService_CRUD(t *testing.T) {
 	require.True(t, created.SecretConfigured)
 	require.Equal(t, "production", created.Prefix)
 
-	var stored RemoteDestination
-	require.NoError(t, gormDB.First(&stored, "id = ?", created.ID).Error)
+	stored, err := service.db.GetRemoteDestination(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotEqual(t, "secret-key", stored.SecretAccessKey)
 
 	listed, page, err := service.ListRemoteDestinations(ctx, pagination.QueryParams{
@@ -88,13 +76,14 @@ func TestRemoteDestinationService_CRUD(t *testing.T) {
 		AccessKeyID:    created.AccessKeyID,
 		Prefix:         created.Prefix,
 		UseSSL:         created.UseSSL,
+		UpdatedAt:      created.UpdatedAt,
 		ForcePathStyle: created.ForcePathStyle,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Primary café offsite", updated.Name)
 
-	var updatedStored RemoteDestination
-	require.NoError(t, gormDB.First(&updatedStored, "id = ?", created.ID).Error)
+	updatedStored, err := service.db.GetRemoteDestination(ctx, created.ID)
+	require.NoError(t, err)
 	require.Equal(t, stored.SecretAccessKey, updatedStored.SecretAccessKey)
 
 	require.NoError(t, service.DeleteRemoteDestination(ctx, created.ID))
@@ -103,7 +92,7 @@ func TestRemoteDestinationService_CRUD(t *testing.T) {
 }
 
 func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, db := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 	destination, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "Dead bucket",
@@ -114,27 +103,30 @@ func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
 		UseSSL:          true,
 	})
 	require.NoError(t, err)
-	insert := "INSERT INTO volume_backups (s3_destination_id, remote_snapshot_id, local_snapshot_id, destination, status) VALUES (?, ?, ?, ?, 'succeeded')"
-	require.NoError(t, gormDB.Exec(insert, destination.ID, "remote-1", nil, "s3").Error)
-	require.NoError(t, gormDB.Exec(insert, destination.ID, "remote-2", "local-2", "local_s3").Error)
-	require.NoError(t, gormDB.Exec(insert, "other", "remote-3", "", "s3").Error)
+	insert := `INSERT INTO volume_backups (volume_name, size, created_at, s3_destination_id, remote_snapshot_id, local_snapshot_id, destination, status)
+		VALUES ('data', 0, CURRENT_TIMESTAMP, ?, ?, ?, ?, 'succeeded')`
+	databaseTesting.Exec(t, db, insert, destination.ID, "remote-1", nil, "s3")
+	databaseTesting.Exec(t, db, insert, destination.ID, "remote-2", "local-2", "local_s3")
+	databaseTesting.Exec(t, db, insert, "other", "remote-3", "", "s3")
 	require.ErrorIs(t, service.DeleteRemoteDestination(ctx, destination.ID), ErrRemoteDestinationInUse)
 
 	require.NoError(t, service.ForgetRemoteDestination(ctx, destination.ID))
 
 	_, err = service.GetRemoteDestination(ctx, destination.ID)
 	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
-	var rows []struct{ S3DestinationID, RemoteSnapshotID, LocalSnapshotID, Destination string }
-	require.NoError(t, gormDB.Table("volume_backups").Order("remote_snapshot_id").Find(&rows).Error)
-	require.Len(t, rows, 2)
-	require.Equal(t, "local-2", rows[0].LocalSnapshotID)
-	require.Equal(t, "local", rows[0].Destination)
-	require.Empty(t, rows[0].S3DestinationID+rows[0].RemoteSnapshotID)
-	require.Equal(t, "other", rows[1].S3DestinationID)
+	var total, others int
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*), SUM(s3_destination_id = 'other') FROM volume_backups").Scan(&total, &others))
+	require.Equal(t, 2, total)
+	require.Equal(t, 1, others)
+	var kept database.VolumeBackup
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT local_snapshot_id, destination, s3_destination_id, remote_snapshot_id FROM volume_backups WHERE local_snapshot_id = 'local-2'").
+		Scan(&kept.LocalSnapshotID, &kept.Destination, &kept.S3DestinationID, &kept.RemoteSnapshotID))
+	require.Equal(t, "local", kept.Destination)
+	require.Empty(t, kit.FromPtr(kept.S3DestinationID)+kit.FromPtr(kept.RemoteSnapshotID))
 }
 
 func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, db := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 	destination, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
 		Name:            "In use",
@@ -145,7 +137,10 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		UseSSL:          true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, gormDB.Exec("INSERT INTO volume_backups (s3_destination_id, remote_snapshot_id) VALUES (?, ?)", destination.ID, "snapshot-1").Error)
+	databaseTesting.Exec(t, db,
+		"INSERT INTO volume_backups (volume_name, size, created_at, s3_destination_id, remote_snapshot_id) VALUES ('data', 0, CURRENT_TIMESTAMP, ?, ?)",
+		destination.ID, "snapshot-1",
+	)
 
 	_, err = service.UpdateRemoteDestination(ctx, destination.ID, types.RemoteDestination{
 		Name:            destination.Name,
@@ -154,6 +149,7 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		AccessKeyID:     destination.AccessKeyID,
 		SecretAccessKey: "secret-key",
 		UseSSL:          destination.UseSSL,
+		UpdatedAt:       destination.UpdatedAt,
 	})
 	require.ErrorIs(t, err, ErrRemoteDestinationInUse)
 
@@ -163,13 +159,14 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		Region:      destination.Region,
 		AccessKeyID: destination.AccessKeyID,
 		UseSSL:      destination.UseSSL,
+		UpdatedAt:   destination.UpdatedAt,
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", updated.Name)
 }
 
 func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
-	service, gormDB := setupRemoteDestinationServiceTest(t)
+	service, db := setupRemoteDestinationServiceTest(t)
 	ctx := t.Context()
 
 	legacy, err := service.CreateRemoteDestination(ctx, types.RemoteDestination{
@@ -199,10 +196,10 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 		},
 	}))
 
-	var synced RemoteDestination
-	require.NoError(t, gormDB.First(&synced, "id = ?", "destination-1").Error)
+	synced, err := service.db.GetRemoteDestination(ctx, "destination-1")
+	require.NoError(t, err)
 	require.Equal(t, "Remote primary", synced.Name)
-	require.Equal(t, "agents", synced.Prefix)
+	require.Equal(t, "agents", kit.FromPtr(synced.Prefix))
 	require.NotEqual(t, "remote-secret", synced.SecretAccessKey)
 	secret, err := crypto.Decrypt(synced.SecretAccessKey)
 	require.NoError(t, err)
@@ -212,7 +209,7 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 
 	for _, id := range []string{"system:s3:destination-1", "volumes:s3:destination-1:inst-1", "system:local", "volumes:s3:other:inst-1"} {
-		require.NoError(t, gormDB.Exec("INSERT INTO backup_repository_stats (id) VALUES (?)", id).Error)
+		databaseTesting.Exec(t, db, "INSERT INTO backup_repository_stats (id) VALUES (?)", id)
 	}
 	require.NoError(t, service.SyncRemoteDestinations(ctx, []types.RemoteDestination{
 		{
@@ -226,11 +223,12 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 		},
 	}))
 
-	var remainingStats []string
-	require.NoError(t, gormDB.Table("backup_repository_stats").Order("id").Pluck("id", &remainingStats).Error)
-	require.Equal(t, []string{"system:local", "volumes:s3:other:inst-1"}, remainingStats)
+	var remainingStats string
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT group_concat(id, ',' ORDER BY id) FROM backup_repository_stats").Scan(&remainingStats))
+	require.Equal(t, "system:local,volumes:s3:other:inst-1", remainingStats)
 
-	require.NoError(t, gormDB.First(&synced, "id = ?", "destination-1").Error)
+	synced, err = service.db.GetRemoteDestination(ctx, "destination-1")
+	require.NoError(t, err)
 	require.Equal(t, "Remote primary updated", synced.Name)
 	require.Equal(t, "updated-volume-backups", synced.Bucket)
 	secret, err = crypto.Decrypt(synced.SecretAccessKey)

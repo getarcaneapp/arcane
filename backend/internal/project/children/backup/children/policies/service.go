@@ -41,7 +41,6 @@ import (
 
 type (
 	Dependencies struct {
-		DB                 *database.DB
 		Engine             *backupInternal.Engine
 		Policies           *backupInternal.Policies
 		RemoteDestinations *destinationInternal.RemoteDestinationService
@@ -52,7 +51,7 @@ type (
 		ListProjects       func(ctx context.Context) ([]types.ProjectReference, error)
 		ProjectVolumes     func(ctx context.Context, projectID string, keys []string) ([]types.ProjectVolume, error)
 		Authorize          func(ctx context.Context, requester types.BackupRequester, permissions ...string) error
-		LatestRun          func(ctx context.Context, query, series string) (*types.ProjectBackup, error)
+		LatestRun          func(ctx context.Context, policyID string, global bool) (*types.ProjectBackup, error)
 		Resume             func(ctx context.Context, previous types.SchedulerRun, requester *types.BackupRequester, recoveryData []byte) error
 		BackUp             func(ctx context.Context, run ScheduledBackup) error
 		Expire             func(ctx context.Context, seriesID string, keep int, includeRemote bool) error
@@ -158,7 +157,7 @@ func (s *Service) Policies(ctx context.Context, projectID string) (types.Project
 	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
 	dtos := make([]types.ProjectBackupPolicy, 0, len(policies))
 	for i := range policies {
-		lastRun, latestErr := s.deps.LatestRun(ctx, "policy_id = ?", policies[i].ID)
+		lastRun, latestErr := s.deps.LatestRun(ctx, policies[i].ID, false)
 		if latestErr != nil {
 			return types.ProjectBackupPolicyCollection{}, latestErr
 		}
@@ -185,11 +184,14 @@ func (s *Service) UpdatePolicies(ctx context.Context, requester types.BackupRequ
 		return types.ProjectBackupPolicyCollection{}, err
 	}
 	reconcile := backupInternal.PolicyReconciliation[types.UpdateProjectBackupPolicy]{
-		Kind:      backupInternal.PolicyProject,
-		SubjectID: projectID,
-		Domain:    "project",
-		UpdateID:  func(update types.UpdateProjectBackupPolicy) string { return update.ID },
-		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateProjectBackupPolicy) error {
+		Kind:               backupInternal.PolicyProject,
+		SubjectID:          projectID,
+		Domain:             "project",
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Fields: func(update types.UpdateProjectBackupPolicy) types.UpdateBackupPolicy {
+			return update.UpdateBackupPolicy
+		},
+		Build: func(ctx context.Context, policy *database.BackupPolicy, update types.UpdateProjectBackupPolicy) error {
 			normalized, validateErr := backupInternal.ValidatePolicyUpdate(ctx, "project", update.UpdateBackupPolicy, s.deps.RemoteDestinations)
 			if validateErr != nil {
 				return common.Classify(common.ErrValidation, validateErr)
@@ -207,13 +209,15 @@ func (s *Service) UpdatePolicies(ctx context.Context, requester types.BackupRequ
 					return checkErr
 				}
 			}
-			*policy = backupInternal.Policy{ //exhaustruct:enforce
-				BaseModel:       policy.BaseModel,
+			*policy = database.BackupPolicy{ //exhaustruct:enforce
+				ID:              policy.ID,
+				CreatedAt:       policy.CreatedAt,
+				UpdatedAt:       policy.UpdatedAt,
 				SubjectKind:     backupInternal.PolicyProject,
 				SubjectID:       projectID,
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backupInternal.PolicyOptions{
+				Options: database.BackupPolicyOptions{
 					Volumes:         volumes,
 					SelectionMode:   "",
 					EnvironmentIDs:  nil,
@@ -260,9 +264,9 @@ func (s *Service) RegisterJobsOnStartup(ctx context.Context) {
 }
 
 func (s *Service) Remove(ctx context.Context, projectID string) {
-	policies, err := s.deps.Policies.Remove(ctx, backupInternal.PolicyProject, projectID)
-	for i := range policies {
-		s.jobs.Unregister(ctx, policies[i].ID)
+	ids, err := s.deps.Policies.Remove(ctx, backupInternal.PolicyProject, projectID)
+	for _, id := range ids {
+		s.jobs.Unregister(ctx, id)
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to delete the backup policies of a deleted project", "projectId", projectID, "error", err)
@@ -314,7 +318,7 @@ func (s *Service) Managed(ctx context.Context) (map[string]bool, error) {
 	return managed, nil
 }
 
-func (s *Service) reschedule(ctx context.Context, policy *backupInternal.Policy) {
+func (s *Service) reschedule(ctx context.Context, policy *database.BackupPolicy) {
 	if policy.SubjectID == "" {
 		s.rescheduleGlobal(ctx, policy)
 		return
@@ -410,7 +414,7 @@ func (s *Service) resumeScheduled(ctx context.Context, previous types.SchedulerR
 	case err != nil:
 		return types.SchedulerOutcome{}, true, err
 	}
-	s.retain(ctx, &backupInternal.Policy{ID: policyID, SubjectID: target.ID}, target.ID, policyID)
+	s.retain(ctx, &database.BackupPolicy{ID: policyID, SubjectID: target.ID}, target.ID, policyID)
 	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Scheduled project backup created successfully"}, true, nil
 }
 
@@ -434,7 +438,7 @@ func (s *Service) scheduledPolicy(ctx context.Context, policyID string) (types.C
 	}, disabled, nil
 }
 
-func (s *Service) checkRemote(ctx context.Context, policy *backupInternal.Policy) (bool, error) {
+func (s *Service) checkRemote(ctx context.Context, policy *database.BackupPolicy) (bool, error) {
 	return s.deps.Policies.CheckRemote(ctx, policy, backupInternal.RemoteCheck{
 		RemoteDestinations: s.deps.RemoteDestinations,
 		Settings:           s.deps.Settings,
@@ -442,7 +446,7 @@ func (s *Service) checkRemote(ctx context.Context, policy *backupInternal.Policy
 	})
 }
 
-func (s *Service) retain(ctx context.Context, policy *backupInternal.Policy, projectID, seriesID string) {
+func (s *Service) retain(ctx context.Context, policy *database.BackupPolicy, projectID, seriesID string) {
 	current, err := s.deps.Policies.Get(ctx, backupInternal.PolicyProject, policy.SubjectID, policy.ID)
 	if err == nil && current != nil && current.RetentionCount > 0 {
 		err = s.deps.Expire(ctx, seriesID, current.RetentionCount, current.S3Enabled)
@@ -470,7 +474,7 @@ func parseProjectKey(raw string) (envID, projectID string) {
 	return "", raw
 }
 
-func matchesProjectSelection(policy backupInternal.Policy, envID, projectID string) bool {
+func matchesProjectSelection(policy database.BackupPolicy, envID, projectID string) bool {
 	listed := slices.ContainsFunc(policy.Options.ProjectIDs, func(entry string) bool {
 		entryEnv, entryID := parseProjectKey(entry)
 		if entryID != projectID {
@@ -481,7 +485,7 @@ func matchesProjectSelection(policy backupInternal.Policy, envID, projectID stri
 	return policy.Options.SelectionMode.Selects(listed)
 }
 
-func selectProjects(policy backupInternal.Policy, envID string, references []types.ProjectReference) []types.ProjectReference {
+func selectProjects(policy database.BackupPolicy, envID string, references []types.ProjectReference) []types.ProjectReference {
 	selected := make([]types.ProjectReference, 0, len(references))
 	for _, project := range references {
 		if matchesProjectSelection(policy, envID, project.ID) {
@@ -518,13 +522,9 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 		return types.GlobalProjectBackupPolicyCollection{}, err
 	}
 	destinations := s.deps.RemoteDestinations.DestinationsByID(ctx)
-	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
-	if s.deps.DB.Name() == "sqlite" {
-		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
-	}
 	dtos := make([]types.GlobalProjectBackupPolicy, 0, len(policies))
 	for _, policy := range policies {
-		lastRun, latestErr := s.deps.LatestRun(ctx, latestRunQuery, seriesID(policy.ID, wildcard))
+		lastRun, latestErr := s.deps.LatestRun(ctx, policy.ID, true)
 		if latestErr != nil {
 			return types.GlobalProjectBackupPolicyCollection{}, latestErr
 		}
@@ -550,11 +550,14 @@ func (s *Service) GlobalPolicies(ctx context.Context) (types.GlobalProjectBackup
 
 func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.BackupRequester, updates []types.UpdateGlobalProjectBackupPolicy) (types.GlobalProjectBackupPolicyCollection, error) {
 	reconcile := backupInternal.PolicyReconciliation[types.UpdateGlobalProjectBackupPolicy]{
-		Kind:              backupInternal.PolicyProject,
-		Domain:            "global project",
-		AllowCreateWithID: s.deps.Config.AgentEnabled,
-		UpdateID:          func(update types.UpdateGlobalProjectBackupPolicy) string { return update.ID },
-		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateGlobalProjectBackupPolicy) error {
+		Kind:               backupInternal.PolicyProject,
+		Domain:             "global project",
+		AllowCreateWithID:  s.deps.Config.AgentEnabled,
+		RemoteDestinations: s.deps.RemoteDestinations,
+		Fields: func(update types.UpdateGlobalProjectBackupPolicy) types.UpdateBackupPolicy {
+			return update.UpdateBackupPolicy
+		},
+		Build: func(ctx context.Context, policy *database.BackupPolicy, update types.UpdateGlobalProjectBackupPolicy) error {
 			if !update.SelectionMode.Valid() {
 				return common.Classify(common.ErrValidation, errors.New("selectionMode must be all, allowlist, or blocklist"))
 			}
@@ -577,13 +580,15 @@ func (s *Service) UpdateGlobalPolicies(ctx context.Context, requester types.Back
 			slices.SortFunc(volumes, func(a, b types.GlobalProjectVolume) int {
 				return cmp.Or(cmp.Compare(a.EnvironmentID, b.EnvironmentID), cmp.Compare(a.ProjectID, b.ProjectID), cmp.Compare(a.Key, b.Key))
 			})
-			*policy = backupInternal.Policy{ //exhaustruct:enforce
-				BaseModel:       policy.BaseModel,
+			*policy = database.BackupPolicy{ //exhaustruct:enforce
+				ID:              policy.ID,
+				CreatedAt:       policy.CreatedAt,
+				UpdatedAt:       policy.UpdatedAt,
 				SubjectKind:     backupInternal.PolicyProject,
 				SubjectID:       "",
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backupInternal.PolicyOptions{
+				Options: database.BackupPolicyOptions{
 					Volumes:         nil,
 					SelectionMode:   update.SelectionMode,
 					EnvironmentIDs:  nil,
@@ -820,7 +825,7 @@ func (s *Service) StartGlobal(ctx context.Context, user types.Actor, request typ
 	return types.BackupRunAccepted{ActivityID: activityID, Status: "running"}, nil
 }
 
-func (s *Service) rescheduleGlobal(ctx context.Context, policy *backupInternal.Policy) {
+func (s *Service) rescheduleGlobal(ctx context.Context, policy *database.BackupPolicy) {
 	if s.deps.Config.AgentEnabled {
 		return
 	}
@@ -855,14 +860,16 @@ func (s *Service) runGlobal(ctx context.Context, t flow.Task) (any, error) {
 	return s.backUpGlobal(ctx, input, previous)
 }
 
-func policyFromGlobalDTO(dto types.GlobalProjectBackupPolicy) *backupInternal.Policy {
-	return &backupInternal.Policy{ //exhaustruct:enforce
-		BaseModel:       database.BaseModel{ID: dto.ID, CreatedAt: time.Time{}, UpdatedAt: nil},
+func policyFromGlobalDTO(dto types.GlobalProjectBackupPolicy) *database.BackupPolicy {
+	return &database.BackupPolicy{ //exhaustruct:enforce
+		ID:              dto.ID,
+		CreatedAt:       time.Time{},
+		UpdatedAt:       nil,
 		SubjectKind:     backupInternal.PolicyProject,
 		SubjectID:       "",
 		Schedule:        dto.Schedule,
 		S3DestinationID: dto.S3DestinationID,
-		Options: backupInternal.PolicyOptions{ //exhaustruct:enforce
+		Options: database.BackupPolicyOptions{ //exhaustruct:enforce
 			Volumes:         nil,
 			SelectionMode:   cmp.Or(dto.SelectionMode, types.SystemVolumeSelectionAll),
 			EnvironmentIDs:  nil,
@@ -880,7 +887,7 @@ func policyFromGlobalDTO(dto types.GlobalProjectBackupPolicy) *backupInternal.Po
 	}
 }
 
-func globalPolicyDTOForEnvironment(policy backupInternal.Policy, envID string) types.GlobalProjectBackupPolicy {
+func globalPolicyDTOForEnvironment(policy database.BackupPolicy, envID string) types.GlobalProjectBackupPolicy {
 	selectionMode := cmp.Or(policy.Options.SelectionMode, types.SystemVolumeSelectionAll)
 	volumeSelection := cmp.Or(policy.Options.VolumeSelection, types.SystemVolumeSelectionAll)
 	return types.GlobalProjectBackupPolicy{ //exhaustruct:enforce
@@ -901,7 +908,7 @@ func globalPolicyDTOForEnvironment(policy backupInternal.Policy, envID string) t
 	}
 }
 
-func updateGlobalPolicyForEnvironment(policy backupInternal.Policy, envID string) types.UpdateGlobalProjectBackupPolicy {
+func updateGlobalPolicyForEnvironment(policy database.BackupPolicy, envID string) types.UpdateGlobalProjectBackupPolicy {
 	dto := globalPolicyDTOForEnvironment(policy, envID)
 	return types.UpdateGlobalProjectBackupPolicy{ //exhaustruct:enforce
 		StopContainers:  new(dto.StopContainers),
@@ -922,7 +929,7 @@ func updateGlobalPolicyForEnvironment(policy backupInternal.Policy, envID string
 	}
 }
 
-func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote environmentInternal.Environment, all []backupInternal.Policy) {
+func (s *Service) syncGlobalPoliciesToEnvironment(ctx context.Context, remote database.Environment, all []database.BackupPolicy) {
 	updates := make([]types.UpdateGlobalProjectBackupPolicy, 0, len(all))
 	for _, policy := range all {
 		updates = append(updates, updateGlobalPolicyForEnvironment(policy, remote.ID))
@@ -963,7 +970,7 @@ func (s *Service) syncGlobalPoliciesToRemotes(ctx context.Context) {
 	_ = group.Wait()
 }
 
-func (s *Service) retainPolicy(ctx context.Context, policy *backupInternal.Policy, projectID, series string, forwarded bool) {
+func (s *Service) retainPolicy(ctx context.Context, policy *database.BackupPolicy, projectID, series string, forwarded bool) {
 	if !forwarded {
 		s.retain(ctx, policy, projectID, series)
 		return
@@ -975,7 +982,7 @@ func (s *Service) retainPolicy(ctx context.Context, policy *backupInternal.Polic
 	}
 }
 
-func (s *Service) loadGlobalPolicy(ctx context.Context, input globalRun) (*backupInternal.Policy, bool, error) {
+func (s *Service) loadGlobalPolicy(ctx context.Context, input globalRun) (*database.BackupPolicy, bool, error) {
 	if s.deps.Config.AgentEnabled && input.Policy != nil {
 		return policyFromGlobalDTO(*input.Policy), true, nil
 	}
@@ -1023,7 +1030,7 @@ func (s *Service) backUpGlobal(ctx context.Context, input globalRun, previous ty
 	}
 	// Preserve the manager's policy before local S3 checks run so remote agents keep their own S3 decision.
 	remotePolicy := *policy
-	var remotes []environmentInternal.Environment
+	var remotes []database.Environment
 	if !s.deps.Config.AgentEnabled {
 		var remotesErr error
 		if remotes, remotesErr = s.deps.Environments.ListActiveRemoteEnvironments(ctx); remotesErr != nil {
@@ -1113,7 +1120,7 @@ func (s *Service) resumeGlobalTargets(
 }
 
 func (s *Service) backUpRemoteEnvironments(
-	ctx context.Context, requester *types.BackupRequester, policy backupInternal.Policy, remotes []environmentInternal.Environment, previous types.SchedulerRun, finished map[string]types.TargetOutcome,
+	ctx context.Context, requester *types.BackupRequester, policy database.BackupPolicy, remotes []database.Environment, previous types.SchedulerRun, finished map[string]types.TargetOutcome,
 ) {
 	allPolicies, listPoliciesErr := s.deps.Policies.List(ctx, backupInternal.PolicyProject, "")
 	if listPoliciesErr != nil {
@@ -1161,7 +1168,7 @@ func (s *Service) backUpRemoteEnvironments(
 func (s *Service) backUpRemoteEnvironment(
 	ctx context.Context,
 	requester *types.BackupRequester,
-	remote environmentInternal.Environment,
+	remote database.Environment,
 	policyID string,
 	scoped types.GlobalProjectBackupPolicy,
 	existing types.TargetOutcome,
@@ -1231,7 +1238,7 @@ func (s *Service) backUpRemoteEnvironment(
 	}
 }
 
-func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environmentInternal.Environment, policyID string, scoped types.GlobalProjectBackupPolicy) (string, error) {
+func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote database.Environment, policyID string, scoped types.GlobalProjectBackupPolicy) (string, error) {
 	body, err := json.Marshal(types.RunGlobalProjectBackupsRequest{
 		PolicyID: policyID,
 		Policy:   &scoped,
@@ -1246,7 +1253,7 @@ func (s *Service) startRemoteGlobalBackup(ctx context.Context, remote environmen
 	return accepted.Data.ActivityID, nil
 }
 
-func (s *Service) cancelRemoteActivity(ctx context.Context, remote environmentInternal.Environment, activityID string) {
+func (s *Service) cancelRemoteActivity(ctx context.Context, remote database.Environment, activityID string) {
 	cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	cancelPath := fmt.Sprintf("/api/agents/0/activities/%s?action=cancel", url.PathEscape(activityID))
@@ -1255,7 +1262,7 @@ func (s *Service) cancelRemoteActivity(ctx context.Context, remote environmentIn
 	}
 }
 
-func (s *Service) waitForRemoteActivity(ctx context.Context, remote environmentInternal.Environment, activityID string) (bool, error) {
+func (s *Service) waitForRemoteActivity(ctx context.Context, remote database.Environment, activityID string) (bool, error) {
 	pollInterval := cmp.Or(s.remotePollInterval, defaultRemotePollInterval)
 	activityPath := fmt.Sprintf("/api/agents/0/activities/%s?limit=1", url.PathEscape(activityID))
 	for {
@@ -1298,7 +1305,7 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 		}
 	}
 	forwarded := s.deps.Config.AgentEnabled && input.Policy != nil
-	var policy *backupInternal.Policy
+	var policy *database.BackupPolicy
 	if forwarded {
 		policy = policyFromGlobalDTO(*input.Policy)
 	} else {
@@ -1346,7 +1353,7 @@ func (s *Service) globalSettings(ctx context.Context, input globalRun, projectID
 	}, disabled, nil
 }
 
-func (s *Service) globalVolumes(ctx context.Context, options backupInternal.PolicyOptions, envID, projectID string) ([]string, error) {
+func (s *Service) globalVolumes(ctx context.Context, options database.BackupPolicyOptions, envID, projectID string) ([]string, error) {
 	selection := cmp.Or(options.VolumeSelection, types.SystemVolumeSelectionAll)
 	if selection == types.SystemVolumeSelectionAll {
 		return nil, nil

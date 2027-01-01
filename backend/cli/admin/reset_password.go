@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -157,14 +158,17 @@ func validatePasswordPair(password, confirmation string, policy validation.Passw
 
 func passwordPolicyFromDB(ctx context.Context, db *database.DB) validation.PasswordPolicy {
 	cfg := settingsInternal.DefaultSettingsConfig()
-	var stored []settingsInternal.SettingVariable
-	if err := db.WithContext(ctx).Find(&stored, "key IN ?", passwordPolicySettingKeys).Error; err != nil {
+	stored, err := db.ListSettings(ctx)
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to read password policy settings; using defaults", "error", err)
 		return cfg.PasswordPolicy()
 	}
 	for _, setting := range stored {
-		if err := cfg.UpdateField(setting.Key, strings.TrimSpace(setting.Value), true); err != nil {
-			slog.WarnContext(ctx, "Ignoring password policy setting", "key", setting.Key, "error", err)
+		if !slices.Contains(passwordPolicySettingKeys, setting.Key) {
+			continue
+		}
+		if updateErr := cfg.UpdateField(setting.Key, strings.TrimSpace(setting.Value), true); updateErr != nil {
+			slog.WarnContext(ctx, "Ignoring password policy setting", "key", setting.Key, "error", updateErr)
 		}
 	}
 	return cfg.PasswordPolicy()
@@ -183,10 +187,25 @@ func resetPassword(ctx context.Context, db *database.DB, username, password stri
 		return err
 	}
 
+	env, err := settingsInternal.LoadEnv()
+	if err != nil {
+		return fmt.Errorf("failed to load settings: %w", err)
+	}
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    ctx,
+		DB:     db,
+		Config: &config.Config{},
+		Env:    env,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to load settings: %w", err)
+	}
+	defer func() { _ = settingsService.Stop(context.WithoutCancel(ctx)) }()
 	roleService := roleInternal.NewRoleService(db)
 	userService := userInternal.NewUserService(userInternal.UserServiceParams{
 		DB:                   db,
 		RoleService:          roleService,
+		SettingsService:      settingsService,
 		RevokeSessionsExcept: sessionInternal.RevokeAllUserSessionsExceptInDB,
 	})
 	target, err := userService.GetUserByUsername(ctx, username)

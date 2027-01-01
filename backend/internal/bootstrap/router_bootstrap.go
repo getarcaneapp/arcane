@@ -132,9 +132,6 @@ func newBaseRouter(ctx context.Context, cfg *config.Config, deps api.HandlerDeps
 				return matched
 			})
 		}},
-		WithRequestID: true,
-		WithTraceID:   true,
-		WithSpanID:    true,
 	})
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		logged := requestLogger(next)

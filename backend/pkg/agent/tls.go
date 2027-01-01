@@ -535,7 +535,7 @@ func (m *MTLS) downloadClientAssets(ctx context.Context, agentToken, assetsDir, 
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxEnrollResponseBytes))
-		return fmt.Errorf("agent mTLS enrollment failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return fmt.Errorf("agent mTLS enrollment failed: %w", &StatusError{StatusCode: resp.StatusCode, Body: body})
 	}
 
 	var enrollResp EnrollMTLSResponse

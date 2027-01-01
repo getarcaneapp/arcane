@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,16 +16,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+	"uuid"
 
 	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/italypaleale/francis/builtin/workflow"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -73,7 +75,7 @@ type (
 		envFileMu sync.Mutex
 	}
 
-	variableLoader func(context.Context) ([]GlobalVariable, []types.EnvVariable, error)
+	variableLoader func(context.Context) ([]database.ListGlobalVariablesRow, []types.EnvVariable, error)
 
 	VariableServiceParams struct {
 		fx.In
@@ -98,13 +100,7 @@ const (
 	variableResendInterval = 5 * time.Minute
 )
 
-var (
-	errVariableNotFound = common.Classify(common.ErrGlobalVariableNotFound, errors.New("global variable not found"))
-	variableScope       = environmentInternal.ScopeTable[GlobalVariable]{
-		Table:       "global_variable_environments",
-		OwnerColumn: "global_variable_id",
-	}
-)
+var errVariableNotFound = common.Classify(common.ErrGlobalVariableNotFound, errors.New("global variable not found"))
 
 func validateVariableKey(key string) error {
 	if projects.EnvKeyPattern.MatchString(key) {
@@ -145,7 +141,7 @@ func (s *VariableService) ListVariables(ctx context.Context) ([]types.GlobalVari
 
 	result := make([]types.GlobalVariable, 0, len(variables))
 	for _, variable := range variables {
-		result = append(result, globalVariableToDTO(variable))
+		result = append(result, globalVariableToDTO(variable.GlobalVariable, kit.TrimNonEmpty(strings.Split(variable.EnvironmentIds, ","))))
 	}
 	return result, nil
 }
@@ -156,14 +152,13 @@ func (s *VariableService) CreateVariable(ctx context.Context, req types.GlobalVa
 		return nil, validateKeyErr
 	}
 
-	envIDs, err := environmentInternal.NormalizeScope(ctx, s.db, environmentInternal.Scope{
+	scope, err := environmentInternal.NormalizeScope(ctx, s.db.Queries, environmentInternal.Scope{
 		AllEnvironments: req.AllEnvironments,
 		EnvironmentIDs:  req.EnvironmentIDs,
 	})
 	if err != nil {
-		return nil, err
+		return nil, wrapVariableMutationError(err)
 	}
-	allEnvironments := len(envIDs) == 0
 
 	value := req.Value
 	if req.IsSecret {
@@ -172,93 +167,111 @@ func (s *VariableService) CreateVariable(ctx context.Context, req types.GlobalVa
 		}
 	}
 
-	variable := GlobalVariable{
+	now := time.Now()
+	//exhaustruct:enforce
+	variable := database.GlobalVariable{
+		ID:                   uuid.New().String(),
+		CreatedAt:            now,
+		UpdatedAt:            new(now.UTC()),
 		Key:                  key,
 		Value:                value,
 		IsSecret:             req.IsSecret,
-		AllEnvironments:      allEnvironments,
+		AllEnvironments:      scope.AllEnvironments,
 		InjectIntoContainers: req.InjectIntoContainers,
 	}
-
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if validateScopeConflictErr := s.validateScopeConflict(tx, key, "", allEnvironments, envIDs); validateScopeConflictErr != nil {
-			return validateScopeConflictErr
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		if claimErr := s.claimKey(ctx, tx, variable, scope.EnvironmentIDs); claimErr != nil {
+			return claimErr
 		}
-		if createVariableErr := tx.Omit("Environments").Create(&variable).Error; createVariableErr != nil {
-			return fmt.Errorf("failed to create global variable: %w", createVariableErr)
+		if createErr := tx.CreateGlobalVariable(ctx, database.CreateGlobalVariableParams(variable)); createErr != nil {
+			return fmt.Errorf("failed to create global variable: %w", createErr)
 		}
-		return variableScope.Replace(tx, variable.ID, envIDs)
+		return addVariableEnvironments(ctx, tx, variable.ID, scope.EnvironmentIDs)
 	})
 	if err != nil {
 		return nil, wrapVariableMutationError(err)
 	}
 
 	s.variableRevision.Add(1)
-	variable.Environments = environmentsFromIDs(envIDs)
-	dto := globalVariableToDTO(variable)
-	return &dto, nil
+	return new(globalVariableToDTO(variable, scope.EnvironmentIDs)), nil
 }
 
 func (s *VariableService) UpdateVariable(ctx context.Context, id string, req types.GlobalVariable, submitted map[string]bool) (*types.GlobalVariable, error) {
-	variable, err := variableScope.Load(ctx, s.db, id, errVariableNotFound)
-	if err != nil {
-		if errors.Is(err, common.ErrGlobalVariableNotFound) {
-			return nil, err
+	var variable database.GlobalVariable
+	var scope environmentInternal.Scope
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		current, err := tx.GetGlobalVariableForUpdate(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errVariableNotFound
 		}
-		return nil, fmt.Errorf("failed to retrieve global variables: %w", err)
-	}
-
-	key := kit.Ternary(submitted["key"], strings.TrimSpace(req.Key), variable.Key)
-	if validateKeyErr := validateVariableKey(key); validateKeyErr != nil {
-		return nil, validateKeyErr
-	}
-
-	isSecret := kit.Ternary(submitted["isSecret"], req.IsSecret, variable.IsSecret)
-
-	value, err := resolveUpdatedValue(&variable, req.Value, submitted["value"], isSecret)
-	if err != nil {
-		return nil, err
-	}
-
-	envIDs, allEnvironments, err := environmentInternal.ResolveScope(ctx, s.db, environmentInternal.ScopeChange{
-		Submitted: submitted,
-		Current:   variable.Environments,
-		Desired: environmentInternal.Scope{
-			EnvironmentIDs:  req.EnvironmentIDs,
-			AllEnvironments: req.AllEnvironments,
-		},
-		CurrentAll: variable.AllEnvironments,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	variable.Key = key
-	variable.Value = value
-	variable.IsSecret = isSecret
-	variable.AllEnvironments = allEnvironments
-	variable.InjectIntoContainers = kit.Ternary(submitted["injectIntoContainers"], req.InjectIntoContainers, variable.InjectIntoContainers)
-
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if validateScopeConflictErr := s.validateScopeConflict(tx, key, variable.ID, allEnvironments, envIDs); validateScopeConflictErr != nil {
-			return validateScopeConflictErr
+		if err != nil {
+			return fmt.Errorf("failed to load global variable: %w", err)
 		}
-		if updateVariableErr := tx.Omit("Environments").Save(&variable).Error; updateVariableErr != nil {
-			return fmt.Errorf("failed to update global variable: %w", updateVariableErr)
+		envIDs, err := tx.ListGlobalVariableEnvironmentIDs(ctx, id)
+		if err != nil {
+			return fmt.Errorf("failed to load global variable scope: %w", err)
 		}
-		return variableScope.Replace(tx, variable.ID, envIDs)
+
+		key := kit.Ternary(submitted["key"], strings.TrimSpace(req.Key), current.Key)
+		if keyErr := validateVariableKey(key); keyErr != nil {
+			return keyErr
+		}
+		isSecret := kit.Ternary(submitted["isSecret"], req.IsSecret, current.IsSecret)
+		value, err := resolveUpdatedValue(current, req.Value, submitted["value"], isSecret)
+		if err != nil {
+			return err
+		}
+		if scope, err = environmentInternal.ResolveScope(ctx, tx, environmentInternal.ScopeChange{
+			Submitted: submitted,
+			Current:   environmentInternal.Scope{AllEnvironments: current.AllEnvironments, EnvironmentIDs: envIDs},
+			Desired:   environmentInternal.Scope{AllEnvironments: req.AllEnvironments, EnvironmentIDs: req.EnvironmentIDs},
+		}); err != nil {
+			return err
+		}
+
+		//exhaustruct:enforce
+		variable = database.GlobalVariable{
+			ID:                   id,
+			CreatedAt:            current.CreatedAt,
+			UpdatedAt:            new(time.Now().UTC()),
+			Key:                  key,
+			Value:                value,
+			IsSecret:             isSecret,
+			AllEnvironments:      scope.AllEnvironments,
+			InjectIntoContainers: kit.Ternary(submitted["injectIntoContainers"], req.InjectIntoContainers, current.InjectIntoContainers),
+		}
+		if claimErr := s.claimKey(ctx, tx, variable, scope.EnvironmentIDs); claimErr != nil {
+			return claimErr
+		}
+		//exhaustruct:enforce
+		if err = tx.UpdateGlobalVariable(ctx, database.UpdateGlobalVariableParams{
+			ID:                   id,
+			UpdatedAt:            variable.UpdatedAt,
+			Key:                  variable.Key,
+			Value:                variable.Value,
+			IsSecret:             variable.IsSecret,
+			AllEnvironments:      variable.AllEnvironments,
+			InjectIntoContainers: variable.InjectIntoContainers,
+		}); err != nil {
+			return fmt.Errorf("failed to update global variable: %w", err)
+		}
+		if slices.Equal(scope.EnvironmentIDs, envIDs) {
+			return nil
+		}
+		if err = tx.DeleteGlobalVariableEnvironments(ctx, id); err != nil {
+			return fmt.Errorf("failed to clear global variable scope: %w", err)
+		}
+		return addVariableEnvironments(ctx, tx, id, scope.EnvironmentIDs)
 	})
 	if err != nil {
 		return nil, wrapVariableMutationError(err)
 	}
 
 	s.variableRevision.Add(1)
-	variable.Environments = environmentsFromIDs(envIDs)
-	dto := globalVariableToDTO(variable)
-	return &dto, nil
+	return new(globalVariableToDTO(variable, scope.EnvironmentIDs)), nil
 }
 
-func resolveUpdatedValue(variable *GlobalVariable, reqValue string, valueSubmitted, isSecret bool) (string, error) {
+func resolveUpdatedValue(variable database.GlobalVariable, reqValue string, valueSubmitted, isSecret bool) (string, error) {
 	if variable.IsSecret && !isSecret && !valueSubmitted {
 		return "", common.Classify(
 			common.ErrGlobalVariableSecretValueRequired,
@@ -273,26 +286,22 @@ func resolveUpdatedValue(variable *GlobalVariable, reqValue string, valueSubmitt
 		if !isSecret {
 			return reqValue, nil
 		}
-		encrypted, err := crypto.Encrypt(reqValue)
-		if err != nil {
-			return "", fmt.Errorf("failed to update global variables: %w", err)
-		}
-		return encrypted, nil
+		return crypto.Encrypt(reqValue)
 	case isSecret && !variable.IsSecret:
 		// Readable value becoming secret keeps its current plaintext, encrypted.
-		encrypted, err := crypto.Encrypt(variable.Value)
-		if err != nil {
-			return "", fmt.Errorf("failed to update global variables: %w", err)
-		}
-		return encrypted, nil
+		return crypto.Encrypt(variable.Value)
 	default:
 		return variable.Value, nil
 	}
 }
 
 func (s *VariableService) DeleteVariable(ctx context.Context, id string) error {
-	if err := variableScope.Delete(ctx, s.db, id, errVariableNotFound); err != nil {
-		return wrapVariableMutationError(err)
+	deleted, err := s.db.DeleteGlobalVariable(ctx, id)
+	if err != nil {
+		return fmt.Errorf("failed to update global variables: %w", err)
+	}
+	if deleted == 0 {
+		return errVariableNotFound
 	}
 	s.variableRevision.Add(1)
 	return nil
@@ -302,21 +311,22 @@ func (s *VariableService) DeleteVariable(ctx context.Context, id string) error {
 func (s *VariableService) batchLoader() variableLoader {
 	var mu sync.Mutex
 	var revision uint64
-	var variables []GlobalVariable
+	var cached bool
+	var variables []database.ListGlobalVariablesRow
 	var global []types.EnvVariable
-	return func(ctx context.Context) ([]GlobalVariable, []types.EnvVariable, error) {
+	return func(ctx context.Context) ([]database.ListGlobalVariablesRow, []types.EnvVariable, error) {
 		mu.Lock()
 		defer mu.Unlock()
 
 		current := s.variableRevision.Load()
-		if variables != nil && revision == current {
+		if cached && revision == current {
 			return variables, global, nil
 		}
 		loaded, err := s.loadVariables(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		variables, global, revision = loaded, explicitVariables(ctx, loaded, ""), current
+		variables, global, revision, cached = loaded, explicitVariables(ctx, loaded, ""), current, true
 		return variables, global, nil
 	}
 }
@@ -330,23 +340,24 @@ func (s *VariableService) resolveEffectiveVariables(ctx context.Context, envID s
 	if err != nil {
 		return types.EnvSummary{}, fmt.Errorf("failed to resolve providers: %w", err)
 	}
-	var env environmentInternal.Environment
-	if loadErr := s.db.WithContext(ctx).Select("id", "name").Where("id = ?", envID).Take(&env).Error; loadErr != nil {
-		if envID != environmentInternal.LocalEnvironmentID || !errors.Is(loadErr, gorm.ErrRecordNotFound) {
-			return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", loadErr)
+	name, err := s.db.GetEnvironmentName(ctx, envID)
+	if err != nil {
+		if envID != environmentInternal.LocalEnvironmentID || !errors.Is(err, sql.ErrNoRows) {
+			return types.EnvSummary{}, fmt.Errorf("load variable environment: %w", err)
 		}
-		env = environmentInternal.Environment{ID: envID, Name: environmentInternal.DisplayName(envID, "")}
+		name = environmentInternal.DisplayName(envID, "")
 	}
 	return types.EnvSummary{ //exhaustruct:enforce
-		Variables:   s.mergeVariableLayers(ctx, env, append(layers, global, explicitVariables(ctx, variables, envID))...),
+		Variables:   s.mergeVariableLayers(ctx, envID, name, append(layers, global, explicitVariables(ctx, variables, envID))...),
 		Unavailable: unavailable,
 	}, nil
 }
 
-func explicitVariables(ctx context.Context, variables []GlobalVariable, envID string) []types.EnvVariable {
+func explicitVariables(ctx context.Context, variables []database.ListGlobalVariablesRow, envID string) []types.EnvVariable {
 	var layer []types.EnvVariable
-	for _, variable := range variables {
-		if variable.AllEnvironments != (envID == "") || !variable.AllEnvironments && !environmentInternal.ContainsID(variable.Environments, envID) {
+	for _, row := range variables {
+		variable := row.GlobalVariable
+		if variable.AllEnvironments != (envID == "") || !variable.AllEnvironments && !slices.Contains(strings.Split(row.EnvironmentIds, ","), envID) {
 			continue
 		}
 		value := variable.Value
@@ -370,11 +381,11 @@ func explicitVariables(ctx context.Context, variables []GlobalVariable, envID st
 	return layer
 }
 
-func (s *VariableService) mergeVariableLayers(ctx context.Context, env environmentInternal.Environment, layers ...[]types.EnvVariable) []types.EnvVariable {
+func (s *VariableService) mergeVariableLayers(ctx context.Context, envID, envName string, layers ...[]types.EnvVariable) []types.EnvVariable {
 	const name, ip = "ARCANE_AGENT_NAME", "ARCANE_AGENT_IP"
 	var keys []string
 	values := map[string]types.EnvVariable{
-		name: {Key: name, Value: env.Name, NoInject: true, InMemory: true, Builtin: true},
+		name: {Key: name, Value: envName, NoInject: true, InMemory: true, Builtin: true},
 	}
 	for _, layer := range layers {
 		for _, entry := range layer {
@@ -385,7 +396,7 @@ func (s *VariableService) mergeVariableLayers(ctx context.Context, env environme
 		}
 	}
 	if _, overridden := values[ip]; !overridden {
-		if address := s.agentIP(ctx, env.ID); address != "" {
+		if address := s.agentIP(ctx, envID); address != "" {
 			values[ip] = types.EnvVariable{Key: ip, Value: address, NoInject: true, InMemory: true, Builtin: true}
 		}
 	}
@@ -526,10 +537,8 @@ func (s *VariableService) RegisterWorkflows(engine *flow.Engine) error {
 }
 
 func (s *VariableService) RegisterProviderJobsOnStartup(ctx context.Context) error {
-	var scheduled []provider.Provider
-	if err := s.db.WithContext(ctx).Select("id", "refresh_interval").
-		Where("enabled = ? AND refresh_interval <> ?", true, "").
-		Find(&scheduled).Error; err != nil {
+	scheduled, err := s.db.ListScheduledProviders(ctx)
+	if err != nil {
 		return fmt.Errorf("failed to load provider schedules: %w", err)
 	}
 	for _, record := range scheduled {
@@ -689,8 +698,8 @@ func (s *VariableService) deliver(ctx context.Context, target string, load varia
 }
 
 func (s *VariableService) SyncStatuses(ctx context.Context) []types.EnvironmentSyncStatus {
-	var environments []environmentInternal.Environment
-	if err := s.db.WithContext(ctx).Select("id", "name").Find(&environments).Error; err != nil {
+	environments, err := s.db.ListEnvironmentNames(ctx)
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to load agent names for the variable sync status", "error", err)
 	}
 	names := make(map[string]string, len(environments))
@@ -785,9 +794,7 @@ func (s *VariableService) ReadLocalEnvFile(ctx context.Context) ([]types.EnvVari
 
 		parts := strings.SplitN(line, "=", 2)
 		if len(parts) != 2 {
-			slog.WarnContext(ctx, "Skipping invalid line in global variables file",
-				"line", lineNum,
-				"content", line)
+			slog.WarnContext(ctx, "Skipping invalid line in global variables file", "line", lineNum)
 			continue
 		}
 
@@ -906,7 +913,7 @@ func (s *VariableService) WriteLocalEnvFile(ctx context.Context, summary types.E
 
 func (s *VariableService) importRemoteLegacyVarsOnce(ctx context.Context, envID string) error {
 	flag := globalVariablesImportedKVPrefix + envID
-	imported, err := s.kvService.GetBool(ctx, flag, false)
+	imported, err := s.kvService.GetTyped(ctx, flag, false, strconv.ParseBool)
 	if err != nil {
 		return err
 	}
@@ -922,125 +929,145 @@ func (s *VariableService) importRemoteLegacyVarsOnce(ctx context.Context, envID 
 		return proxyEnvironmentJSONErr
 	}
 
-	if importVariablesErr := s.importVariables(ctx, out.Data, envID); importVariablesErr != nil {
-		return importVariablesErr
-	}
-
-	return s.kvService.SetBool(ctx, flag, true)
+	return s.importVariables(ctx, out.Data, envID)
 }
 
-func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvVariable, scopeEnvID string) error {
-	if len(vars) == 0 {
+func (s *VariableService) importVariables(ctx context.Context, vars []types.EnvVariable, envID string) error {
+	var imported []string
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		//exhaustruct:enforce
+		created, err := tx.CreateKVEntryIfAbsent(ctx, database.CreateKVEntryIfAbsentParams{
+			Key:   globalVariablesImportedKVPrefix + envID,
+			Value: "true",
+			Now:   time.Now().UTC(),
+		})
+		if err != nil {
+			return fmt.Errorf("failed to record the legacy variable import: %w", err)
+		}
+		if created == 0 {
+			s.variableRevision.Add(1)
+			return nil
+		}
+		if len(vars) == 0 {
+			return nil
+		}
+		names := make([]string, 0, len(vars))
+		for _, entry := range vars {
+			names = append(names, strings.TrimSpace(entry.Key))
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			if lockErr := s.lockKey(ctx, tx, name); lockErr != nil {
+				return lockErr
+			}
+		}
+		keys, err := tx.ListGlobalVariableKeysForEnvironment(ctx, envID)
+		if err != nil {
+			return fmt.Errorf("failed to load global variables: %w", err)
+		}
+		covered := make(map[string]bool, len(keys))
+		for _, key := range keys {
+			covered[key] = true
+		}
+		for _, entry := range vars {
+			key := strings.TrimSpace(entry.Key)
+			if key == "" || covered[key] || !projects.EnvKeyPattern.MatchString(key) {
+				continue
+			}
+			id := uuid.New().String()
+			now := time.Now()
+			//exhaustruct:enforce
+			if err = tx.CreateGlobalVariable(ctx, database.CreateGlobalVariableParams{
+				ID:                   id,
+				CreatedAt:            now,
+				UpdatedAt:            new(now.UTC()),
+				Key:                  key,
+				Value:                entry.Value,
+				IsSecret:             false,
+				AllEnvironments:      false,
+				InjectIntoContainers: !entry.NoInject,
+			}); err != nil {
+				return fmt.Errorf("failed to import legacy variable %q: %w", key, err)
+			}
+			if err = addVariableEnvironments(ctx, tx, id, []string{envID}); err != nil {
+				return fmt.Errorf("failed to import legacy variable %q: %w", key, err)
+			}
+			covered[key] = true
+			imported = append(imported, key)
+		}
 		return nil
-	}
-
-	existing, err := s.loadVariables(ctx)
+	})
 	if err != nil {
 		return err
 	}
-	covered := make(map[string]bool, len(existing))
-	for _, variable := range existing {
-		if variable.AllEnvironments || scopeEnvID == "" ||
-			environmentInternal.ContainsID(variable.Environments, scopeEnvID) {
-			covered[variable.Key] = true
-		}
-	}
-
-	for _, entry := range vars {
-		key := strings.TrimSpace(entry.Key)
-		if key == "" || covered[key] || !projects.EnvKeyPattern.MatchString(key) {
-			continue
-		}
-
-		variable := GlobalVariable{
-			Key:                  key,
-			Value:                entry.Value,
-			AllEnvironments:      scopeEnvID == "",
-			InjectIntoContainers: !entry.NoInject,
-		}
-		transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if createImportedVariableErr := tx.Omit("Environments").Create(&variable).Error; createImportedVariableErr != nil {
-				return createImportedVariableErr
-			}
-			if scopeEnvID == "" {
-				return nil
-			}
-			return variableScope.Replace(tx, variable.ID, []string{scopeEnvID})
-		})
-		if transactionErr != nil {
-			return fmt.Errorf("failed to import legacy variable %q: %w", key, transactionErr)
-		}
+	if len(imported) > 0 {
 		s.variableRevision.Add(1)
-		covered[key] = true
-		slog.InfoContext(ctx, "Imported legacy global variable", "key", key, "environmentId", scopeEnvID)
+		slog.InfoContext(ctx, "Imported legacy global variables", "keys", imported, "environmentId", envID)
 	}
-
 	return nil
 }
 
-func (s *VariableService) loadVariables(ctx context.Context) ([]GlobalVariable, error) {
-	variables, err := variableScope.List(ctx, s.db, "created_at, key")
+func (s *VariableService) loadVariables(ctx context.Context) ([]database.ListGlobalVariablesRow, error) {
+	variables, err := s.db.ListGlobalVariables(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load global variables: %w", err)
 	}
+	slices.SortFunc(variables, func(a, b database.ListGlobalVariablesRow) int {
+		return cmp.Or(a.GlobalVariable.CreatedAt.Compare(b.GlobalVariable.CreatedAt), strings.Compare(a.GlobalVariable.Key, b.GlobalVariable.Key))
+	})
 	return variables, nil
 }
 
-func (s *VariableService) validateScopeConflict(tx *gorm.DB, key, excludeID string, allEnvironments bool, envIDs []string) error {
-	var others []GlobalVariable
-	query := tx.Preload("Environments").Where("key = ?", key)
-	if excludeID != "" {
-		query = query.Where("id <> ?", excludeID)
+func (s *VariableService) lockKey(ctx context.Context, tx *database.Queries, key string) error {
+	if s.db.Provider != "postgres" {
+		return nil
 	}
-	if err := query.Find(&others).Error; err != nil {
+	if err := tx.LockGlobalVariableKey(ctx, key); err != nil {
+		return fmt.Errorf("failed to lock global variable name: %w", err)
+	}
+	return nil
+}
+
+func (s *VariableService) claimKey(ctx context.Context, tx *database.Queries, variable database.GlobalVariable, envIDs []string) error {
+	if err := s.lockKey(ctx, tx, variable.Key); err != nil {
+		return err
+	}
+	//exhaustruct:enforce
+	taken, err := tx.HasGlobalVariableConflict(ctx, database.HasGlobalVariableConflictParams{
+		Key:             variable.Key,
+		ID:              variable.ID,
+		AllEnvironments: variable.AllEnvironments,
+		EnvironmentIds:  envIDs,
+	})
+	if err != nil {
 		return fmt.Errorf("failed to check for conflicting variables: %w", err)
 	}
+	if taken {
+		return common.Classify(common.ErrGlobalVariableConflict, fmt.Errorf("a variable named %q already exists for an overlapping agent scope", variable.Key))
+	}
+	return nil
+}
 
-	for _, other := range others {
-		if allEnvironments != other.AllEnvironments {
-			continue
-		}
-		if allEnvironments {
-			return common.Classify(
-				common.ErrGlobalVariableConflict,
-				fmt.Errorf(
-					"a variable named %q already exists for an overlapping agent scope",
-					key,
-				),
-			)
-		}
-		otherIDs := environmentInternal.IDs(other.Environments)
-		for _, id := range envIDs {
-			if slices.Contains(otherIDs, id) {
-				return common.Classify(
-					common.ErrGlobalVariableConflict,
-					fmt.Errorf(
-						"a variable named %q already exists for an overlapping agent scope",
-						key,
-					),
-				)
-			}
-		}
+func addVariableEnvironments(ctx context.Context, tx *database.Queries, id string, envIDs []string) error {
+	rows := make([]database.CreateGlobalVariableEnvironmentParams, len(envIDs))
+	for i, envID := range envIDs {
+		//exhaustruct:enforce
+		rows[i] = database.CreateGlobalVariableEnvironmentParams{GlobalVariableID: id, EnvironmentID: envID}
+	}
+	if err := tx.InsertRows(ctx, (*database.Queries).CreateGlobalVariableEnvironment, rows); err != nil {
+		return fmt.Errorf("failed to set global variable scope: %w", err)
 	}
 	return nil
 }
 
 func wrapVariableMutationError(err error) error {
-	if err == nil || errors.Is(err, common.ErrGlobalVariableConflict) || errors.Is(err, common.ErrGlobalVariableNotFound) || errors.Is(err, common.ErrInvalidEnvKey) {
+	if err == nil || errors.Is(err, common.ErrGlobalVariableConflict) || errors.Is(err, common.ErrGlobalVariableNotFound) || errors.Is(err, common.ErrValidation) {
 		return err
 	}
 	return fmt.Errorf("failed to update global variables: %w", err)
 }
 
-func environmentsFromIDs(envIDs []string) []environmentInternal.Environment {
-	environments := make([]environmentInternal.Environment, 0, len(envIDs))
-	for _, id := range envIDs {
-		environments = append(environments, environmentInternal.Environment{ID: id})
-	}
-	return environments
-}
-
-func globalVariableToDTO(variable GlobalVariable) types.GlobalVariable {
+func globalVariableToDTO(variable database.GlobalVariable, envIDs []string) types.GlobalVariable {
 	value := kit.Ternary(variable.IsSecret, "", variable.Value)
 	return types.GlobalVariable{ //exhaustruct:enforce
 		ID:                   variable.ID,
@@ -1049,7 +1076,7 @@ func globalVariableToDTO(variable GlobalVariable) types.GlobalVariable {
 		IsSecret:             variable.IsSecret,
 		AllEnvironments:      variable.AllEnvironments,
 		InjectIntoContainers: variable.InjectIntoContainers,
-		EnvironmentIDs:       environmentInternal.IDs(variable.Environments),
+		EnvironmentIDs:       envIDs,
 		CreatedAt:            variable.CreatedAt,
 		UpdatedAt:            variable.UpdatedAt,
 	}

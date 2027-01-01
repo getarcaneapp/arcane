@@ -125,14 +125,7 @@ func (h *ContainerRegistryHandler) CreateRegistry(ctx context.Context, input *Cr
 
 	h.triggerRemoteRegistrySync(ctx, "registry creation")
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*ContainerRegistry, types.ContainerRegistry](reg, func(error) string {
-		return "Failed to map registry"
-	})
-	if mapErr != nil {
-		return nil, mapErr
-	}
-
-	return &handlerutil.Out[types.ContainerRegistry]{Body: body}, nil
+	return handlerutil.OK(toAPIRegistry(reg)), nil
 }
 
 func (h *ContainerRegistryHandler) GetRegistry(ctx context.Context, input *GetContainerRegistryInput) (*handlerutil.Out[types.ContainerRegistry], error) {
@@ -142,14 +135,7 @@ func (h *ContainerRegistryHandler) GetRegistry(ctx context.Context, input *GetCo
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to retrieve registry: "+err.Error())
 	}
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*ContainerRegistry, types.ContainerRegistry](reg, func(error) string {
-		return "Failed to map registry"
-	})
-	if mapErr != nil {
-		return nil, mapErr
-	}
-
-	return &handlerutil.Out[types.ContainerRegistry]{Body: body}, nil
+	return handlerutil.OK(toAPIRegistry(reg)), nil
 }
 
 func (h *ContainerRegistryHandler) UpdateRegistry(ctx context.Context, input *UpdateContainerRegistryInput) (*handlerutil.Out[types.ContainerRegistry], error) {
@@ -166,14 +152,7 @@ func (h *ContainerRegistryHandler) UpdateRegistry(ctx context.Context, input *Up
 
 	h.triggerRemoteRegistrySync(ctx, "registry update")
 
-	body, mapErr := handlerutil.MapOneAPIResponse[*ContainerRegistry, types.ContainerRegistry](reg, func(error) string {
-		return "Failed to map registry"
-	})
-	if mapErr != nil {
-		return nil, mapErr
-	}
-
-	return &handlerutil.Out[types.ContainerRegistry]{Body: body}, nil
+	return handlerutil.OK(toAPIRegistry(reg)), nil
 }
 
 func (h *ContainerRegistryHandler) DeleteRegistry(ctx context.Context, input *DeleteContainerRegistryInput) (*handlerutil.Out[types.MessageResponse], error) {

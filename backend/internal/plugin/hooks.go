@@ -16,7 +16,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/internal/scheduler/schedule"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -316,7 +316,7 @@ func (s *Service) syncRoles(ctx context.Context, id string, declared map[string]
 		case roleErr == nil && slices.Equal(owned.Permissions, grants):
 			continue
 		case roleErr == nil:
-			role, roleErr = s.deps.Roles.UpdateRole(ctx, role.ID, role.Name, role.Description, grants)
+			role, roleErr = s.deps.Roles.UpdateRole(ctx, role.ID, types.Role{Permissions: grants}, map[string]bool{"permissions": true}, authz.SudoPermissionSet())
 		case !errors.Is(roleErr, common.ErrRoleNotFound):
 		case install, owned.ID == "":
 			role, roleErr = s.deps.Roles.CreateRole(ctx, id+" / "+name, nil, grants)
@@ -374,11 +374,10 @@ func (s *Service) startHooks(ctx context.Context, p installed) error {
 	if !events {
 		return nil
 	}
-	queue := make(chan *eventInternal.Event, 32)
+	queue := make(chan *database.Event, 32)
 	worker, cancel := context.WithCancel(s.deps.Context)
-	unsubscribe := s.deps.Events.Created.Subscribe(func(event *eventInternal.Event) {
-		kind := string(event.Type)
-		if p.hook("event."+kind) == "" || strings.HasPrefix(kit.FromPtr(event.UserID), "plugin:") {
+	unsubscribe := s.deps.Events.Created.Subscribe(func(event *database.Event) {
+		if p.hook("event."+event.Type) == "" || strings.HasPrefix(kit.FromPtr(event.UserID), "plugin:") {
 			return
 		}
 		select {
@@ -395,8 +394,7 @@ func (s *Service) startHooks(ctx context.Context, p installed) error {
 			case <-worker.Done():
 				return
 			case event := <-queue:
-				kind := string(event.Type)
-				_, _ = s.runHook(worker, p, "event."+kind, map[string]any{"type": kind, "id": event.ID, "resourceId": kit.FromPtr(event.ResourceID), "resourceName": kit.FromPtr(event.ResourceName)})
+				_, _ = s.runHook(worker, p, "event."+event.Type, map[string]any{"type": event.Type, "id": event.ID, "resourceId": kit.FromPtr(event.ResourceID), "resourceName": kit.FromPtr(event.ResourceName)})
 			}
 		}
 	}()

@@ -17,8 +17,6 @@ import (
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
@@ -35,6 +33,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -229,20 +228,13 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 
 func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	db := setupProjectTestDB(t)
 	imageRef := "registry.example.com/team/app:1.2.3"
-	stored := []imageupdateInternal.ImageUpdateRecord{
+	stored := []database.ImageUpdate{
 		{
 			ID:         "shared-image",
 			Repository: "registry.example.com/team/app",
@@ -271,7 +263,9 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 			LatestVersion: new("1.2.4"),
 		},
 	}
-	require.NoError(t, db.Create(&stored).Error)
+	for _, record := range stored {
+		require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams(record)))
+	}
 	containers := []mobyContainer.Summary{
 		{
 			ID:      "tag-a",
@@ -304,11 +298,11 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	}
 	server := newUpdaterApplyPendingDockerServer(t, containers, nil, nil, nil)
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
-	require.NoError(t, db.AutoMigrate(&notificationInternal.NotificationSettings{}))
 	notif := newTestNotificationService(t, db)
 	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
+		SettingsService:     newTestSettingsService(t, db),
 		DockerService:       dockerSvc,
 		NotificationService: notif,
 	})
@@ -335,8 +329,8 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	assert.Equal(t, "shared-image", byContainer["digest-b"].ID)
 
 	require.NoError(t, svc.ClearImageUpdateRecord(t.Context(), byContainer["tag-a"]))
-	var pending []imageupdateInternal.ImageUpdateRecord
-	require.NoError(t, db.Where("has_update = ?", true).Find(&pending).Error)
+	pending, err := db.ListPendingUpdateBlocks(t.Context())
+	require.NoError(t, err)
 	var pendingIDs []string
 	for _, record := range pending {
 		pendingIDs = append(pendingIDs, record.ID)
@@ -363,14 +357,14 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
 			imageRef := "registry.example.com/team/app:1.2.3"
-			record := imageupdateInternal.ImageUpdateRecord{
+			record := database.ImageUpdate{
 				ID:         "shared-image",
 				Repository: "registry.example.com/team/app",
 				Tag:        "1.2.3",
 				HasUpdate:  true,
 				UpdateType: imageupdateInternal.UpdateTypeDigest,
 			}
-			require.NoError(t, db.Create(&record).Error)
+			require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams(record)))
 			containers := []mobyContainer.Summary{
 				{
 					ID:      "updated",
@@ -411,8 +405,8 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 				HasUpdate:   record.HasUpdate,
 				UpdateType:  updater.UpdateType(record.UpdateType),
 			}))
-			var actual imageupdateInternal.ImageUpdateRecord
-			require.NoError(t, db.First(&actual, "id = ?", record.ID).Error)
+			actual, err := db.GetImageUpdate(t.Context(), record.ID)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantPending, actual.HasUpdate)
 		})
 	}
@@ -521,7 +515,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
+	for _, record := range []database.ImageUpdate{
 		{
 			ID:           "young",
 			Repository:   "registry.example.com/young",
@@ -542,7 +536,9 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 			Tag:        "latest",
 			HasUpdate:  true,
 		},
-	}).Error)
+	} {
+		require.NoError(t, db.SaveImageUpdate(ctx, database.SaveImageUpdateParams(record)))
+	}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
@@ -551,7 +547,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
-	require.NoError(t, settingsService.SetIntSetting(ctx, "autoUpdateDelay", 24))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "autoUpdateDelay", "24"))
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
@@ -600,7 +596,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
+	for _, record := range []database.ImageUpdate{
 		{
 			ID:            "blocked",
 			Repository:    "registry.example.com/blocked",
@@ -623,7 +619,9 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 			Tag:        "latest",
 			HasUpdate:  true,
 		},
-	}).Error)
+	} {
+		require.NoError(t, db.SaveImageUpdate(ctx, database.SaveImageUpdateParams(record)))
+	}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
@@ -632,13 +630,13 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
-	require.NoError(t, settingsService.SetIntSetting(ctx, "autoUpdateDelay", 0))
-	require.NoError(t, settingsService.SetBoolSetting(ctx, types.FeatureVulnerabilityManagementSettingKey, true))
-	require.NoError(t, settingsService.SetBoolSetting(ctx, "vulnerabilityUpdateGateEnabled", true))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxCritical", 0))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxHigh", -1))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxMedium", -1))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxLow", -1))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "autoUpdateDelay", "0"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, types.FeatureVulnerabilityManagementSettingKey, "true"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateEnabled", "true"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxCritical", "0"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxHigh", "-1"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxMedium", "-1"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxLow", "-1"))
 	svc, err := NewUpdaterService(UpdaterServiceParams{
 		DB:              db,
 		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
@@ -653,7 +651,7 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 	assert.False(t, deferred(updater.ImageUpdateRecord{ID: "blocked-old-policy"}, mobyContainer.Summary{}))
 	assert.False(t, deferred(updater.ImageUpdateRecord{ID: "pending"}, mobyContainer.Summary{}))
 
-	require.NoError(t, settingsService.SetBoolSetting(ctx, "vulnerabilityUpdateGateEnabled", false))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateEnabled", "false"))
 	deferred, err = svc.autoUpdateDeferral(ctx, time.Now())
 	require.NoError(t, err)
 	assert.False(t, deferred(updater.ImageUpdateRecord{ID: "blocked"}, mobyContainer.Summary{}))
@@ -661,7 +659,6 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 
 func newTestActivityService(t *testing.T, db *database.DB) *activityInternal.ActivityService {
 	t.Helper()
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}, &activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	return activityInternal.NewActivityService(db, newTestSettingsService(t, db))
 }
 
@@ -683,7 +680,6 @@ func newTestSettingsService(t *testing.T, db *database.DB) *settingsInternal.Set
 func newTestNotificationService(t *testing.T, db *database.DB) *notificationInternal.NotificationService {
 	t.Helper()
 	settingsService := newTestSettingsService(t, db)
-	require.NoError(t, db.AutoMigrate(&eventInternal.Event{}, &environmentInternal.Environment{}, &notificationInternal.NotificationSettings{}))
 	cfg := &config.Config{}
 	eventService := eventInternal.NewEventService(db, cfg, nil)
 	return notificationInternal.NewNotificationService(notificationInternal.NotificationServiceParams{
@@ -783,7 +779,6 @@ func newGateDockerServer(t *testing.T, digest string) (*httptest.Server, *gateDo
 func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, scanner vulnerabilityInternal.ImageScanner) *UpdaterService {
 	t.Helper()
 	ctx := t.Context()
-	require.NoError(t, db.AutoMigrate(&registryInternal.ContainerRegistry{}, &kvInternal.KVEntry{}))
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
@@ -792,12 +787,12 @@ func newGateTestUpdater(t *testing.T, db *database.DB, server *httptest.Server, 
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(ctx))) })
-	require.NoError(t, settingsService.SetBoolSetting(ctx, types.FeatureVulnerabilityManagementSettingKey, true))
-	require.NoError(t, settingsService.SetBoolSetting(ctx, "vulnerabilityUpdateGateEnabled", true))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxCritical", 0))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxHigh", -1))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxMedium", -1))
-	require.NoError(t, settingsService.SetIntSetting(ctx, "vulnerabilityUpdateGateMaxLow", -1))
+	require.NoError(t, settingsService.UpdateSetting(ctx, types.FeatureVulnerabilityManagementSettingKey, "true"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateEnabled", "true"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxCritical", "0"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxHigh", "-1"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxMedium", "-1"))
+	require.NoError(t, settingsService.UpdateSetting(ctx, "vulnerabilityUpdateGateMaxLow", "-1"))
 	dockerSvc := newSettingsDockerService(t, newTestDockerClient(t, server))
 	cfg := &config.Config{}
 	eventSvc := eventInternal.NewEventService(db, cfg, nil)
@@ -919,14 +914,14 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
-			require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+			require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 				ID:           "sha256:current-image",
 				Repository:   "registry.example.com/team/app",
 				Tag:          "latest",
 				UpdateType:   imageupdateInternal.UpdateTypeDigest,
 				LatestDigest: new(digest),
 				HasUpdate:    true,
-			}).Error)
+			}))
 			server, calls := newGateDockerServer(t, digest)
 			svc := newGateTestUpdater(t, db, server, tt.scanner)
 			ctx := context.WithValue(t.Context(), approvedImagesKey{}, &approvedImages{refs: map[string]string{}})
@@ -945,8 +940,8 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 			assert.Equal(t, tt.wantPulls, calls.pulls)
 			assert.Equal(t, tt.wantTags, calls.tags)
 			assert.Equal(t, tt.wantRemoved, calls.removed)
-			var record imageupdateInternal.ImageUpdateRecord
-			require.NoError(t, db.Where("id = ?", "sha256:current-image").First(&record).Error)
+			record, err := db.GetImageUpdate(t.Context(), "sha256:current-image")
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantBlocked, kit.FromPtr(record.BlockedReason))
 		})
 	}

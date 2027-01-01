@@ -11,12 +11,11 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/httpx"
 )
@@ -24,14 +23,7 @@ import (
 func setupTemplateServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&TemplateRegistry{}, &ComposeTemplate{}))
-
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func setTestWorkingDir(t *testing.T, dir string) {
@@ -102,22 +94,20 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 	customComposePath := filepath.Join(templatesDir, "nginx", "compose.yaml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(customComposePath), 0o755))
 	require.NoError(t, os.WriteFile(customComposePath, []byte(customCompose), 0o600))
-	custom := &ComposeTemplate{
+	custom := database.SaveComposeTemplateParams{
 		ID:          "custom-nginx",
 		Name:        "nginx",
-		Description: "Imported from " + customComposePath,
-		Content:     customCompose,
+		Description: new("Imported from " + customComposePath),
+		Content:     &customCompose,
 		IsCustom:    true,
 	}
-	require.NoError(t, service.db.WithContext(t.Context()).Create(custom).Error)
+	require.NoError(t, service.db.SaveComposeTemplate(t.Context(), custom))
 
 	remoteTemplate := &ComposeTemplate{
-		ID:       "remote:reg-1:nginx",
-		Name:     "nginx",
-		IsRemote: true,
-		Metadata: &ComposeTemplateMetadata{
-			RemoteURL: new(baseURL + "/compose.yaml"),
-		},
+		ID:            "remote:reg-1:nginx",
+		Name:          "nginx",
+		IsRemote:      true,
+		MetaRemoteURL: new(baseURL + "/compose.yaml"),
 	}
 
 	downloaded, err := service.DownloadTemplate(t.Context(), remoteTemplate)
@@ -129,9 +119,9 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, customCompose, string(onDisk))
 
-	var stored ComposeTemplate
-	require.NoError(t, service.db.WithContext(t.Context()).First(&stored, "id = ?", custom.ID).Error)
-	require.Equal(t, customCompose, stored.Content)
+	stored, err := service.db.GetComposeTemplate(t.Context(), custom.ID)
+	require.NoError(t, err)
+	require.Equal(t, &customCompose, stored.Content)
 
 	redownloaded, err := service.DownloadTemplate(t.Context(), remoteTemplate)
 	require.NoError(t, err)
@@ -139,10 +129,10 @@ func TestDownloadTemplate_DoesNotOverwriteUnownedTemplate(t *testing.T) {
 
 	movedDir := filepath.Join(templatesDir, "nginx-3")
 	require.NoError(t, os.Rename(filepath.Join(templatesDir, "nginx-2"), movedDir))
-	require.NoError(t, service.db.WithContext(t.Context()).Model(&ComposeTemplate{}).Where("id = ?", downloaded.ID).Updates(map[string]any{
-		"name":        "nginx-3",
-		"description": "Imported from " + filepath.Join(movedDir, "compose.yaml"),
-	}).Error)
+	moved := database.SaveComposeTemplateParams(downloaded.ComposeTemplate)
+	moved.Name = "nginx-3"
+	moved.Description = new("Imported from " + filepath.Join(movedDir, "compose.yaml"))
+	require.NoError(t, service.db.SaveComposeTemplate(t.Context(), moved))
 
 	movedDownload, err := service.DownloadTemplate(t.Context(), remoteTemplate)
 	require.NoError(t, err)
@@ -165,13 +155,8 @@ func TestFetchRaw_BlocksUnsafeRemoteURL(t *testing.T) {
 
 func minimalSettingsServiceForTest(t *testing.T) *settingsInternal.SettingsService {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&settingsInternal.SettingVariable{}))
-	svc, err := newSettingsServiceForTest(t, t.Context(), &database.DB{DB: db})
+	db := databaseTesting.New(t)
+	svc, err := newSettingsServiceForTest(t, t.Context(), db)
 	require.NoError(t, err)
 	return svc
 }

@@ -209,7 +209,7 @@ func (h *Handler) UpdatePolicies(ctx context.Context, input *UpdateSystemBackupP
 		policies, updateErr = h.service.UpdatePolicies(activityCtx, input.Body.Policies)
 		return updateErr
 	})
-	if errors.Is(err, common.ErrValidation) {
+	if errors.Is(err, common.ErrValidation) || errors.Is(err, common.ErrConflict) {
 		return nil, handlerutil.APIError(err)
 	}
 	if err != nil {

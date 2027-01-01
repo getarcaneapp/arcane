@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -16,6 +14,7 @@ import (
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/types/v3"
 )
 
@@ -115,10 +114,10 @@ func TestExpiredUnmanagedRunIDs(t *testing.T) {
 	now := time.Now()
 	day := 24 * time.Hour
 	insert := func(id, trigger, status string, createdAt time.Time, orphanedAt *time.Time) {
-		require.NoError(t, db.Exec(
+		databaseTesting.Exec(t, db,
 			"INSERT INTO volume_backups (id, volume_name, size, created_at, trigger, status, orphaned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			id, "app-data", 0, createdAt, trigger, status, orphanedAt,
-		).Error)
+		)
 	}
 	insert("safety-old", types.VolumeBackupTriggerSafety, types.VolumeBackupStatusSucceeded, now.Add(-8*day), nil)
 	insert("safety-new", types.VolumeBackupTriggerSafety, types.VolumeBackupStatusSucceeded, now.Add(-day), nil)
@@ -128,9 +127,9 @@ func TestExpiredUnmanagedRunIDs(t *testing.T) {
 	insert("managed-again", types.VolumeBackupTriggerManual, types.VolumeBackupStatusSucceeded, now.Add(-10*day), new(now.Add(-8*day)))
 	sweep := types.UnmanagedBackupSweep{Now: now, Retention: 7 * day}
 	orphanedAt := func(id string) *time.Time {
-		var row struct{ OrphanedAt *time.Time }
-		require.NoError(t, db.Table("volume_backups").Select("orphaned_at").Where("id = ?", id).Scan(&row).Error)
-		return row.OrphanedAt
+		var at *time.Time
+		require.NoError(t, db.Writer.QueryRowContext(t.Context(), "SELECT orphaned_at FROM volume_backups WHERE id = ?", id).Scan(&at))
+		return at
 	}
 
 	expired, err := ExpiredUnmanagedRunIDs(t.Context(), db, "volume_backups", []string{"orphan-new", "orphan-stale"}, sweep)
@@ -235,15 +234,9 @@ func TestStorageMountFromMounts(t *testing.T) {
 }
 
 func TestVolumeRepositoryPasswordPrefersRecoveryKey(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open("file:volume-backup-password?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, gormDB.AutoMigrate(&SystemBackupRecoveryConfig{}))
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "volume-backup-password-test-key-32bytes", Environment: "test"})
-	recoveryKeys := NewRecoveryKeyStore(&database.DB{DB: gormDB})
+	recoveryKeys := NewRecoveryKeyStore(db)
 	repository := NewVolumeRepository(VolumeRepositoryDependencies{EncryptionKey: "legacy-instance-secret", RecoveryKeys: recoveryKeys})
 
 	password, err := repository.Password(t.Context(), nil)

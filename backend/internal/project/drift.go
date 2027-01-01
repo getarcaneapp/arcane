@@ -3,10 +3,12 @@ package project
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
@@ -14,17 +16,26 @@ import (
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/updater/refs"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
 
 // Record the resolved deploy model, not a later parse of the potentially edited files.
-func (s *ProjectService) recordGitOpsDeployment(ctx context.Context, project *Project, model *composeTypes.Project) {
+func (s *ProjectService) recordGitOpsDeployment(ctx context.Context, project *database.Project, model *composeTypes.Project) {
 	id := kit.FromPtr(project.GitOpsManagedBy)
 	if id == "" {
 		return
 	}
-	if err := s.db.WithContext(ctx).Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", id, project.ID).
-		Select("DeployedServices", "Drift").Updates(GitOpsSync{DeployedServices: NewGitOpsDeployment(model)}).Error; err != nil {
+	services, err := json.Marshal(NewGitOpsDeployment(model))
+	if err == nil {
+		err = s.db.RecordGitOpsDeployment(ctx, database.RecordGitOpsDeploymentParams{ //exhaustruct:enforce
+			DeployedServices: new(string(services)),
+			UpdatedAt:        new(time.Now().UTC()),
+			ID:               id,
+			ProjectID:        &project.ID,
+		})
+	}
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to record GitOps deployment", "syncId", id, "error", err)
 	}
 }

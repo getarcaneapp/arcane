@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base32"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -28,7 +29,6 @@ import (
 
 	"github.com/italypaleale/francis/actor"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -194,20 +194,15 @@ type (
 	}
 
 	PolicyReconciliation[U any] struct {
-		UpdateID          func(U) string
-		Build             func(ctx context.Context, policy *Policy, update U) error
-		Unregister        func(ctx context.Context, policyID string)
-		Reschedule        func(ctx context.Context, policy *Policy)
-		Kind              string
-		SubjectID         string
-		Domain            string
-		AllowCreateWithID bool
-	}
-
-	ScheduledRemoteRequest struct {
-		DestinationID string
-		Root          string
-		Tables        []string
+		RemoteDestinations *destinationInternal.RemoteDestinationService
+		Fields             func(U) types.UpdateBackupPolicy
+		Build              func(ctx context.Context, policy *database.BackupPolicy, update U) error
+		Unregister         func(ctx context.Context, policyID string)
+		Reschedule         func(ctx context.Context, policy *database.BackupPolicy)
+		Kind               string
+		SubjectID          string
+		Domain             string
+		AllowCreateWithID  bool
 	}
 
 	Policies struct {
@@ -218,9 +213,8 @@ type (
 	RemoteCheck struct {
 		RemoteDestinations *destinationInternal.RemoteDestinationService
 		Settings           *settingsInternal.SettingsService
-		Reschedule         func(ctx context.Context, policy *Policy)
+		Reschedule         func(ctx context.Context, policy *database.BackupPolicy)
 		Root               string
-		Tables             []string
 	}
 
 	VolumeRepository struct {
@@ -293,6 +287,10 @@ type (
 )
 
 const (
+	PolicySystem  = "system"
+	PolicyVolume  = "volume"
+	PolicyProject = "project"
+
 	VolumeAdmissionScope           = "volume-backup"
 	ProjectSnapshotTag             = "arcane-kind:project"
 	VolumeOwnerTagPrefix           = "arcane-owner:"
@@ -334,8 +332,7 @@ var (
 	ErrRemoteOnlyDisabled      = errors.New("the policy's only destination is missing its remote repository, so the policy was disabled")
 	ErrRepositoryMissing       = errors.New("the backup repository does not exist")
 	ErrWrongRepositoryPassword = errors.New("the key does not open the backup repository")
-
-	VolumeRepositoryTables = []string{"volume_backups", "project_backups"}
+	errPoliciesChanged         = common.Classify(common.ErrConflict, errors.New("they were changed in the meantime: reload them and try again"))
 )
 
 func RootSnapshotInput(source mobyMount.Mount, tags ...string) CreateSnapshotInput {
@@ -708,14 +705,6 @@ func (s DiscoveredSnapshot) RunID() string {
 	return ""
 }
 
-func SnapshotIDSet(ids []string) map[string]struct{} {
-	known := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		known[id] = struct{}{}
-	}
-	return known
-}
-
 func RecordDiscovered[T any](ctx context.Context, records DiscoveredRecords[T]) (int, error) {
 	if len(records.Entries) == 0 {
 		return 0, nil
@@ -952,12 +941,23 @@ func (e *Engine) RekeyRepository(ctx context.Context, dockerClient *mobyClient.C
 	return "", fmt.Errorf("backup repository %s does not open with the recovery key: %w", repository.ID, err)
 }
 
-func (e *Engine) RekeyRepositories(ctx context.Context, dockerClient *mobyClient.Client, repositories []Repository, newPassword string, currentPasswords ...string) error {
+func (e *Engine) RekeyRepositories(
+	ctx context.Context, dockerClient *mobyClient.Client, repositories []Repository, newPassword string, currentPasswords ...string,
+) (func(context.Context) error, error) {
 	type rekeyed struct {
 		previous   string
 		repository Repository
 	}
 	changed := make([]rekeyed, 0, len(repositories))
+	undo := func(ctx context.Context) error {
+		var errs []error
+		for _, done := range changed {
+			if _, err := e.RekeyRepository(ctx, dockerClient, done.repository, done.previous, newPassword); err != nil {
+				errs = append(errs, fmt.Errorf("failed to restore the previous key on backup repository %s: %w", done.repository.ID, err))
+			}
+		}
+		return errors.Join(errs...)
+	}
 	for _, repository := range repositories {
 		previous, err := e.RekeyRepository(ctx, dockerClient, repository, newPassword, currentPasswords...)
 		if err != nil {
@@ -975,12 +975,7 @@ func (e *Engine) RekeyRepositories(ctx context.Context, dockerClient *mobyClient
 				failedRollbackErrs = append(failedRollbackErrs, fmt.Errorf("failed to restore the previous key on backup repository %s: %w", repository.ID, rollbackErr))
 			}
 			errs = append(errs, failedRollbackErrs...)
-			for _, done := range changed {
-				if _, rollbackErr := e.RekeyRepository(context.WithoutCancel(ctx), dockerClient, done.repository, done.previous, newPassword); rollbackErr != nil {
-					errs = append(errs, fmt.Errorf("failed to restore the previous key on backup repository %s: %w", done.repository.ID, rollbackErr))
-				}
-			}
-			return errors.Join(errs...)
+			return nil, errors.Join(append(errs, undo(context.WithoutCancel(ctx)))...)
 		}
 		if previous != "" {
 			changed = append(changed, rekeyed{
@@ -989,7 +984,7 @@ func (e *Engine) RekeyRepositories(ctx context.Context, dockerClient *mobyClient
 			})
 		}
 	}
-	return nil
+	return undo, nil
 }
 
 func (e *Engine) Replicate(ctx context.Context, dockerClient *mobyClient.Client, from Repository, fromSnapshotID string, to Repository, password, label string, tags ...string) (Snapshot, error) {
@@ -1120,30 +1115,29 @@ func NewRecoveryKeyStore(db *database.DB) *RecoveryKeyStore {
 }
 
 func (s *RecoveryKeyStore) Configured(ctx context.Context) (bool, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).Model(&SystemBackupRecoveryConfig{}).
-		Where("id = ? AND encrypted_recovery_key <> ''", RecoveryKeyConfigID).Count(&count).Error; err != nil {
+	configured, err := s.db.HasRecoveryKey(ctx, RecoveryKeyConfigID)
+	if err != nil {
 		return false, fmt.Errorf("failed to load recovery key status: %w", err)
 	}
-	return count > 0, nil
+	return configured, nil
 }
 
 func (s *RecoveryKeyStore) Delete(ctx context.Context, id string) error {
-	if err := s.db.WithContext(ctx).Where("id = ?", id).Delete(&SystemBackupRecoveryConfig{}).Error; err != nil {
+	if err := s.db.DeleteRecoveryKey(ctx, id); err != nil {
 		return fmt.Errorf("failed to delete recovery key: %w", err)
 	}
 	return nil
 }
 
 func (s *RecoveryKeyStore) Get(ctx context.Context, id string) (string, error) {
-	var config SystemBackupRecoveryConfig
-	if err := s.db.WithContext(ctx).Where("id = ? AND encrypted_recovery_key <> ''", id).First(&config).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", ErrRecoveryKeyNotConfigured
-		}
+	encrypted, err := s.db.GetEncryptedRecoveryKey(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrRecoveryKeyNotConfigured
+	}
+	if err != nil {
 		return "", fmt.Errorf("failed to load recovery key: %w", err)
 	}
-	key, err := crypto.Decrypt(config.EncryptedRecoveryKey)
+	key, err := crypto.Decrypt(encrypted)
 	if err != nil {
 		return "", fmt.Errorf("failed to decrypt recovery key: %w", err)
 	}
@@ -1158,7 +1152,12 @@ func (s *RecoveryKeyStore) Set(ctx context.Context, id, recoveryKey string) erro
 	if err != nil {
 		return fmt.Errorf("failed to encrypt recovery key: %w", err)
 	}
-	if saveErr := s.db.WithContext(ctx).Save(&SystemBackupRecoveryConfig{BaseModel: database.BaseModel{ID: id}, EncryptedRecoveryKey: encrypted}).Error; saveErr != nil {
+	if saveErr := s.db.SaveEncryptedRecoveryKey(ctx, database.SaveEncryptedRecoveryKeyParams{ //exhaustruct:enforce
+		ID:                   id,
+		EncryptedRecoveryKey: encrypted,
+		CreatedAt:            time.Now(),
+		UpdatedAt:            new(time.Now().UTC()),
+	}); saveErr != nil {
 		return fmt.Errorf("failed to save recovery key: %w", saveErr)
 	}
 	return nil
@@ -1314,51 +1313,59 @@ func CheckRemoteRepository(ctx context.Context, destinations *destinationInterna
 	return remotestore.CheckRepository(checkCtx, configuration, root, "")
 }
 
-func DisableMissingRemote(remoteErr error, localEnabled bool, s3Enabled, enabled *bool, save func(field string) (bool, error)) (bool, error) {
-	if !errors.Is(remoteErr, ErrRemoteRepositoryMissing) {
-		return false, nil
-	}
-	saved, err := save(kit.Ternary(localEnabled, "s3_enabled", "enabled"))
-	if err != nil || !saved {
-		return false, err
-	}
-	*kit.Ternary(localEnabled, s3Enabled, enabled) = false
-	return true, nil
-}
-
 func NewPolicies(db *database.DB) *Policies { return &Policies{db: db} }
 
-func (p *Policies) List(ctx context.Context, kind, subjectID string) ([]Policy, error) {
-	var policies []Policy
-	if err := p.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", kind, subjectID).Order("created_at ASC").Find(&policies).Error; err != nil {
+func (p *Policies) List(ctx context.Context, kind, subjectID string) ([]database.BackupPolicy, error) {
+	policies, err := p.db.ListBackupPolicies(ctx, database.ListBackupPoliciesParams{SubjectKind: kind, SubjectID: subjectID})
+	if err != nil {
+		return nil, fmt.Errorf("failed to load %s backup policies: %w", kind, err)
+	}
+	return policies, nil
+}
+
+func (p *Policies) listCurrent(ctx context.Context, kind, subjectID string) (policies []database.BackupPolicy, err error) {
+	if p.db.Provider != "sqlite" {
+		return p.List(ctx, kind, subjectID)
+	}
+	if err = p.db.InTx(ctx, func(tx *database.Queries) (listErr error) {
+		policies, listErr = tx.ListBackupPolicies(ctx, database.ListBackupPoliciesParams{SubjectKind: kind, SubjectID: subjectID})
+		return listErr
+	}); err != nil {
 		return nil, fmt.Errorf("failed to load %s backup policies: %w", kind, err)
 	}
 	return policies, nil
 }
 
 func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[U], updates []U) error {
+	var destinationIDs []string
+	for _, update := range updates {
+		if fields := r.Fields(update); fields.S3Enabled {
+			destinationIDs = append(destinationIDs, fields.S3DestinationID)
+		}
+	}
+	defer r.RemoteDestinations.Hold(destinationIDs...)()
 	p.Lock()
 	defer p.Unlock()
-	existing, err := p.List(ctx, r.Kind, r.SubjectID)
+	existing, err := p.listCurrent(ctx, r.Kind, r.SubjectID)
 	if err != nil {
 		return err
 	}
-	byID := make(map[string]Policy, len(existing))
+	byID := make(map[string]database.BackupPolicy, len(existing))
 	for _, policy := range existing {
 		byID[policy.ID] = policy
 	}
-	policies := make([]Policy, 0, len(updates))
+	policies := make([]database.BackupPolicy, 0, len(updates))
 	kept := make(map[string]struct{}, len(updates))
 	for _, update := range updates {
-		policy := Policy{SubjectKind: r.Kind, SubjectID: r.SubjectID}
-		if updateID := r.UpdateID(update); updateID != "" {
+		policy := database.BackupPolicy{SubjectKind: r.Kind, SubjectID: r.SubjectID}
+		if updateID := r.Fields(update).ID; updateID != "" {
 			var ok bool
 			policy, ok = byID[updateID]
 			if !ok {
 				if !r.AllowCreateWithID {
 					return common.Classify(common.ErrValidation, fmt.Errorf("%s backup policy not found", r.Domain))
 				}
-				policy = Policy{BaseModel: database.BaseModel{ID: updateID}, SubjectKind: r.Kind, SubjectID: r.SubjectID}
+				policy = database.BackupPolicy{ID: updateID, SubjectKind: r.Kind, SubjectID: r.SubjectID}
 			}
 			if _, duplicate := kept[updateID]; duplicate {
 				return common.Classify(common.ErrValidation, fmt.Errorf("duplicate %s backup policy", r.Domain))
@@ -1372,27 +1379,45 @@ func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[
 		}
 		policies = append(policies, policy)
 	}
-	removed := slices.DeleteFunc(existing, func(policy Policy) bool {
-		_, ok := kept[policy.ID]
-		return ok
-	})
+	removed := make(database.IDs, 0, len(existing))
+	for _, policy := range existing {
+		if _, ok := kept[policy.ID]; !ok {
+			removed = append(removed, policy.ID)
+		}
+	}
 
-	persistErr := p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for i := range policies {
-			if saveErr := tx.Save(&policies[i]).Error; saveErr != nil {
-				return saveErr
+	if persistErr := p.db.InTx(ctx, func(tx *database.Queries) error {
+		if len(existing) == 0 && p.db.Provider == "postgres" {
+			if lockErr := tx.LockBackupPolicySubject(ctx, r.Kind+":"+r.SubjectID); lockErr != nil {
+				return lockErr
 			}
 		}
-		if len(removed) == 0 {
-			return nil
+		current, currentErr := tx.LockBackupPolicies(ctx, database.LockBackupPoliciesParams{SubjectKind: r.Kind, SubjectID: r.SubjectID})
+		if currentErr != nil {
+			return currentErr
 		}
-		return tx.Delete(&removed).Error
-	})
-	if persistErr != nil {
+		if !slices.EqualFunc(existing, current, func(a database.BackupPolicy, b database.LockBackupPoliciesRow) bool {
+			return a.ID == b.ID && kit.FromPtr(a.UpdatedAt).Equal(kit.FromPtr(b.UpdatedAt))
+		}) {
+			return errPoliciesChanged
+		}
+		saved := make([]database.SaveBackupPolicyParams, len(policies))
+		now := time.Now().UTC()
+		for i := range policies {
+			policies[i].ID = cmp.Or(policies[i].ID, uuid.New().String())
+			policies[i].CreatedAt = cmp.Or(policies[i].CreatedAt, now.Add(time.Duration(i)*time.Microsecond))
+			policies[i].UpdatedAt = &now
+			saved[i] = database.SaveBackupPolicyParams(policies[i])
+		}
+		if saveErr := tx.InsertRows(ctx, (*database.Queries).SaveBackupPolicy, saved); saveErr != nil || len(removed) == 0 {
+			return saveErr
+		}
+		return tx.DeleteBackupPolicies(ctx, removed)
+	}); persistErr != nil {
 		return fmt.Errorf("failed to save %s backup policies: %w", r.Domain, persistErr)
 	}
-	for i := range removed {
-		r.Unregister(ctx, removed[i].ID)
+	for _, id := range removed {
+		r.Unregister(ctx, id)
 	}
 	for i := range policies {
 		r.Reschedule(ctx, &policies[i])
@@ -1400,18 +1425,16 @@ func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[
 	return nil
 }
 
-func (p *Policies) Get(ctx context.Context, kind, subjectID, id string) (*Policy, error) {
-	return p.first(ctx, p.db.Where("id = ? AND subject_kind = ? AND subject_id = ?", id, kind, subjectID))
+func (p *Policies) Get(ctx context.Context, kind, subjectID, id string) (*database.BackupPolicy, error) {
+	return optionalPolicy(p.db.GetBackupPolicy(ctx, database.GetBackupPolicyParams{ID: id, SubjectKind: kind, SubjectID: subjectID}))
 }
 
-func (p *Policies) Enabled(ctx context.Context, id string) (*Policy, error) {
-	return p.first(ctx, p.db.Where("id = ? AND enabled = ?", id, true))
+func (p *Policies) Enabled(ctx context.Context, id string) (*database.BackupPolicy, error) {
+	return optionalPolicy(p.db.GetEnabledBackupPolicy(ctx, id))
 }
 
-func (p *Policies) first(ctx context.Context, query *gorm.DB) (*Policy, error) {
-	var policy Policy
-	err := query.WithContext(ctx).First(&policy).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+func optionalPolicy(policy database.BackupPolicy, err error) (*database.BackupPolicy, error) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -1420,81 +1443,57 @@ func (p *Policies) first(ctx context.Context, query *gorm.DB) (*Policy, error) {
 	return &policy, nil
 }
 
-func (p *Policies) AllEnabled(ctx context.Context, kind string) ([]Policy, error) {
-	var policies []Policy
-	if err := p.db.WithContext(ctx).Where("subject_kind = ? AND enabled = ?", kind, true).Find(&policies).Error; err != nil {
+func (p *Policies) AllEnabled(ctx context.Context, kind string) ([]database.BackupPolicy, error) {
+	policies, err := p.db.ListEnabledBackupPolicies(ctx, kind)
+	if err != nil {
 		return nil, fmt.Errorf("failed to load %s backup policies: %w", kind, err)
 	}
 	return policies, nil
 }
 
 func (p *Policies) HasEnabled(ctx context.Context, kind, subjectID string) (bool, error) {
-	var count int64
-	if err := p.db.WithContext(ctx).Model(&Policy{}).Where("subject_kind = ? AND subject_id = ? AND enabled = ?", kind, subjectID, true).
-		Count(&count).Error; err != nil {
+	enabled, err := p.db.HasEnabledBackupPolicy(ctx, database.HasEnabledBackupPolicyParams{SubjectKind: kind, SubjectID: subjectID})
+	if err != nil {
 		return false, fmt.Errorf("failed to load %s backup policies: %w", kind, err)
 	}
-	return count > 0, nil
+	return enabled, nil
 }
 
 func (p *Policies) IDs(ctx context.Context, kind string) ([]string, error) {
-	var ids []string
-	if err := p.db.WithContext(ctx).Model(&Policy{}).Where("subject_kind = ?", kind).Pluck("id", &ids).Error; err != nil {
+	ids, err := p.db.ListBackupPolicyIDs(ctx, kind)
+	if err != nil {
 		return nil, fmt.Errorf("failed to load %s backup policy IDs: %w", kind, err)
 	}
 	return ids, nil
 }
 
 func (p *Policies) Subjects(ctx context.Context, kind string) ([]string, error) {
-	var subjects []string
-	if err := p.db.WithContext(ctx).Model(&Policy{}).Where("subject_kind = ? AND subject_id <> ''", kind).Distinct().Pluck("subject_id", &subjects).Error; err != nil {
+	subjects, err := p.db.ListBackupPolicySubjects(ctx, kind)
+	if err != nil {
 		return nil, fmt.Errorf("failed to load %s backup policy subjects: %w", kind, err)
 	}
 	return subjects, nil
 }
 
-func (p *Policies) Remove(ctx context.Context, kind, subjectID string) ([]Policy, error) {
+func (p *Policies) Remove(ctx context.Context, kind, subjectID string) ([]string, error) {
 	p.Lock()
 	defer p.Unlock()
-	policies, err := p.List(ctx, kind, subjectID)
-	if err != nil || len(policies) == 0 {
+	if policies, err := p.List(ctx, kind, subjectID); err != nil || len(policies) == 0 {
 		return nil, err
 	}
-	if deleteErr := p.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", kind, subjectID).Delete(&Policy{}).Error; deleteErr != nil {
-		return policies, fmt.Errorf("failed to delete %s backup policies: %w", kind, deleteErr)
+	ids, err := p.db.DeleteSubjectBackupPolicies(ctx, database.DeleteSubjectBackupPoliciesParams{SubjectKind: kind, SubjectID: subjectID})
+	if err != nil {
+		return nil, fmt.Errorf("failed to delete %s backup policies: %w", kind, err)
 	}
-	return policies, nil
-}
-
-func (p *Policies) Rename(tx *gorm.DB, kind, oldID, newID string) error {
-	return tx.Model(&Policy{}).Where("subject_kind = ? AND subject_id = ?", kind, oldID).Update("subject_id", newID).Error
-}
-
-func (p *Policies) DisableRemote(ctx context.Context, policy *Policy, field string) (bool, error) {
-	result := p.db.WithContext(ctx).Model(&Policy{}).
-		Where("id = ? AND s3_destination_id = ? AND enabled = ? AND s3_enabled = ? AND local_enabled = ?", policy.ID, policy.S3DestinationID, true, true, policy.LocalEnabled).
-		Update(field, false)
-	return result.Error == nil && result.RowsAffected > 0, result.Error
+	return ids, nil
 }
 
 // ObserveRemote checks this instance's S3 repository without mutating a shared policy.
-func (p *Policies) ObserveRemote(ctx context.Context, policy *Policy, check RemoteCheck) (bool, error) {
+func (p *Policies) ObserveRemote(ctx context.Context, policy *database.BackupPolicy, check RemoteCheck) (bool, error) {
 	if !policy.S3Enabled {
 		return false, nil
 	}
-	remote := ScheduledRemoteRequest{
-		DestinationID: policy.S3DestinationID,
-		Root:          check.Root,
-		Tables:        check.Tables,
-	}
-	if check.Root == "" {
-		remote = ScheduledRemoteRequest{
-			DestinationID: policy.S3DestinationID,
-			Root:          path.Join(VolumeRoot, check.Settings.GetSettingsConfig().InstanceID.Value),
-			Tables:        VolumeRepositoryTables,
-		}
-	}
-	err := CheckScheduledRemote(ctx, p.db, check.RemoteDestinations, remote)
+	err := p.checkScheduledRemote(ctx, policy.S3DestinationID, check)
 	if !errors.Is(err, ErrRemoteRepositoryMissing) {
 		return false, err
 	}
@@ -1505,39 +1504,32 @@ func (p *Policies) ObserveRemote(ctx context.Context, policy *Policy, check Remo
 	return true, nil
 }
 
-func (p *Policies) CheckRemote(ctx context.Context, policy *Policy, check RemoteCheck) (bool, error) {
-	var remoteErr error
-	if policy.S3Enabled {
-		remote := ScheduledRemoteRequest{
-			DestinationID: policy.S3DestinationID,
-			Root:          check.Root,
-			Tables:        check.Tables,
-		}
-		if check.Root == "" {
-			remote = ScheduledRemoteRequest{
-				DestinationID: policy.S3DestinationID,
-				Root:          path.Join(VolumeRoot, check.Settings.GetSettingsConfig().InstanceID.Value),
-				Tables:        VolumeRepositoryTables,
-			}
-		}
-		remoteErr = CheckScheduledRemote(ctx, p.db, check.RemoteDestinations, remote)
+func (p *Policies) CheckRemote(ctx context.Context, policy *database.BackupPolicy, check RemoteCheck) (bool, error) {
+	if !policy.S3Enabled {
+		return false, nil
 	}
-	disabled, err := DisableMissingRemote(remoteErr, policy.LocalEnabled, &policy.S3Enabled, &policy.Enabled, func(field string) (bool, error) {
-		return p.DisableRemote(ctx, policy, field)
+	remoteErr := p.checkScheduledRemote(ctx, policy.S3DestinationID, check)
+	if !errors.Is(remoteErr, ErrRemoteRepositoryMissing) {
+		return false, nil
+	}
+	disabled, err := p.db.DisableBackupPolicyRemote(ctx, database.DisableBackupPolicyRemoteParams{ //exhaustruct:enforce
+		UpdatedAt:       new(time.Now().UTC()),
+		ID:              policy.ID,
+		S3DestinationID: policy.S3DestinationID,
+		LocalEnabled:    policy.LocalEnabled,
 	})
-	switch {
-	case err != nil:
+	if err != nil {
 		return false, err
-	case !disabled && errors.Is(remoteErr, ErrRemoteRepositoryMissing):
+	}
+	if disabled == 0 {
 		current, getErr := p.Get(ctx, policy.SubjectKind, policy.SubjectID, policy.ID)
 		if getErr != nil || current == nil || current.S3Enabled {
 			return false, cmp.Or(getErr, remoteErr)
 		}
 		*policy = *current
 		return false, nil
-	case !disabled:
-		return false, nil
 	}
+	*kit.Ternary(policy.LocalEnabled, &policy.S3Enabled, &policy.Enabled) = false
 	check.Reschedule(ctx, policy)
 	if !policy.LocalEnabled {
 		return true, ErrRemoteOnlyDisabled
@@ -1547,108 +1539,102 @@ func (p *Policies) CheckRemote(ctx context.Context, policy *Policy, check Remote
 
 func (p *Policies) Schedule(policyID, fallback string) func(context.Context) string {
 	return func(ctx context.Context) string {
-		var policy Policy
-		if err := p.db.WithContext(ctx).Where("id = ?", policyID).First(&policy).Error; err != nil {
+		stored, err := p.db.GetBackupPolicySchedule(ctx, policyID)
+		if err != nil {
 			return fallback
 		}
-		return policy.Schedule
+		return stored
 	}
 }
 
-func CheckScheduledRemote(ctx context.Context, db *database.DB, destinations *destinationInternal.RemoteDestinationService, req ScheduledRemoteRequest) error {
-	result, err := CheckRemoteRepository(ctx, destinations, req.DestinationID, req.Root)
+func (p *Policies) checkScheduledRemote(ctx context.Context, destinationID string, check RemoteCheck) error {
+	root, hasSnapshots := check.Root, p.db.HasRemoteSystemSnapshots
+	if root == "" {
+		root, hasSnapshots = path.Join(VolumeRoot, check.Settings.GetSettingsConfig().InstanceID.Value), p.db.HasRemoteVolumeSnapshots
+	}
+	result, err := CheckRemoteRepository(ctx, check.RemoteDestinations, destinationID, root)
 	if err != nil || result.Available {
 		return err
 	}
 	if result.Reason == s3.RepositoryReasonMissingRepository {
-		var retained int64
-		for _, table := range req.Tables {
-			var count int64
-			query := db.WithContext(ctx).Table(table).Where("s3_destination_id = ? AND COALESCE(remote_snapshot_id, '') <> ''", req.DestinationID)
-			if slices.Contains(VolumeRepositoryTables, table) {
-				query = query.Where("COALESCE(remote_instance_id, '') = ''")
-			}
-			if countRetainedSnapshotsErr := query.Count(&count).Error; countRetainedSnapshotsErr != nil {
-				return countRetainedSnapshotsErr
-			}
-			retained += count
-		}
-		if retained == 0 {
-			return nil
+		if retained, retainedErr := hasSnapshots(ctx, destinationID); retainedErr != nil || !retained {
+			return retainedErr
 		}
 	}
 	return fmt.Errorf("%w: %s", ErrRemoteRepositoryMissing, result.Reason)
 }
 
 func ExpiredRunIDs(ctx context.Context, db *database.DB, table, policyID string, keep int) ([]string, error) {
-	var expired []string
-	for _, status := range []string{"succeeded", "failed"} {
-		var ids []string
-		if err := db.WithContext(ctx).
-			Table(table).
-			Where(
-				"policy_id = ? AND status = ? AND (COALESCE(local_snapshot_id, '') <> '' OR COALESCE(remote_snapshot_id, '') <> '')",
-				policyID,
-				status,
-			).
-			Order("created_at DESC").
-			Offset(keep).
-			Pluck("id", &ids).Error; err != nil {
-			return nil, err
-		}
-		expired = append(expired, ids...)
-	}
-	var offsite []string
-	if err := db.WithContext(ctx).
-		Table(table).
-		Where("policy_id = ? AND COALESCE(remote_snapshot_id, '') <> ''", policyID).
-		Order("created_at DESC").
-		Limit(keep).
-		Pluck("id", &offsite).Error; err != nil {
+	stored, err := db.ListPolicyRuns(ctx, database.ListPolicyRunsParams{Source: table, PolicyID: policyID})
+	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(expired, func(id string) bool { return slices.Contains(offsite, id) }), nil
+	var expired []string
+	var offsite int
+	newer := make(map[string]int)
+	for _, run := range stored {
+		if run.Offsite {
+			offsite++
+		}
+		newer[run.Status]++
+		if slices.Contains([]string{"succeeded", "failed"}, run.Status) && newer[run.Status] > keep && (!run.Offsite || offsite > keep) {
+			expired = append(expired, run.ID)
+		}
+	}
+	return expired, nil
 }
 
 // ExpiredUnmanagedRunIDs updates orphan marks and returns a random batch of expired runs, so runs that keep failing to
 // delete cannot hold back the rest.
 func ExpiredUnmanagedRunIDs(ctx context.Context, db *database.DB, table string, orphanedIDs []string, sweep types.UnmanagedBackupSweep) ([]string, error) {
-	cutoff := sweep.Now.Add(-sweep.Retention)
 	var expired []string
-	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var stamped []string
-		if err := tx.Table(table).Where("orphaned_at IS NOT NULL").Pluck("id", &stamped).Error; err != nil {
+	now := sweep.Now.UTC()
+	err := db.InTx(ctx, func(tx *database.Queries) error {
+		marked, err := tx.ListOrphanedRuns(ctx, table)
+		if err != nil {
 			return fmt.Errorf("load backup orphan marks: %w", err)
 		}
-		orphaned := make(map[string]struct{}, len(orphanedIDs))
+		unmarked := make(map[string]struct{}, len(orphanedIDs))
 		for _, id := range orphanedIDs {
-			orphaned[id] = struct{}{}
+			unmarked[id] = struct{}{}
 		}
 		var managed []string
-		for _, id := range stamped {
-			if _, ok := orphaned[id]; ok {
-				delete(orphaned, id)
+		for _, id := range marked {
+			if _, ok := unmarked[id]; ok {
+				delete(unmarked, id)
 				continue
 			}
 			managed = append(managed, id)
 		}
-		for batch := range slices.Chunk(managed, DeletionBatchSize) {
-			if err := tx.Table(table).Where("id IN ?", batch).Update("orphaned_at", nil).Error; err != nil {
-				return fmt.Errorf("clear backup orphan marks: %w", err)
+		setOrphanedAt := func(at *time.Time, ids []string) error {
+			for batch := range slices.Chunk(ids, DeletionBatchSize) {
+				var updateErr error
+				switch table {
+				case "system_backup_runs":
+					updateErr = tx.SetOrphanedSystemRuns(ctx, database.SetOrphanedSystemRunsParams{OrphanedAt: at, Ids: batch})
+				case "volume_backups":
+					updateErr = tx.SetOrphanedVolumeBackups(ctx, database.SetOrphanedVolumeBackupsParams{OrphanedAt: at, Ids: batch})
+				case "project_backups":
+					updateErr = tx.SetOrphanedProjectBackups(ctx, database.SetOrphanedProjectBackupsParams{OrphanedAt: at, Ids: batch})
+				}
+				if updateErr != nil {
+					return updateErr
+				}
 			}
+			return nil
 		}
-		for batch := range slices.Chunk(slices.Collect(maps.Keys(orphaned)), DeletionBatchSize) {
-			if err := tx.Table(table).Where("id IN ?", batch).Update("orphaned_at", sweep.Now).Error; err != nil {
-				return fmt.Errorf("mark orphaned backups: %w", err)
-			}
+		if err = setOrphanedAt(nil, managed); err != nil {
+			return fmt.Errorf("clear backup orphan marks: %w", err)
 		}
-		query := tx.Table(table).
-			Where("status <> ?", "running").
-			Where(tx.Where("trigger IN ? AND created_at < ?", []string{types.SystemBackupTriggerSafety, types.SystemBackupTriggerManager}, cutoff).Or("orphaned_at < ?", cutoff))
-		if len(sweep.Within) > 0 {
-			query = query.Where("id IN ?", sweep.Within)
+		if err = setOrphanedAt(&now, slices.Collect(maps.Keys(unmarked))); err != nil {
+			return fmt.Errorf("mark orphaned backups: %w", err)
 		}
-		return query.Order("RANDOM()").Limit(DeletionBatchSize).Pluck("id", &expired).Error
+		expired, err = tx.ListExpiredUnmanagedRuns(ctx, database.ListExpiredUnmanagedRunsParams{ //exhaustruct:enforce
+			Source: table,
+			Cutoff: now.Add(-sweep.Retention),
+			Within: kit.Ternary(len(sweep.Within) > 0, sweep.Within, nil),
+		})
+		return err
 	})
 	return expired, err
 }
@@ -1917,22 +1903,28 @@ func (r *VolumeRepository) Open(ctx context.Context, dockerClient *mobyClient.Cl
 	return RepositoryAccess{Password: r.legacyPassword, Snapshots: legacySnapshots}, nil
 }
 
-func (r *VolumeRepository) Rekey(ctx context.Context, previousKey, newKey string) error {
+func (r *VolumeRepository) Rekey(ctx context.Context, previousKey, newKey string) (func(context.Context) error, error) {
 	dockerClient, err := r.deps.Docker.GetClient(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	repositories, err := r.Repositories(ctx, dockerClient, LocalRepositoryOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if rekeyErr := r.deps.Engine.RekeyRepositories(ctx, dockerClient, repositories, newKey, previousKey, r.legacyPassword); rekeyErr != nil {
-		return rekeyErr
+	undo, err := r.deps.Engine.RekeyRepositories(ctx, dockerClient, repositories, newKey, previousKey, r.legacyPassword)
+	if err != nil {
+		return nil, err
 	}
 	for _, repository := range repositories {
 		r.rekeyed.Store(repository.ID, newKey)
 	}
-	return nil
+	return func(ctx context.Context) error {
+		for _, repository := range repositories {
+			r.rekeyed.Delete(repository.ID)
+		}
+		return undo(ctx)
+	}, nil
 }
 
 func (r *VolumeRepository) HoldLocal(ctx context.Context) (context.Context, func(), error) {

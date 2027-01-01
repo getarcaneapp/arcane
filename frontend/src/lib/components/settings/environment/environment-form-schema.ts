@@ -11,6 +11,7 @@ function wholeNumber(min: number, max?: number) {
 export const environmentSettingsSchema = z.object({
 	pollingEnabled: z.boolean(),
 	imageEventWatcherEnabled: z.boolean(),
+	checkUnusedImages: z.boolean(),
 	autoUpdate: z.boolean(),
 	pruneAfterUpdating: z.boolean(),
 	autoInjectEnv: z.boolean(),
@@ -62,6 +63,7 @@ export const environmentSettingsSchema = z.object({
 	pruneBuildCacheMode: z.enum(['none', 'unused', 'all', 'olderThan']),
 	pruneBuildCacheUntil: z.string().trim(),
 	vulnerabilityScanEnabled: z.boolean(),
+	vulnerabilityRiskAlertThreshold: wholeNumber(0, 100),
 	toolsImageRegistry: z.enum(['ghcr.io', 'docker.io']),
 	toolsImageVersion: z.string().trim(),
 	toolsImageAlwaysPull: z.boolean(),

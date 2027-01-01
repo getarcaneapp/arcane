@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -22,8 +23,6 @@ import (
 	"golang.org/x/sync/semaphore"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	mobyEvents "github.com/moby/moby/api/types/events"
 
@@ -35,7 +34,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -48,10 +46,10 @@ import (
 
 type (
 	EventService struct {
-		Created        *concurrency.Signal[*Event]
+		Created        *concurrency.Signal[*database.Event]
 		Changes        *concurrency.Signal[types.EnvironmentChanges]
 		changeKinds    map[string]map[string]uint64
-		correlation    *correlation.Service
+		Correlation    *Correlation
 		db             *database.DB
 		cfg            *config.Config
 		httpClient     *http.Client
@@ -242,11 +240,11 @@ func NewEventService(db *database.DB, cfg *config.Config, httpClient *http.Clien
 		}
 	}
 	return &EventService{
-		Created:     concurrency.NewSignal[*Event](),
+		Created:     concurrency.NewSignal[*database.Event](),
 		Changes:     concurrency.NewSignal[types.EnvironmentChanges](),
 		changeEpoch: uuid.New().String(),
 		changeKinds: map[string]map[string]uint64{},
-		correlation: correlation.NewService(time.Now),
+		Correlation: NewCorrelation(time.Now),
 		db:          db,
 		cfg:         cfg,
 		httpClient:  httpClient,
@@ -256,7 +254,7 @@ func NewEventService(db *database.DB, cfg *config.Config, httpClient *http.Clien
 	}
 }
 
-func (s *EventService) CreateEvent(ctx context.Context, req CreateEventRequest) (*Event, error) {
+func (s *EventService) CreateEvent(ctx context.Context, req CreateEventRequest) (*database.Event, error) {
 	records, err := s.persistEvents(ctx, []CreateEventRequest{req})
 	if err != nil {
 		return nil, err
@@ -264,23 +262,23 @@ func (s *EventService) CreateEvent(ctx context.Context, req CreateEventRequest) 
 	return records[0], nil
 }
 
-func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequest) ([]*Event, error) {
+func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequest) ([]*database.Event, error) {
 	if len(reqs) == 0 {
 		return nil, nil
 	}
-	records := make([]*Event, len(reqs))
-	var inserted map[string]bool
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	records := make([]*database.Event, len(reqs))
+	inserted := make([]bool, len(reqs))
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
 		for index, req := range reqs {
 			// A missing actor half mirrors the other; no actor at all is the system.
 			actor := activity.RecordedActor(ctx, types.Actor{ID: strings.TrimSpace(kit.FromPtr(req.UserID)), Username: strings.TrimSpace(kit.FromPtr(req.Username))})
 			userID, username := actor.ID, actor.Username
-			records[index] = &Event{
-				CreatedAt:        time.Now(),
-				Type:             req.Type,
-				Severity:         cmp.Or(req.Severity, EventSeverityInfo),
+			records[index] = &database.Event{
+				ID:               uuid.New().String(),
+				Type:             string(req.Type),
+				Severity:         string(cmp.Or(req.Severity, EventSeverityInfo)),
 				Title:            req.Title,
-				Description:      req.Description,
+				Description:      &req.Description,
 				ResourceType:     req.ResourceType,
 				ResourceID:       req.ResourceID,
 				ResourceName:     req.ResourceName,
@@ -289,33 +287,15 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 				EnvironmentID:    req.EnvironmentID,
 				Metadata:         req.Metadata,
 				Timestamp:        time.Now(),
+				CreatedAt:        time.Now(),
+				UpdatedAt:        new(time.Now().UTC()),
 				DeduplicationKey: kit.Ternary(req.deduplicationKey != "", &req.deduplicationKey, nil),
 			}
-		}
-
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "deduplication_key"}}, DoNothing: true}).Create(&records)
-		if result.Error != nil {
-			return fmt.Errorf("failed to create events: %w", result.Error)
-		}
-		if result.RowsAffected == int64(len(records)) {
-			return nil
-		}
-		inserted = make(map[string]bool, result.RowsAffected)
-		if result.RowsAffected == 0 {
-			return nil
-		}
-
-		// Only newly inserted rows have the IDs generated for this batch.
-		ids := make([]string, len(records))
-		for i, record := range records {
-			ids[i] = record.ID
-		}
-		var insertedIDs []string
-		if err := tx.Model(&Event{}).Where("id IN ?", ids).Pluck("id", &insertedIDs).Error; err != nil {
-			return fmt.Errorf("failed to identify inserted events: %w", err)
-		}
-		for _, id := range insertedIDs {
-			inserted[id] = true
+			created, err := tx.CreateEvent(ctx, database.CreateEventParams(*records[index]))
+			if err != nil {
+				return fmt.Errorf("failed to create events: %w", err)
+			}
+			inserted[index] = created == 1
 		}
 		return nil
 	})
@@ -324,7 +304,7 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 	}
 
 	for index, req := range reqs {
-		if inserted != nil && !inserted[records[index].ID] {
+		if !inserted[index] {
 			continue
 		}
 		if kit.FromPtr(req.EnvironmentID) == "" || kit.FromPtr(req.EnvironmentID) == types.LocalDockerEnvironmentID {
@@ -337,7 +317,7 @@ func (s *EventService) persistEvents(ctx context.Context, reqs []CreateEventRequ
 	return records, nil
 }
 
-func (s *EventService) IngestAgentEvent(ctx context.Context, environmentID string, req CreateEventRequest) (*Event, error) {
+func (s *EventService) IngestAgentEvent(ctx context.Context, environmentID string, req CreateEventRequest) (*database.Event, error) {
 	environmentID = strings.TrimSpace(environmentID)
 	if environmentID == "" || environmentID == "0" {
 		return nil, errors.New("remote environment is required for agent event ingestion")
@@ -346,16 +326,16 @@ func (s *EventService) IngestAgentEvent(ctx context.Context, environmentID strin
 	return s.CreateEvent(ctx, req)
 }
 
-func (s *EventService) forwardEventToManager(ctx context.Context, eventModel *Event) {
+func (s *EventService) forwardEventToManager(ctx context.Context, eventModel *database.Event) {
 	if !s.cfg.AgentEnabled {
 		return
 	}
 
 	evt := &agent.TunnelEvent{
-		Type:         string(eventModel.Type),
-		Severity:     string(eventModel.Severity),
+		Type:         eventModel.Type,
+		Severity:     eventModel.Severity,
 		Title:        eventModel.Title,
-		Description:  eventModel.Description,
+		Description:  kit.FromPtr(eventModel.Description),
 		ResourceType: kit.FromPtr(eventModel.ResourceType),
 		ResourceID:   kit.FromPtr(eventModel.ResourceID),
 		ResourceName: kit.FromPtr(eventModel.ResourceName),
@@ -403,7 +383,7 @@ func (s *EventService) forwardEventToManager(ctx context.Context, eventModel *Ev
 	}(ctx, evt)
 }
 
-func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel *Event) error {
+func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel *database.Event) error {
 	baseURL, err := url.Parse(strings.TrimSpace(httpx.ManagerBaseURL(s.cfg.ManagerApiUrl)))
 	if err != nil {
 		return fmt.Errorf("manager API URL is invalid for manager event sync: failed to parse manager API URL: %w", err)
@@ -416,10 +396,10 @@ func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel
 	}
 
 	body, err := json.Marshal(CreateEventRequest{
-		Type:          eventModel.Type,
-		Severity:      eventModel.Severity,
+		Type:          EventType(eventModel.Type),
+		Severity:      EventSeverity(eventModel.Severity),
 		Title:         eventModel.Title,
-		Description:   eventModel.Description,
+		Description:   kit.FromPtr(eventModel.Description),
 		ResourceType:  eventModel.ResourceType,
 		ResourceID:    eventModel.ResourceID,
 		ResourceName:  eventModel.ResourceName,
@@ -458,11 +438,7 @@ func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel
 	if readErr != nil {
 		return fmt.Errorf("manager event sync failed with status %d", resp.StatusCode)
 	}
-	return fmt.Errorf("manager event sync failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
-}
-
-func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
-	return paginateEvents(pagination.ApplyFilter(s.db.WithContext(ctx).Model(&Event{}), "environment_id", params.Filters["environmentId"]), params)
+	return fmt.Errorf("manager event sync failed: %w", &agent.StatusError{StatusCode: resp.StatusCode, Body: bodyBytes})
 }
 
 func (s *EventService) ListRecentEnvironmentEvents(ctx context.Context, environmentID string, typeFilters []string, limit int) ([]types.Event, error) {
@@ -500,66 +476,103 @@ func (s *EventService) AggregateRecentEnvironmentEvents(ctx context.Context) (ty
 	}, nil
 }
 
-func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
+func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
+	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
-		searchPattern := "%" + term + "%"
-		q = q.Where(
-			"title LIKE ? OR description LIKE ? OR COALESCE(resource_name, '') LIKE ? OR COALESCE(username, '') LIKE ?",
-			searchPattern, searchPattern, searchPattern, searchPattern,
-		)
+		search = new("%" + term + "%")
 	}
 
 	// Type values with a '.' are exact types; others are category prefixes. Comma-separated values are OR-ed.
-	var typeConds []string
-	var typeArgs []any
-	var exactTypes []string
-	for part := range strings.SplitSeq(params.Filters["type"], ",") {
-		part = strings.TrimSpace(part)
-		switch {
-		case part == "":
-		case strings.Contains(part, "."):
+	var exactTypes, typePatterns database.IDs
+	for _, part := range kit.TrimNonEmpty(strings.Split(params.Filters["type"], ",")) {
+		if strings.Contains(part, ".") {
 			exactTypes = append(exactTypes, part)
-		default:
-			typeConds = append(typeConds, "type LIKE ?")
-			typeArgs = append(typeArgs, part+".%")
+		} else {
+			typePatterns = append(typePatterns, part+".%")
 		}
 	}
+	if exactTypes == nil && typePatterns != nil {
+		exactTypes = database.IDs{}
+	}
+
+	environments := pagination.FilterValues(params.Filters["environmentId"])
+	severities := pagination.FilterValues(params.Filters["severity"])
+	resourceTypes := pagination.FilterValues(params.Filters["resourceType"])
+	usernames := pagination.FilterValues(params.Filters["username"])
+	offset, limit := params.OffsetLimit()
+	pageSize := kit.Ternary(limit < 0, math.MaxInt64, int64(limit))
 
 	environmentIDs := kit.Unique(kit.TrimNonEmpty(strings.Split(params.Filters["environmentId"], ",")))
 	recent := params.SkipCount && params.Limit != -1 && params.Sort == "timestamp" && params.Order == pagination.SortDesc
-	var branch string
-	var branchValues []string
-	if len(environmentIDs) == 1 && len(typeConds) == 0 {
-		branch, branchValues = "SELECT * FROM events WHERE type = ?", kit.Unique(exactTypes)
-	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && q.Name() == "sqlite" {
-		branch, branchValues = "SELECT * FROM events WHERE environment_id = ?", environmentIDs
+	var branches int
+	if len(environmentIDs) == 1 && len(typePatterns) == 0 {
+		branches = len(kit.Unique(exactTypes))
+	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && s.db.Provider == "sqlite" {
+		branches = len(environmentIDs)
 	}
+	union := recent && branches > 1 && branches <= maxUnionTypes
+
+	var eventRecords []database.Event
+	var totalItems int64
+	var err error
 	// UNION ALL lets the database merge ordered index scans and stop at the page limit.
-	if recent && len(branchValues) > 1 && len(branchValues) <= maxUnionTypes {
-		branches := make([]string, len(branchValues))
-		branchArgs := make([]any, len(branchValues))
-		for i, value := range branchValues {
-			branches[i] = branch
-			branchArgs[i] = value
+	switch {
+	case union && len(environmentIDs) == 1:
+		eventRecords, err = s.db.ListRecentEventsByType(ctx, database.ListRecentEventsByTypeParams{
+			Types:         exactTypes,
+			Environments:  environments,
+			Search:        search,
+			Severities:    severities,
+			ResourceTypes: resourceTypes,
+			Usernames:     usernames,
+			PageSize:      pageSize,
+			PageStart:     int64(offset),
+		})
+	case union:
+		eventRecords, err = s.db.ListRecentEventsByEnvironment(ctx, database.ListRecentEventsByEnvironmentParams{
+			Environments:  environments,
+			Types:         exactTypes,
+			TypePatterns:  typePatterns,
+			Search:        search,
+			ResourceTypes: resourceTypes,
+			Usernames:     usernames,
+			PageSize:      pageSize,
+			PageStart:     int64(offset),
+		})
+	default:
+		totalItems = kit.FromPtr(params.KnownTotal)
+		if params.NeedsCount() {
+			totalItems, err = s.db.CountEvents(ctx, database.CountEventsParams{
+				Environments:  environments,
+				Types:         exactTypes,
+				TypePatterns:  typePatterns,
+				Search:        search,
+				Severities:    severities,
+				ResourceTypes: resourceTypes,
+				Usernames:     usernames,
+			})
+			if err != nil {
+				return nil, pagination.Response{}, fmt.Errorf("failed to paginate events: %w", err)
+			}
 		}
-		q = q.Table("("+strings.Join(branches, " UNION ALL ")+") AS events", branchArgs...)
-	} else if len(exactTypes) > 0 {
-		typeConds = append(typeConds, "type IN ?")
-		typeArgs = append(typeArgs, exactTypes)
+		eventRecords, err = s.db.ListEvents(ctx, database.ListEventsParams{
+			Environments:  environments,
+			Types:         exactTypes,
+			TypePatterns:  typePatterns,
+			Search:        search,
+			Severities:    severities,
+			ResourceTypes: resourceTypes,
+			Usernames:     usernames,
+			SortDesc:      kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
+			SortAsc:       kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
+			PageSize:      pageSize,
+			PageStart:     int64(offset),
+		})
 	}
-	if len(typeConds) > 0 {
-		q = q.Where(strings.Join(typeConds, " OR "), typeArgs...)
-	}
-
-	q = pagination.ApplyFilter(q, "severity", params.Filters["severity"])
-	q = pagination.ApplyFilter(q, "resource_type", params.Filters["resourceType"])
-	q = pagination.ApplyFilter(q, "username", params.Filters["username"])
-
-	var eventRecords []Event
-	paginationResp, err := pagination.PaginateAndSortDB(params, q, &eventRecords)
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate events: %w", err)
 	}
+	eventRecords, paginationResp := pagination.Page(params.Params, eventRecords, totalItems)
 
 	events := make([]types.Event, len(eventRecords))
 	for i := range eventRecords {
@@ -576,10 +589,10 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 			Metadata:      record.Metadata,
 			UpdatedAt:     record.UpdatedAt,
 			ID:            record.ID,
-			Type:          string(record.Type),
-			Severity:      string(record.Severity),
+			Type:          record.Type,
+			Severity:      record.Severity,
 			Title:         record.Title,
-			Description:   record.Description,
+			Description:   kit.FromPtr(record.Description),
 		}
 	}
 
@@ -587,14 +600,8 @@ func paginateEvents(q *gorm.DB, params pagination.QueryParams) ([]types.Event, p
 }
 
 func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID string) (types.EventSeverityCounts, error) {
-	var rows []struct {
-		Severity string
-		Count    int64
-	}
-	if err := pagination.ApplyFilter(s.db.WithContext(ctx).Model(&Event{}), "environment_id", environmentID).
-		Select("severity, COUNT(*) AS count").
-		Group("severity").
-		Scan(&rows).Error; err != nil {
+	rows, err := s.db.CountEventsBySeverity(ctx, pagination.FilterValues(environmentID))
+	if err != nil {
 		return types.EventSeverityCounts{}, fmt.Errorf("failed to count events by severity: %w", err)
 	}
 
@@ -619,32 +626,27 @@ func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID
 }
 
 func (s *EventService) DeleteEvent(ctx context.Context, eventID string) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Delete(&Event{}, "id = ?", eventID)
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete event: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return common.Classify(common.ErrNotFound, errors.New("event not found"))
-		}
-		return nil
-	})
-	if err == nil {
-		s.PublishChange("0", "event")
+	deleted, err := s.db.DeleteEvent(ctx, eventID)
+	if err != nil {
+		return fmt.Errorf("failed to delete event: %w", err)
 	}
-	return err
+	if deleted == 0 {
+		return common.Classify(common.ErrNotFound, errors.New("event not found"))
+	}
+	s.PublishChange("0", "event")
+	return nil
 }
 
 // DeleteEvents deletes every event, or only those of the comma-separated environment IDs.
 func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) error {
+	environments := pagination.FilterValues(environmentID)
 	var affected []string
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := pagination.ApplyFilter(tx.Model(&Event{}), "environment_id", environmentID).
-			Distinct().Pluck("COALESCE(environment_id, '0')", &affected).Error; err != nil {
+	err := s.db.InTx(ctx, func(tx *database.Queries) (err error) {
+		affected, err = tx.ListEventEnvironments(ctx, environments)
+		if err != nil {
 			return fmt.Errorf("failed to list environments of events: %w", err)
 		}
-		// "1 = 1" lets GORM delete without another condition when no environment is given.
-		if err := pagination.ApplyFilter(tx.Where("1 = 1"), "environment_id", environmentID).Delete(&Event{}).Error; err != nil {
+		if err = tx.DeleteEvents(ctx, environments); err != nil {
 			return fmt.Errorf("failed to delete events: %w", err)
 		}
 		return nil
@@ -660,20 +662,14 @@ func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) e
 }
 
 func (s *EventService) DeleteOldEvents(ctx context.Context, olderThan time.Duration) error {
-	cutoff := time.Now().Add(-olderThan)
-	var deleted int64
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Where("timestamp < ?", cutoff).Delete(&Event{})
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete old events: %w", result.Error)
-		}
-		deleted = result.RowsAffected
-		return nil
-	})
-	if err == nil && deleted > 0 {
+	deleted, err := s.db.DeleteEventsBefore(ctx, time.Now().Add(-olderThan))
+	if err != nil {
+		return fmt.Errorf("failed to delete old events: %w", err)
+	}
+	if deleted > 0 {
 		s.PublishChange("0", "event")
 	}
-	return err
+	return nil
 }
 
 func (s *EventService) LogResourceEvent(ctx context.Context, e ResourceEvent) error {
@@ -1011,7 +1007,7 @@ func (s *EventService) runDockerEvents(ctx context.Context, containers, images, 
 				continue
 			}
 		case <-ticker.C:
-			s.correlation.Prune()
+			s.Correlation.Prune()
 			continue
 		}
 		s.RecordDockerEvent(ctx, msg)
@@ -1033,7 +1029,7 @@ func (s *EventService) RecordDockerEvent(ctx context.Context, msg mobyEvents.Mes
 		}
 		return
 	}
-	if s.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, *req.ResourceName, msg.Actor.Attributes["com.docker.compose.project"]) {
+	if s.Correlation.ShouldSuppress(string(msg.Type), msg.Actor.ID, *req.ResourceName, msg.Actor.Attributes["com.docker.compose.project"]) {
 		s.PublishChange("0", string(msg.Type))
 		return
 	}
@@ -1147,30 +1143,6 @@ func mapDaemonEvent(msg mobyEvents.Message) (CreateEventRequest, bool) {
 	}, true
 }
 
-func (s *EventService) MarkDockerExpectation(resourceType, resourceID, resourceName string) {
-	s.correlation.MarkExpectation(resourceType, resourceID, resourceName)
-}
-
-func (s *EventService) BeginComposeSuppressionWindow(composeProject string) func() {
-	return s.correlation.BeginComposeWindow(composeProject)
-}
-
-func (s *EventService) BeginDockerResourceSuppressionWindow(resourceType, resourceID, resourceName string) func() {
-	return s.correlation.BeginResourceWindow(resourceType, resourceID, resourceName)
-}
-
-func (s *EventService) BeginDockerTypeSuppressionWindow(resourceType string) func() {
-	return s.correlation.BeginTypeWindow(resourceType)
-}
-
-func (s *EventService) SetDockerUpdatingContainers(source func() []string) {
-	s.correlation.SetUpdatingContainers(source)
-}
-
-func (s *EventService) ShouldSuppressDaemonEvent(resourceType, actorID, actorName, composeProject string) bool {
-	return s.correlation.ShouldSuppress(resourceType, actorID, actorName, composeProject)
-}
-
 func (s *EventService) correlateCreatedEvent(req CreateEventRequest) {
 	if req.ResourceType == nil || req.Metadata["source"] == "docker" {
 		return
@@ -1190,5 +1162,5 @@ func (s *EventService) correlateCreatedEvent(req CreateEventRequest) {
 	default:
 		return
 	}
-	s.correlation.MarkExpectation(*req.ResourceType, kit.FromPtr(req.ResourceID), kit.FromPtr(req.ResourceName))
+	s.Correlation.MarkExpectation(*req.ResourceType, kit.FromPtr(req.ResourceID), kit.FromPtr(req.ResourceName))
 }

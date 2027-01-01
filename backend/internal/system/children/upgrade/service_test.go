@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -27,6 +25,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
@@ -55,7 +54,7 @@ func TestUpgradeJobAgentFailureStatus(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
-		want UpgradeResultStatus
+		want string
 	}{
 		{"tunnel request timed out", tunnelTimeout, UpgradeResultStatusFailed},
 		{"request canceled mid-flight", fmt.Errorf("tunnel request failed: %w", context.Canceled), UpgradeResultStatusFailed},
@@ -218,14 +217,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 	}
 	for _, tt := range composeTests {
 		t.Run(tt.name, func(t *testing.T) {
-			gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-			require.NoError(t, err)
-			sqlDB, err := gormDB.DB()
-			require.NoError(t, err)
-			sqlDB.SetMaxOpenConns(1)
-			t.Cleanup(func() { _ = sqlDB.Close() })
-			db := &database.DB{DB: gormDB}
-			require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &projectInternal.ProjectRevision{}, &settingsInternal.SettingVariable{}))
+			db := databaseTesting.New(t)
 			directory := t.TempDir()
 			t.Setenv("ARCANE_PROJECTS_DIRECTORY", directory)
 			settingsEnv, err := settingsInternal.LoadEnv()
@@ -245,7 +237,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 				for name, content := range tt.files {
 					require.NoError(t, os.WriteFile(filepath.Join(projectPath, name), []byte(content), 0o600))
 				}
-				require.NoError(t, db.Create(&projectInternal.Project{ID: "project-arcane", Name: "arcane", Path: projectPath}).Error)
+				require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{ID: "project-arcane", Name: "arcane", Path: projectPath}))
 			}
 			svc := NewService(ServiceParams{
 				DB: db,
@@ -283,8 +275,10 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 func TestUpgradeJobResolveResumeAction(t *testing.T) {
 	now := time.Now()
 
-	newJob := func(createdAt time.Time, versionAtStart, digestAtStart string) *UpgradeJob {
-		job := &UpgradeJob{
+	newJob := func(createdAt time.Time, versionAtStart, digestAtStart string) *database.UpgradeJob {
+		job := &database.UpgradeJob{
+			ID:                    "job",
+			CreatedAt:             time.Now().UTC(),
 			ManagerVersionAtStart: versionAtStart,
 			ManagerDigestAtStart:  digestAtStart,
 		}
@@ -294,7 +288,7 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		job            *UpgradeJob
+		job            *database.UpgradeJob
 		currentVersion string
 		currentDigest  string
 		wantStale      bool
@@ -330,7 +324,7 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 		},
 		{
 			name: "unchanged but already on target means force-update succeeded",
-			job: func() *UpgradeJob {
+			job: func() *database.UpgradeJob {
 				job := newJob(now.Add(-5*time.Minute), "1.0.0", "sha256:a")
 				job.ManagerTargetVersion = "v1.0.0"
 				return job
@@ -356,38 +350,32 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 
 func TestUpgradeJobFailedJobMarksUnfinishedResultsFailed(t *testing.T) {
 	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}))
+	db := databaseTesting.New(t)
 
 	svc := NewService(ServiceParams{
 		DB:           db,
 		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
-	job := &UpgradeJob{
-		Status:   UpgradeJobStatusRunning,
-		UserID:   "user-1",
-		Username: "arcane",
-		Results: UpgradeJobResults{
+	job := &database.UpgradeJob{
+		ID:        "job",
+		CreatedAt: time.Now().UTC(),
+		Status:    UpgradeJobStatusRunning,
+		UserID:    "user-1",
+		Username:  "arcane",
+		Results: database.UpgradeJobResults{
 			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdated},
 			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpdating},
 			{EnvironmentID: "remote-2", EnvironmentName: "oracle-cloud", Status: UpgradeResultStatusPending},
 			{EnvironmentID: "remote-3", EnvironmentName: "parquetide", Status: UpgradeResultStatusFailed, Error: "already failed"},
 		},
 	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
+	require.NoError(t, db.CreateUpgradeJob(ctx, database.CreateUpgradeJobParams(*job)))
 
 	reason := "interrupted by manager restart"
 	svc.markUpgradeJobFailed(ctx, job, reason)
 
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
+	got, err := db.GetUpgradeJob(ctx, job.ID)
+	require.NoError(t, err)
 	require.Equal(t, UpgradeJobStatusFailed, got.Status)
 	require.NotNil(t, got.Error)
 	require.Equal(t, reason, *got.Error)
@@ -492,15 +480,7 @@ func TestAgentAlreadyOnTarget(t *testing.T) {
 
 func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	ctx := t.Context()
-	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-
-	db := &database.DB{DB: gormDB}
-	require.NoError(t, db.AutoMigrate(&UpgradeJob{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}))
+	db := databaseTesting.New(t)
 	versionSettings, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
@@ -509,7 +489,7 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, versionSettings.Stop(context.WithoutCancel(t.Context()))) })
-	require.NoError(t, versionSettings.SetBoolSetting(ctx, "updateCheckEnabled", false))
+	require.NoError(t, versionSettings.UpdateSetting(ctx, "updateCheckEnabled", "false"))
 
 	versionSvc := versionInternal.NewVersionService(versionInternal.VersionServiceParams{
 		AppVersion:      "v9.9.9-new",
@@ -525,23 +505,25 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, nil))
 	flowtest.AssertDefinitions(t, harness)
 
-	job := &UpgradeJob{
+	job := &database.UpgradeJob{
+		ID:                    "job",
+		CreatedAt:             time.Now().UTC(),
 		Status:                UpgradeJobStatusPendingRestart,
 		UserID:                "user-1",
 		Username:              "arcane",
 		ManagerVersionAtStart: "v1.0.0-old",
-		Results: UpgradeJobResults{
+		Results: database.UpgradeJobResults{
 			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdating},
 			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpdated},
 			{EnvironmentID: "remote-2", EnvironmentName: "oracle-cloud", Status: UpgradeResultStatusSkippedOffline},
 		},
 	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
+	require.NoError(t, db.CreateUpgradeJob(ctx, database.CreateUpgradeJobParams(*job)))
 
 	svc.ResumeUpgradeJobOnStartup(ctx)
 
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
+	got, err := db.GetUpgradeJob(ctx, job.ID)
+	require.NoError(t, err)
 
 	require.Equal(t, UpgradeJobStatusCompleted, got.Status)
 	require.NotNil(t, got.CompletedAt)
@@ -557,9 +539,9 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 }
 
 func TestSeedUpgradeResults(t *testing.T) {
-	manager := UpgradeJobResult{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusPending}
+	manager := types.UpgradeJobResult{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusPending}
 	remotes := []remoteAgent{{ID: "a", Name: "palladium"}, {ID: "b", Name: "oracle-cloud"}}
-	ids := func(results UpgradeJobResults) []string {
+	ids := func(results database.UpgradeJobResults) []string {
 		out := make([]string, len(results))
 		for i, r := range results {
 			out[i] = r.EnvironmentID
@@ -595,14 +577,7 @@ func TestSeedUpgradeResults(t *testing.T) {
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,

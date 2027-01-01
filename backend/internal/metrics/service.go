@@ -3,9 +3,12 @@ package metrics
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -15,8 +18,6 @@ import (
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 
@@ -72,7 +73,6 @@ const (
 	containerSampleMaxAge = 5 * time.Second
 	// Four waves of 16 workers at up to six seconds each fit the 30s Docker batch timeout.
 	containerSampleBatchSize = 64
-	insertBatchSize          = 200
 )
 
 func NewMetricsService(p MetricsServiceParams) *MetricsService {
@@ -92,10 +92,6 @@ func NewMetricsService(p MetricsServiceParams) *MetricsService {
 	}
 }
 
-func (s *MetricsService) Enabled(ctx context.Context) bool {
-	return s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory)
-}
-
 func (s *MetricsService) SampleInterval(ctx context.Context) time.Duration {
 	return max(time.Duration(s.settingsService.GetIntSetting(ctx, "metricsSampleInterval"))*time.Second, minSampleInterval)
 }
@@ -106,7 +102,7 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 	s.sampleMu.Lock()
 	defer s.sampleMu.Unlock()
 
-	history := s.Enabled(ctx)
+	history := s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory)
 	checkAlerts := s.settingsService.GetBoolSetting(ctx, "metricsAlertsEnabled")
 	if !history {
 		clear(s.containers)
@@ -139,8 +135,8 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 			Disks:          disks,
 			CPUTemperature: host.CPUTemperature,
 			CPU:            host.CPUPercent,
-			Memory:         types.UsagePercent(host.MemoryUsed, host.MemoryTotal),
-			Disk:           types.UsagePercent(host.DiskUsed, host.DiskTotal),
+			Memory:         types.UsagePercent(float64(host.MemoryUsed), float64(host.MemoryTotal)),
+			Disk:           types.UsagePercent(float64(host.DiskUsed), float64(host.DiskTotal)),
 		})
 	}
 	if !history {
@@ -152,24 +148,21 @@ func (s *MetricsService) Sample(ctx context.Context) error {
 		slog.WarnContext(ctx, "Failed to sample container metrics", "error", err)
 	}
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if createErr := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&host).Error; createErr != nil {
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		if createErr := tx.CreateHostMetricSample(ctx, host); createErr != nil {
 			return fmt.Errorf("record host metrics: %w", createErr)
 		}
-		if len(containers) == 0 {
-			return nil
-		}
-		if createErr := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(containers, insertBatchSize).Error; createErr != nil {
+		if createErr := tx.InsertRows(ctx, (*database.Queries).CreateContainerMetricSample, containers); createErr != nil {
 			return fmt.Errorf("record container metrics: %w", createErr)
 		}
 		return nil
 	})
 }
 
-func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMetricSample, []types.HostDiskUsage, error) {
+func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (database.CreateHostMetricSampleParams, []types.HostDiskUsage, error) {
 	times, err := cpu.TimesWithContext(ctx, false)
 	if err != nil || len(times) == 0 {
-		return HostMetricSample{}, nil, fmt.Errorf("read host CPU times: %w", err)
+		return database.CreateHostMetricSampleParams{}, nil, fmt.Errorf("read host CPU times: %w", err)
 	}
 	previous := s.host
 	if previous == nil {
@@ -177,11 +170,11 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 		baseline := times[0]
 		select {
 		case <-ctx.Done():
-			return HostMetricSample{}, nil, ctx.Err()
+			return database.CreateHostMetricSampleParams{}, nil, ctx.Err()
 		case <-time.After(firstCPUWindow):
 		}
 		if times, err = cpu.TimesWithContext(ctx, false); err != nil || len(times) == 0 {
-			return HostMetricSample{}, nil, fmt.Errorf("read host CPU times: %w", err)
+			return database.CreateHostMetricSampleParams{}, nil, fmt.Errorf("read host CPU times: %w", err)
 		}
 		previous = &hostCounters{cpu: baseline}
 	}
@@ -194,8 +187,10 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 	s.host = &hostCounters{at: now, cpu: times[0], rx: stats.NetworkRxBytes, tx: stats.NetworkTxBytes}
 
 	//exhaustruct:enforce
-	return HostMetricSample{
-		BaseModel:         database.BaseModel{ID: uuid.NewV7().String(), CreatedAt: now, UpdatedAt: nil},
+	return database.CreateHostMetricSampleParams{
+		ID:                uuid.NewV7().String(),
+		CreatedAt:         now,
+		UpdatedAt:         new(time.Now().UTC()),
 		NetRxRate:         rate(previous.rx, stats.NetworkRxBytes, elapsed),
 		NetTxRate:         rate(previous.tx, stats.NetworkTxBytes, elapsed),
 		CPUTemperature:    stats.CPUTemperature,
@@ -206,14 +201,14 @@ func (s *MetricsService) sampleHost(ctx context.Context, now time.Time) (HostMet
 		Load1:             stats.LoadAverage1,
 		Load5:             stats.LoadAverage5,
 		Load15:            stats.LoadAverage15,
-		MemoryUsed:        stats.MemoryUsage,
-		MemoryTotal:       stats.MemoryTotal,
-		DiskUsed:          stats.DiskUsage,
-		DiskTotal:         stats.DiskTotal,
+		MemoryUsed:        int64(min(stats.MemoryUsage, math.MaxInt64)),
+		MemoryTotal:       int64(min(stats.MemoryTotal, math.MaxInt64)),
+		DiskUsed:          int64(min(stats.DiskUsage, math.MaxInt64)),
+		DiskTotal:         int64(min(stats.DiskTotal, math.MaxInt64)),
 	}, stats.Disks, nil
 }
 
-func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, interval time.Duration) ([]ContainerMetricSample, error) {
+func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, interval time.Duration) ([]database.CreateContainerMetricSampleParams, error) {
 	// Reserve the last quarter for project lookups and persisting completed samples.
 	collectCtx, cancel := context.WithDeadline(ctx, now.Add(interval-interval/4))
 	defer cancel()
@@ -252,7 +247,7 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 	projectIDs := s.projectService.ProjectIDsByComposeName(ctx, slices.Collect(maps.Keys(projectNames)))
 
 	current := make(map[string]containerCounters, len(samples))
-	rows := make([]ContainerMetricSample, 0, len(samples))
+	rows := make([]database.CreateContainerMetricSampleParams, 0, len(samples))
 	for id, sample := range samples {
 		if sample == nil {
 			continue
@@ -271,8 +266,11 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 			blockWrite: sample.BlockWriteBytes,
 		}
 		//exhaustruct:enforce
-		rows = append(rows, ContainerMetricSample{
-			BaseModel:      database.BaseModel{ID: uuid.NewV7().String(), CreatedAt: now, UpdatedAt: nil},
+		rows = append(rows, database.CreateContainerMetricSampleParams{
+			ID:             uuid.NewV7().String(),
+			CreatedAt:      now,
+			UpdatedAt:      new(time.Now().UTC()),
+			SampledAt:      now.Unix(),
 			ProjectID:      projectIDs[docker.ComposeProjectLabel(running[id].Labels)],
 			NetRxRate:      rate(previous.rx, sample.NetworkRxBytes, elapsed),
 			NetTxRate:      rate(previous.tx, sample.NetworkTxBytes, elapsed),
@@ -280,10 +278,9 @@ func (s *MetricsService) sampleContainers(ctx context.Context, now time.Time, in
 			BlockWriteRate: rate(previous.blockWrite, sample.BlockWriteBytes, elapsed),
 			ContainerID:    id,
 			ContainerName:  docker.ContainerNameFromNames(running[id].Names),
-			SampledAt:      now.Unix(),
 			CPUPercent:     kit.FromPtr(sample.CPUPercent),
-			MemoryUsed:     sample.MemoryUsageBytes,
-			MemoryLimit:    sample.MemoryLimitBytes,
+			MemoryUsed:     int64(min(sample.MemoryUsageBytes, math.MaxInt64)),
+			MemoryLimit:    int64(min(sample.MemoryLimitBytes, math.MaxInt64)),
 		})
 	}
 	// Dropping stopped containers keeps a restart from diffing against stale counters.
@@ -298,21 +295,29 @@ func (s *MetricsService) Prune(ctx context.Context, retentionDays int) (int64, e
 	}
 	cutoff := time.Now().AddDate(0, 0, -retentionDays).Unix()
 	var deleted int64
-	for _, model := range []any{&ContainerMetricSample{}, &HostMetricSample{}} {
+	for _, table := range []struct {
+		oldest       func(context.Context) (int64, error)
+		deleteBefore func(context.Context, int64) (int64, error)
+	}{
+		{oldest: s.db.GetOldestContainerMetricSampleTime, deleteBefore: s.db.DeleteContainerMetricSamplesBefore},
+		{oldest: s.db.GetOldestHostMetricSampleTime, deleteBefore: s.db.DeleteHostMetricSamplesBefore},
+	} {
 		for {
-			var oldest *int64
-			if err := s.db.WithContext(ctx).Model(model).Select("MIN(sampled_at)").Scan(&oldest).Error; err != nil {
-				return deleted, fmt.Errorf("find oldest metric sample: %w", err)
-			}
-			if oldest == nil || *oldest >= cutoff {
+			oldest, err := table.oldest(ctx)
+			if errors.Is(err, sql.ErrNoRows) || err == nil && oldest >= cutoff {
 				break
 			}
-			bound := min(*oldest+int64(pruneStep.Seconds()), cutoff)
-			result := s.db.WithContext(ctx).Where("sampled_at < ?", bound).Delete(model)
-			if result.Error != nil {
-				return deleted, fmt.Errorf("delete metric samples: %w", result.Error)
+			if err != nil {
+				return deleted, fmt.Errorf("find oldest metric sample: %w", err)
 			}
-			deleted += result.RowsAffected
+			count, err := table.deleteBefore(ctx, min(oldest+int64(pruneStep.Seconds()), cutoff))
+			if err != nil {
+				return deleted, fmt.Errorf("delete metric samples: %w", err)
+			}
+			if count == 0 {
+				break
+			}
+			deleted += count
 		}
 	}
 	return deleted, nil
@@ -321,8 +326,12 @@ func (s *MetricsService) Prune(ctx context.Context, retentionDays int) (int64, e
 // HostHistory charts the host over a range, alongside the disks from the latest sample.
 func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) (types.HostMetricsHistory, error) {
 	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
-	var rows []hostBucketRow
-	if err := s.db.WithContext(ctx).Raw(hostHistoryQuery, window.bucketSeconds, window.bucketSeconds, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
+	rows, err := s.db.ListHostMetricBuckets(ctx, database.ListHostMetricBucketsParams{
+		BucketSeconds: window.bucketSeconds,
+		RangeStart:    window.from.Unix(),
+		RangeEnd:      window.to.Unix(),
+	})
+	if err != nil {
 		return types.HostMetricsHistory{}, fmt.Errorf("query host metrics: %w", err)
 	}
 	points := make([]types.HostMetricPoint, 0, len(rows))
@@ -331,31 +340,46 @@ func (s *MetricsService) HostHistory(ctx context.Context, r types.MetricsRange) 
 	}
 	//exhaustruct:enforce
 	return types.HostMetricsHistory{
-		MetricsHistory: newHistory(window, s.Enabled(ctx), points),
+		MetricsHistory: newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points),
 		Disks:          kit.FromPtr(s.latestDisks.Load()),
 	}, nil
 }
 
 func (s *MetricsService) ContainerHistory(ctx context.Context, containerID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
-	return s.resourceHistory(ctx, r, containerHistoryQuery, strings.TrimSpace(containerID))
+	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
+	rows, err := s.db.ListContainerMetricBuckets(ctx, database.ListContainerMetricBucketsParams{
+		ContainerID:   strings.TrimSpace(containerID),
+		BucketSeconds: window.bucketSeconds,
+		RangeStart:    window.from.Unix(),
+		RangeEnd:      window.to.Unix(),
+	})
+	if err != nil {
+		return types.MetricsHistory[types.ResourceMetricPoint]{}, fmt.Errorf("query container metrics: %w", err)
+	}
+	points := make([]types.ResourceMetricPoint, 0, len(rows))
+	for _, row := range rows {
+		points = append(points, resourcePoint(database.ListProjectMetricBucketsRow(row)))
+	}
+	return newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points), nil
 }
 
 func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r types.MetricsRange) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	if _, err := s.projectService.GetProjectFromDatabaseByID(ctx, projectID); err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, err
 	}
-	return s.resourceHistory(ctx, r, projectHistoryQuery, projectID)
-}
-
-func (s *MetricsService) resourceHistory(ctx context.Context, r types.MetricsRange, query, id string) (types.MetricsHistory[types.ResourceMetricPoint], error) {
 	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
-	var rows []resourceBucketRow
-	if err := s.db.WithContext(ctx).Raw(query, window.bucketSeconds, window.bucketSeconds, id, window.from.Unix(), window.to.Unix()).Scan(&rows).Error; err != nil {
+	rows, err := s.db.ListProjectMetricBuckets(ctx, database.ListProjectMetricBucketsParams{
+		ProjectID:     &projectID,
+		BucketSeconds: window.bucketSeconds,
+		RangeStart:    window.from.Unix(),
+		RangeEnd:      window.to.Unix(),
+	})
+	if err != nil {
 		return types.MetricsHistory[types.ResourceMetricPoint]{}, fmt.Errorf("query container metrics: %w", err)
 	}
 	points := make([]types.ResourceMetricPoint, 0, len(rows))
 	for _, row := range rows {
 		points = append(points, resourcePoint(row))
 	}
-	return newHistory(window, s.Enabled(ctx), points), nil
+	return newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points), nil
 }

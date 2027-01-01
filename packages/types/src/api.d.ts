@@ -2954,11 +2954,18 @@ export type NotificationDispatchRequest = {
 	kind: string;
 	metricsAlert?: NotificationDispatchMetricsAlert;
 	pruneReport?: NotificationDispatchPruneReport;
+	riskAlert?: NotificationDispatchRiskAlert;
 	vulnerabilityFound?: NotificationDispatchVulnerabilityFound;
 };
 export type NotificationDispatchResponse = {
 	delivered: number;
 	message: string;
+};
+export type NotificationDispatchRiskAlert = {
+	imageName?: string;
+	score: number;
+	threshold: number;
+	vulnerabilityId?: string;
 };
 export type NotificationDispatchVulnerabilityFound = {
 	cveId: string;
@@ -5245,6 +5252,7 @@ export type Settings = {
 	pollingInterval: string;
 	githubToken: string;
 	imageEventWatcherEnabled: boolean;
+	checkUnusedImages: boolean;
 	dockerClientRefreshInterval: string;
 	eventCleanupInterval: string;
 	expiredSessionsCleanupInterval: string;
@@ -5330,6 +5338,7 @@ export type Settings = {
 	featureSwarmEnabled: boolean;
 	vulnerabilityScanEnabled: boolean;
 	vulnerabilityScanInterval: string;
+	vulnerabilityRiskAlertThreshold: number;
 	vulnerabilityThreatIntelEnabled: boolean;
 	vulnerabilityUpdateGateEnabled: boolean;
 	vulnerabilityUpdateGateMaxCritical: number;
@@ -6772,6 +6781,7 @@ export type VulnerabilityScanInsights = {
 };
 export type VulnerabilityScanResult = {
 	activityId?: string;
+	completedAt?: string;
 	duration?: number;
 	error?: string;
 	hasReport?: boolean;
@@ -6792,6 +6802,7 @@ export type VulnerabilityScanSummariesResponse = {
 	summaries: Record<string, VulnerabilityScanSummary>;
 };
 export type VulnerabilityScanSummary = {
+	completedAt?: string;
 	error?: string;
 	imageId: string;
 	scanPhase?: 'creating_container' | 'scanning_image' | 'storing_results';

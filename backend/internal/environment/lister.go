@@ -3,6 +3,7 @@ package environment
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -57,11 +58,8 @@ func (l *Lister) ListAccessibleEnvironments(ctx context.Context, ps *authz.Permi
 
 func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params pagination.QueryParams, accessibleEnvIDs []string) ([]types.Environment, pagination.Response, error) {
 	if strings.TrimSpace(params.Filters["type"]) != "" || strings.TrimSpace(params.Filters["status"]) != "" || params.Sort == "status" {
-		var envs []Environment
-		if err := l.db.WithContext(ctx).
-			Model(&Environment{}).
-			Where("hidden = ?", false).
-			Find(&envs).Error; err != nil {
+		envs, err := l.db.ListVisibleEnvironments(ctx)
+		if err != nil {
 			return nil, pagination.Response{}, fmt.Errorf("failed to list environments: %w", err)
 		}
 
@@ -70,7 +68,7 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 			if accessibleEnvIDs != nil && !slices.Contains(accessibleEnvIDs, envs[i].ID) {
 				continue
 			}
-			items = append(items, l.ApplyRuntimeState(envs[i].toDTO()))
+			items = append(items, l.ApplyRuntimeState(toDTO(&envs[i])))
 		}
 
 		result := pagination.Config[types.Environment]{
@@ -151,36 +149,43 @@ func (l *Lister) ListEnvironmentsPaginated(ctx context.Context, params paginatio
 		return result.Items, pagination.BuildResponse(result.TotalCount, result.TotalAvailable, params), nil
 	}
 
-	var envs []Environment
-	q := l.db.WithContext(ctx).Model(&Environment{}).Where("hidden = ?", false)
-	// nil means no restriction; a non-nil slice limits results, so an empty one matches nothing.
-	switch {
-	case accessibleEnvIDs == nil:
-	case len(accessibleEnvIDs) == 0:
-		q = q.Where("1 = 0")
-	default:
-		q = q.Where("id IN ?", accessibleEnvIDs)
-	}
-
+	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
-		searchPattern := "%" + term + "%"
-		q = q.Where(
-			"name LIKE ? OR api_url LIKE ?",
-			searchPattern, searchPattern,
-		)
+		search = new("%" + term + "%")
 	}
-
-	q = pagination.ApplyFilter(q, "status", params.Filters["status"])
-	q = pagination.ApplyBooleanFilter(q, "enabled", params.Filters["enabled"])
-
-	paginationResp, err := pagination.PaginateAndSortDB(params, q, &envs)
+	enabled := pagination.BooleanFilter(params.Filters["enabled"])
+	offset, limit := params.OffsetLimit()
+	// nil means no restriction; a non-nil slice limits results, so an empty one matches nothing.
+	envs, err := l.db.ListEnvironments(ctx, database.ListEnvironmentsParams{ //exhaustruct:enforce
+		Ids:       accessibleEnvIDs,
+		Search:    search,
+		Enabled:   enabled,
+		SortDesc:  kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
+		SortAsc:   kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
+		PageSize:  kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
+		PageStart: int64(offset),
+	})
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate environments: %w", err)
 	}
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		totalItems = int64(len(envs))
+		if offset > 0 || len(envs) == limit {
+			if totalItems, err = l.db.CountEnvironments(ctx, database.CountEnvironmentsParams{ //exhaustruct:enforce
+				Ids:     accessibleEnvIDs,
+				Search:  search,
+				Enabled: enabled,
+			}); err != nil {
+				return nil, pagination.Response{}, fmt.Errorf("failed to paginate environments: %w", err)
+			}
+		}
+	}
+	envs, paginationResp := pagination.Page(params.Params, envs, totalItems)
 
 	out := make([]types.Environment, len(envs))
 	for i := range envs {
-		out[i] = l.ApplyRuntimeState(envs[i].toDTO())
+		out[i] = l.ApplyRuntimeState(toDTO(&envs[i]))
 	}
 
 	return out, paginationResp, nil

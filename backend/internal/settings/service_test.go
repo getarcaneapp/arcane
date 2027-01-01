@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -11,27 +12,20 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/pkg/validation"
 	"getarcane.dev/types/v3"
 )
 
 func setupSettingsTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&SettingVariable{}))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func newSettingsServiceForTest(t testing.TB, ctx context.Context, db *database.DB) (*SettingsService, error) {
@@ -290,16 +284,13 @@ func TestSettingsService_PruneUnknownSettings_RemovesStaleKeys(t *testing.T) {
 
 	require.NoError(t, svc.PruneUnknownSettings(ctx))
 
-	var sv SettingVariable
-	err = svc.db.WithContext(ctx).Where("key = ?", "unknownKey").First(&sv).Error
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = svc.db.GetSetting(ctx, "unknownKey")
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
-	var sv2 SettingVariable
-	err = svc.db.WithContext(ctx).Where("key = ?", "projectsDirectory").First(&sv2).Error
+	_, err = svc.db.GetSetting(ctx, "projectsDirectory")
 	require.NoError(t, err)
 
-	var sv3 SettingVariable
-	err = svc.db.WithContext(ctx).Where("key = ?", "encryptionKey").First(&sv3).Error
+	_, err = svc.db.GetSetting(ctx, "encryptionKey")
 	require.NoError(t, err)
 }
 
@@ -307,7 +298,7 @@ func TestSettingsService_GetSettings_EnvDockerAPITimeoutSeedsOperationTimeouts(t
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
 	t.Setenv("ARCANE_DOCKER_API_TIMEOUT", "120")
-	require.NoError(t, db.Create(&SettingVariable{Key: "imageOperationTimeout", Value: "45"}).Error)
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "imageOperationTimeout", Value: "45"}))
 
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -322,8 +313,8 @@ func TestSettingsService_SnapshotSources(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
 	t.Setenv("ARCANE_TRIVY_NETWORK", "arcane-external")
-	require.NoError(t, db.Create(&SettingVariable{Key: "baseServerUrl", Value: "https://db.example"}).Error)
-	require.NoError(t, db.Create(&SettingVariable{Key: "trivyNetwork", Value: "db-network"}).Error)
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "baseServerUrl", Value: "https://db.example"}))
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "trivyNetwork", Value: "db-network"}))
 
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -341,8 +332,8 @@ func TestSettingsService_SnapshotSources(t *testing.T) {
 func TestSettingsService_InvalidStoredValueFallsBackToDefault(t *testing.T) {
 	ctx := t.Context()
 	db := setupSettingsTestDB(t)
-	require.NoError(t, db.Create(&SettingVariable{Key: "autoHealInterval", Value: "not a cron"}).Error)
-	require.NoError(t, db.Create(&SettingVariable{Key: "enableGravatar", Value: "yes"}).Error)
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "autoHealInterval", Value: "not a cron"}))
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "enableGravatar", Value: "yes"}))
 
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -380,9 +371,8 @@ func TestSettingsService_EnvLockRejectsChangesAndAllowsSameValue(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 120, svc.GetIntSetting(ctx, "authSessionTimeout"))
 
-	var count int64
-	require.NoError(t, db.Model(&SettingVariable{}).Where("key = ?", "oidcMergeAccounts").Count(&count).Error)
-	require.Zero(t, count)
+	_, err = db.GetSetting(ctx, "oidcMergeAccounts")
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
 func TestSettingsService_ReadOnlyGate(t *testing.T) {
@@ -453,9 +443,9 @@ func TestSettingsService_UpdateSettingRejectsInvalidCronBeforePersistence(t *tes
 	require.Error(t, svc.UpdateSetting(ctx, "pollingInterval", "TZ=Europe/Berlin 0 3 * * *"))
 	require.Error(t, svc.UpdateSetting(ctx, "pollingInterval", "@daily "))
 
-	var setting SettingVariable
-	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "pollingInterval").First(&setting).Error)
-	require.Equal(t, "*/5 * * * *", setting.Value)
+	setting, err := svc.db.GetSetting(ctx, "pollingInterval")
+	require.NoError(t, err)
+	require.Equal(t, "*/5 * * * *", setting)
 }
 
 func TestSettingsServiceActorPublishesSnapshotBeforeAsynchronousNotification(t *testing.T) {
@@ -518,7 +508,8 @@ func TestResolveEncryptionKey(t *testing.T) {
 	prodKey, err := ResolveEncryptionKey(ctx, db, &config.Config{Environment: config.AppEnvironmentProduction})
 	require.NoError(t, err)
 	require.Empty(t, prodKey)
-	require.Zero(t, db.WithContext(ctx).Where("key = ?", "encryptionKey").Find(&[]SettingVariable{}).RowsAffected)
+	_, err = db.GetSetting(ctx, "encryptionKey")
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	k1, err := ResolveEncryptionKey(ctx, db, &config.Config{Environment: config.AppEnvironmentDevelopment})
 	require.NoError(t, err)
@@ -528,9 +519,9 @@ func TestResolveEncryptionKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, k1, k2, "encryption key should be stable between calls")
 
-	var sv SettingVariable
-	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "encryptionKey").First(&sv).Error)
-	require.Equal(t, k1, sv.Value)
+	sv, err := svc.db.GetSetting(ctx, "encryptionKey")
+	require.NoError(t, err)
+	require.Equal(t, k1, sv)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: k1, Environment: "development"})
 
 	browserKey1, err := svc.EnsureBrowserSessionSigningKey(ctx)
@@ -540,10 +531,10 @@ func TestResolveEncryptionKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, browserKey1, browserKey2, "browser signing key should be stable between calls")
 
-	var browserSetting SettingVariable
-	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "browserSessionSigningKey").First(&browserSetting).Error)
-	require.NotEmpty(t, browserSetting.Value)
-	require.NotEqual(t, base64.StdEncoding.EncodeToString(browserKey1), browserSetting.Value)
+	browserSetting, err := svc.db.GetSetting(ctx, "browserSessionSigningKey")
+	require.NoError(t, err)
+	require.NotEmpty(t, browserSetting)
+	require.NotEqual(t, base64.StdEncoding.EncodeToString(browserKey1), browserSetting)
 }
 
 func TestSettingsService_SettingsSnapshot(t *testing.T) {
@@ -637,7 +628,7 @@ func TestSettingsService_LoadDatabaseSettings_InternalKeys_EnvMode(t *testing.T)
 
 	internalKey := "instanceId"
 	internalVal := "test-instance-id"
-	require.NoError(t, db.DB.Create(&SettingVariable{Key: internalKey, Value: internalVal}).Error)
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: internalKey, Value: internalVal}))
 
 	svc, err := newSettingsServiceForTest(t, ctx, db)
 	require.NoError(t, err)
@@ -660,12 +651,12 @@ func TestSettingsService_NormalizeProjectsDirectory_ConvertsRelativeToAbsolute(t
 	err = svc.NormalizeProjectsDirectory(ctx)
 	require.NoError(t, err)
 
-	var setting SettingVariable
-	require.NoError(t, svc.db.WithContext(ctx).Where("key = ?", "projectsDirectory").First(&setting).Error)
+	setting, err := svc.db.GetSetting(ctx, "projectsDirectory")
+	require.NoError(t, err)
 
 	expectedPath, _ := filepath.Abs("data/projects")
-	require.Equal(t, expectedPath, setting.Value)
-	require.True(t, filepath.IsAbs(setting.Value), "path should be absolute")
+	require.Equal(t, expectedPath, setting)
+	require.True(t, filepath.IsAbs(setting), "path should be absolute")
 }
 
 func TestSettingsService_FeaturePersistenceAndEnvironmentIsolation(t *testing.T) {
@@ -719,26 +710,27 @@ func TestSettingsServiceEncryptsSensitiveSettingsAtRest(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, svc.UpdateSetting(ctx, "oidcClientSecret", "client-secret"))
-	var stored SettingVariable
-	require.NoError(t, db.WithContext(ctx).Where("key = ?", "oidcClientSecret").First(&stored).Error)
-	require.NotEqual(t, "client-secret", stored.Value)
+	stored, err := db.GetSetting(ctx, "oidcClientSecret")
+	require.NoError(t, err)
+	require.NotEqual(t, "client-secret", stored)
 	require.Equal(t, "client-secret", svc.GetSettingsConfig().OidcClientSecret.Value)
 
 	hexToken := strings.Repeat("0123456789abcdef", 4)
-	require.NoError(t, db.WithContext(ctx).Save(&SettingVariable{Key: "trivyServerToken", Value: "legacy-token"}).Error)
-	require.NoError(t, db.WithContext(ctx).Save(&SettingVariable{Key: "depotToken", Value: hexToken}).Error)
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "trivyServerToken", Value: "legacy-token"}))
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "depotToken", Value: hexToken}))
 	require.NoError(t, svc.EncryptStoredSensitiveSettings(ctx))
-	var storedToken, storedHexToken SettingVariable
-	require.NoError(t, db.WithContext(ctx).Where("key = ?", "trivyServerToken").First(&storedToken).Error)
-	require.NoError(t, db.WithContext(ctx).Where("key = ?", "depotToken").First(&storedHexToken).Error)
-	require.NotEqual(t, "legacy-token", storedToken.Value)
-	require.NotEqual(t, hexToken, storedHexToken.Value)
+	storedToken, err := db.GetSetting(ctx, "trivyServerToken")
+	require.NoError(t, err)
+	storedHexToken, err := db.GetSetting(ctx, "depotToken")
+	require.NoError(t, err)
+	require.NotEqual(t, "legacy-token", storedToken)
+	require.NotEqual(t, hexToken, storedHexToken)
 	require.Equal(t, "legacy-token", svc.GetSettingsConfig().TrivyServerToken.Value)
 	require.Equal(t, hexToken, svc.GetSettingsConfig().DepotToken.Value)
 
-	var rerunClientSecret SettingVariable
-	require.NoError(t, db.WithContext(ctx).Where("key = ?", "oidcClientSecret").First(&rerunClientSecret).Error)
-	require.Equal(t, stored.Value, rerunClientSecret.Value)
+	rerunClientSecret, err := db.GetSetting(ctx, "oidcClientSecret")
+	require.NoError(t, err)
+	require.Equal(t, stored, rerunClientSecret)
 }
 
 func TestSettingsServiceEncryptsStoredSensitiveSettingsOnlyOnce(t *testing.T) {
@@ -748,9 +740,9 @@ func TestSettingsServiceEncryptsStoredSensitiveSettingsOnlyOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, svc.EncryptStoredSensitiveSettings(ctx))
-	var marker SettingVariable
-	require.NoError(t, db.WithContext(ctx).Where("key = ?", "sensitiveSettingsEncrypted").First(&marker).Error)
-	require.Equal(t, "true", marker.Value)
+	marker, err := db.GetSetting(ctx, "sensitiveSettingsEncrypted")
+	require.NoError(t, err)
+	require.Equal(t, "true", marker)
 
 	otherKey, err := crypto.GenerateKey()
 	require.NoError(t, err)
@@ -759,12 +751,12 @@ func TestSettingsServiceEncryptsStoredSensitiveSettingsOnlyOnce(t *testing.T) {
 	foreignCiphertext, err := otherEncryptor.Encrypt("secret-from-another-key")
 	require.NoError(t, err)
 
-	require.NoError(t, db.WithContext(ctx).Save(&SettingVariable{Key: "depotToken", Value: foreignCiphertext}).Error)
+	require.NoError(t, db.SetSetting(ctx, database.SetSettingParams{Key: "depotToken", Value: foreignCiphertext}))
 	require.NoError(t, svc.EncryptStoredSensitiveSettings(ctx))
 
-	var stored SettingVariable
-	require.NoError(t, db.WithContext(ctx).Where("key = ?", "depotToken").First(&stored).Error)
-	require.Equal(t, foreignCiphertext, stored.Value)
+	stored, err := db.GetSetting(ctx, "depotToken")
+	require.NoError(t, err)
+	require.Equal(t, foreignCiphertext, stored)
 }
 
 func TestSettingsServiceUpdateSettingsValidatesProjectsDirectories(t *testing.T) {

@@ -16,15 +16,13 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwa"
 	"github.com/lestrrat-go/jwx/v4/jws"
 	"github.com/lestrrat-go/jwx/v4/jwt"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -114,26 +112,7 @@ func (i *federatedTestIssuer) token(t *testing.T, subject string, audience []str
 func setupFederatedCredentialServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&FederatedCredential{},
-		&FederatedTokenReplay{},
-		&eventInternal.Event{},
-	))
-
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) (*FederatedCredentialService, *authInternal.AuthService, *database.DB) {
@@ -158,6 +137,7 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 	tokens := authInternal.NewTokenCache()
 	t.Cleanup(tokens.Stop)
 	authSvc := authInternal.NewAuthService(authInternal.AuthServiceParams{
+		DB:              db,
 		UserService:     userSvc,
 		SettingsService: settingsSvc,
 		EventService:    eventSvc,
@@ -185,25 +165,28 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 		RoleService:     roleSvc,
 	})
 
-	viewerRole := roleInternal.Role{
+	viewerRole := database.Role{
 		ID:          "role-federated-viewer",
 		Name:        "Federated Viewer",
 		Permissions: database.StringSlice{authz.PermProjectsList},
 	}
-	require.NoError(t, db.WithContext(ctx).Create(&viewerRole).Error)
+	require.NoError(t, db.SaveRole(ctx, database.SaveRoleParams(viewerRole)))
 
-	serviceUser := userInternal.User{
+	serviceUser := database.CreateUserParams{
 		ID:               "user-federated-service",
 		Username:         "svc-federated-demo",
 		IsServiceAccount: true,
+		TimeFormat:       types.TimeFormatAuto,
 	}
-	require.NoError(t, db.WithContext(ctx).Create(&serviceUser).Error)
-	require.NoError(t, db.WithContext(ctx).Create(&roleInternal.UserRoleAssignment{
+	require.NoError(t, db.CreateUser(ctx, serviceUser))
+	require.NoError(t, db.CreateUserAssignment(ctx, database.CreateUserAssignmentParams{
+		ID:     "assignment",
+		Source: roleInternal.RoleAssignmentSourceManual,
 		UserID: serviceUser.ID,
 		RoleID: viewerRole.ID,
-	}).Error)
+	}))
 
-	credential := FederatedCredential{
+	credential := database.SaveFederatedCredentialParams{
 		ID:              "cred-github-actions",
 		Name:            "GitHub Actions",
 		Enabled:         true,
@@ -216,7 +199,7 @@ func setupFederatedCredentialService(t *testing.T, issuer *federatedTestIssuer) 
 		IdentityUserID:  serviceUser.ID,
 		TokenTTLSeconds: 900,
 	}
-	require.NoError(t, db.WithContext(ctx).Create(&credential).Error)
+	require.NoError(t, db.SaveFederatedCredential(ctx, credential))
 
 	return service, authSvc, db
 }
@@ -278,9 +261,9 @@ func TestFederatedCredentialServiceExchangeToken(t *testing.T) {
 			require.Equal(t, "user-federated-service", localUser.ID)
 			require.Equal(t, sessionInternal.UserSessionSourceFederated, sessionSource)
 
-			var userSession sessionInternal.UserSession
-			require.NoError(t, db.WithContext(ctx).Where("id = ?", sessionID).First(&userSession).Error)
-			require.Equal(t, sessionInternal.UserSessionSourceFederated, userSession.Source)
+			userSession, err := db.GetSession(ctx, sessionID)
+			require.NoError(t, err)
+			require.Equal(t, new(sessionInternal.UserSessionSourceFederated), userSession.Source)
 			require.NotNil(t, userSession.FederatedCredentialID)
 			require.Equal(t, "cred-github-actions", *userSession.FederatedCredentialID)
 		})
@@ -306,12 +289,12 @@ func TestFederatedCredentialServiceExchangeTokenRejectsIssuerWithoutCredential(t
 
 func TestFederatedCredentialServiceExchangeTokenRejectsExpiredCredential(t *testing.T) {
 	issuer := newFederatedTestIssuer(t)
-	service, _, db := setupFederatedCredentialService(t, issuer)
-	expiredAt := time.Now().Add(-time.Minute)
-	require.NoError(t, db.WithContext(t.Context()).
-		Model(&FederatedCredential{}).
-		Where("id = ?", "cred-github-actions").
-		Update("expires_at", expiredAt).Error)
+	service, _, _ := setupFederatedCredentialService(t, issuer)
+	_, err := service.Update(t.Context(), &authz.PermissionSet{Sudo: true}, "cred-github-actions", CredentialUpdate{
+		Request:   types.FederatedCredential{ExpiresAt: new(time.Now().Add(-time.Minute))},
+		Submitted: map[string]bool{"expiresAt": true},
+	})
+	require.NoError(t, err)
 
 	resp, err := service.ExchangeToken(t.Context(), types.TokenExchangeRequest{
 		GrantType:        types.TokenExchangeGrantType,
@@ -349,24 +332,24 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 
 	seededHash, err := service.userService.HashPassword(ctx, "Sup3r-secret-password!")
 	require.NoError(t, err)
-	require.NoError(t, db.WithContext(ctx).Model(&userInternal.User{}).
-		Where("id = ?", "user-federated-service").
-		Update("password_hash", seededHash).Error)
+	_, err = db.SetUserPassword(ctx, database.SetUserPasswordParams{ID: "user-federated-service", PasswordHash: seededHash})
+	require.NoError(t, err)
 	service.userService.InvalidateUser("user-federated-service")
 
 	_, err = authSvc.AuthenticateLocalPrimary(ctx, "svc-federated-demo", "Sup3r-secret-password!")
 	require.ErrorIs(t, err, authInternal.ErrInvalidCredentials)
 
 	// Disabling must revoke all sessions for the identity user, even those without federated_credential_id.
-	extraSession := sessionInternal.UserSession{
+	extraSession := database.CreateSessionParams{
 		ID:               "sess-non-federated",
 		UserID:           "user-federated-service",
 		RefreshTokenHash: "non-federated-refresh-hash",
-		Source:           sessionInternal.UserSessionSourceLocal,
+		CreatedAt:        time.Now(),
 		LastUsedAt:       time.Now(),
 		ExpiresAt:        time.Now().Add(time.Hour),
+		Source:           new(sessionInternal.UserSessionSourceLocal),
 	}
-	require.NoError(t, db.WithContext(ctx).Create(&extraSession).Error)
+	require.NoError(t, db.CreateSession(ctx, extraSession))
 
 	_, err = service.Update(ctx, &authz.PermissionSet{Sudo: true}, "cred-github-actions", CredentialUpdate{
 		Request:   types.FederatedCredential{},
@@ -378,8 +361,8 @@ func TestFederatedCredentialServiceUpdateDisableRevokesIssuedSessions(t *testing
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrSessionRevoked, "unexpected error: %v", err)
 
-	var reloaded sessionInternal.UserSession
-	require.NoError(t, db.WithContext(ctx).First(&reloaded, "id = ?", extraSession.ID).Error)
+	reloaded, err := db.GetSession(ctx, extraSession.ID)
+	require.NoError(t, err)
 	require.NotNil(t, reloaded.RevokedAt)
 }
 

@@ -26,7 +26,7 @@ import (
 
 type (
 	SettingVariable struct {
-		Key   string `gorm:"primaryKey"`
+		Key   string
 		Value string
 	}
 
@@ -82,6 +82,7 @@ type (
 		PollingInterval                       SettingVariable `key:"pollingInterval" default:"0 * * * *" meta:"label=Polling Interval;type=cron;keywords=interval,frequency,schedule,time,minutes,period,delay;category=jobschedule;description=How often to check for image updates (cron expression)"`
 		GithubToken                           SettingVariable `key:"githubToken,sensitive" default:"" meta:"label=GitHub Token;type=password;keywords=github,token,release,notes,rate,limit,api;category=jobschedule;description=Optional GitHub token used to fetch image release notes with a higher API rate limit"`
 		ImageEventWatcherEnabled              SettingVariable `key:"imageEventWatcherEnabled" default:"false" meta:"label=Enable Event-Driven Image Checks;type=boolean;keywords=image,updates,event,watcher,registry,rate,limit;category=jobschedule;description=Check image registries immediately after Docker image events; registry rate limits may apply"`
+		CheckUnusedImages                     SettingVariable `key:"checkUnusedImages" default:"false" meta:"label=Check Unused Images;type=boolean;keywords=unused,image,updates,check,polling,registry;category=jobschedule;description=Also check images for updates if nothing uses them"`
 		DockerClientRefreshInterval           SettingVariable `key:"dockerClientRefreshInterval" default:"*/5 * * * *" meta:"label=Docker Client Refresh Interval;type=cron;keywords=docker,client,refresh,daemon,api,version,reconnect,renegotiate,schedule;category=jobschedule;description=How often to refresh the cached Docker client API version (cron expression)"`
 		EventCleanupInterval                  SettingVariable `key:"eventCleanupInterval" default:"0 */6 * * *" meta:"label=Event Cleanup Interval;type=cron;keywords=events,cleanup,retention,interval,frequency,schedule,history,logs,jobs;description=How often to delete old events (cron expression)"`
 		ExpiredSessionsCleanupInterval        SettingVariable `key:"expiredSessionsCleanupInterval" default:"0 0 * * *" meta:"label=Expired Sessions Cleanup Interval;type=cron;keywords=sessions,cleanup,retention,expired,revoked,interval,frequency,schedule,auth,jobs;description=How often to delete expired and old revoked sessions (cron expression)"`
@@ -167,6 +168,7 @@ type (
 		FeatureSwarmEnabled                   SettingVariable `key:"featureSwarmEnabled,public" default:"false" meta:"label=Docker Swarm;type=boolean;keywords=features,swarm,cluster,stacks,services,nodes,enable,disable;category=general;description=Show Docker Swarm for this agent. An active swarm cluster keeps it enabled"`
 		VulnerabilityScanEnabled              SettingVariable `key:"vulnerabilityScanEnabled" default:"false" meta:"label=Scheduled Vulnerability Scan;type=boolean;keywords=vulnerability,scan,security,trivy,schedule,automatic,cve;category=security;description=Enable scheduled vulnerability scanning of all Docker images" catmeta:"id=security;title=Security;icon=shield;url=/settings/security;description=Configure vulnerability scanning and runtime security settings"`
 		VulnerabilityScanInterval             SettingVariable `key:"vulnerabilityScanInterval" default:"0 0 * * *" meta:"label=Vulnerability Scan Interval;type=cron;keywords=vulnerability,scan,interval,schedule,frequency,trivy,cve;category=security;description=How often to run scheduled vulnerability scans (cron expression)"`
+		VulnerabilityRiskAlertThreshold       SettingVariable `key:"vulnerabilityRiskAlertThreshold" default:"0" meta:"label=Risk Score Threshold;type=integer;min=0;max=100;keywords=vulnerability,risk,score,alert,threshold,notifications,security;category=security;description=Risk score that triggers an alert after a scheduled vulnerability scan. Set 0 to disable."`
 		VulnerabilityThreatIntelEnabled       SettingVariable `key:"vulnerabilityThreatIntelEnabled" default:"true" meta:"label=Threat Intelligence;type=boolean;keywords=kev,cisa,epss,first,exploit,threat,intel,risk,airgap,offline,security;category=security;description=Fetch the CISA KEV catalog and FIRST EPSS scores to prioritize exploited vulnerabilities. Disable for air-gapped installs."`
 		VulnerabilityUpdateGateEnabled        SettingVariable `key:"vulnerabilityUpdateGateEnabled" default:"false" meta:"label=Scan Images Before Updating;type=boolean;keywords=vulnerability,scan,update,gate,block,trivy,cve,security;category=security;description=Scan each updated image with Trivy and block the update when it exceeds the vulnerability limits"`
 		VulnerabilityUpdateGateMaxCritical    SettingVariable `key:"vulnerabilityUpdateGateMaxCritical" default:"0" meta:"label=Maximum Critical Vulnerabilities;type=integer;min=-1;keywords=vulnerability,update,gate,critical,limit,threshold,security;category=security;description=Highest number of critical vulnerabilities an update may contain (-1 = no limit)"`
@@ -343,10 +345,6 @@ func (s SettingVariable) AsInt() int {
 func (s SettingVariable) AsDurationSeconds() time.Duration {
 	val, err := strconv.Atoi(s.Value)
 	return kit.Ternary(err != nil, 0, time.Duration(val)*time.Second)
-}
-
-func (SettingVariable) TableName() string {
-	return "settings"
 }
 
 func buildSettingsFieldCache() {

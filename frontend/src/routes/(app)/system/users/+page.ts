@@ -15,7 +15,7 @@ export const load: PageLoad = async ({ parent }) => {
 			limit: 20
 		},
 		sort: {
-			column: 'Username',
+			column: 'username',
 			direction: 'asc'
 		}
 	} satisfies SearchPaginationSortRequest);

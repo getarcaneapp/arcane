@@ -8,19 +8,18 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -32,44 +31,7 @@ import (
 
 func setupAuthServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&userInternal.UserBackdrop{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&roleInternal.ApiKeyPermission{},
-		&roleInternal.OidcRoleMapping{},
-	))
-	// Production migrations define username as UNIQUE. AutoMigrate cannot infer
-	// that SQL-only constraint from the model, so mirror it in the test schema.
-	require.NoError(t, db.Exec("CREATE UNIQUE INDEX idx_users_username_unique ON users(username)").Error)
-	// environments and api_keys live in packages that import this one; the
-	// in-package tests only need the tables to exist.
-	require.NoError(
-		t,
-		db.Exec("CREATE TABLE IF NOT EXISTS environments (id text PRIMARY KEY, created_at datetime, updated_at dateti"+
-			"me, name text, api_url text, status text, enabled numeric, hidden numeric, last_see"+
-			"n datetime, last_agent_transport text, access_token text, api_key_id text, parent_environment_id text"+
-			", swarm_node_id text)").Error,
-	)
-	require.NoError(
-		t,
-		db.Exec("CREATE TABLE IF NOT EXISTS api_keys (id text PRIMARY KEY, created_at datetime, updated_at datetime, "+
-			"name text, description text, key_hash text, key_prefix text, kind text, user_id text, environment_id"+
-			" text, managed_by text, expires_at datetime, last_used_at datetime)").Error,
-	)
-	testDB := &database.DB{DB: db}
-	t.Cleanup(func() { require.NoError(t, testDB.Close()) })
-	return testDB
+	return databaseTesting.New(t)
 }
 
 func setupUserAndRoleServices(t *testing.T) (*userInternal.UserService, *roleInternal.RoleService) {
@@ -87,9 +49,9 @@ func setupUserAndRoleServices(t *testing.T) (*userInternal.UserService, *roleInt
 	return userRecord, localRole
 }
 
-func createTestUser(t *testing.T, svc *userInternal.UserService, id, username string) *userInternal.User {
+func createTestUser(t *testing.T, svc *userInternal.UserService, id, username string) *database.User {
 	t.Helper()
-	created, err := svc.CreateUser(t.Context(), &userInternal.User{
+	created, err := svc.CreateUser(t.Context(), &database.User{
 		ID:       id,
 		Username: username,
 	})
@@ -99,7 +61,7 @@ func createTestUser(t *testing.T, svc *userInternal.UserService, id, username st
 
 func grantGlobalAdmin(t *testing.T, roleSvc *roleInternal.RoleService, userID string) {
 	t.Helper()
-	require.NoError(t, roleSvc.ReplaceUserAssignments(t.Context(), userID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(t.Context(), userID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: authz.BuiltInRoleAdmin, EnvironmentID: nil},
 	}))
 }
@@ -111,7 +73,7 @@ func TestDeleteUserRejectsDeletingOnlyCustomAllPermissionsAdmin(t *testing.T) {
 	customAdmin := createTestUser(t, userSvc, "custom-admin", "custom-admin")
 	customRole, err := roleSvc.CreateRole(ctx, "Custom Admin", nil, authz.AllPermissions())
 	require.NoError(t, err)
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, customAdmin.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, customAdmin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: customRole.ID, EnvironmentID: nil},
 	}))
 
@@ -211,8 +173,7 @@ func TestUpdateUserNormalizesDashboardLayout(t *testing.T) {
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			u := createTestUser(t, userSvc, fmt.Sprintf("user-%d", i), fmt.Sprintf("dashboard-layout-user-%d", i))
-			u.Preferences.DashboardLayout = &tt.layout
-			_, err := userSvc.UpdateUser(ctx, u, nil)
+			_, err := userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{Preferences: &types.UserPreferences{DashboardLayout: &tt.layout}}, nil)
 			require.NoError(t, err)
 
 			reloaded, err := userSvc.GetUserByID(ctx, u.ID)
@@ -312,8 +273,7 @@ func TestUpdateUserRejectsInvalidCustomThemes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			u.Preferences.CustomThemes = &tt.themes
-			_, err := userSvc.UpdateUser(ctx, u, nil)
+			_, err := userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{Preferences: &types.UserPreferences{CustomThemes: &tt.themes}}, nil)
 			require.ErrorIs(t, err, common.ErrValidation)
 			require.ErrorContains(t, err, tt.wantMsg)
 		})
@@ -329,19 +289,18 @@ func TestUpdateUserRejectsNonAdminActorEditingAdmin(t *testing.T) {
 	manager := createTestUser(t, userSvc, "mgr-1", "manager")
 	managerRole, err := roleSvc.CreateRole(ctx, "User Manager", nil, []string{authz.PermUsersUpdate})
 	require.NoError(t, err)
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, manager.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, manager.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: managerRole.ID, EnvironmentID: nil},
 	}))
 	managerPerms, err := roleSvc.ResolvePermissions(ctx, manager.ID)
 	require.NoError(t, err)
 
-	admin.PasswordHash = "attacker-controlled-hash"
-	_, err = userSvc.UpdateUser(ctx, admin, managerPerms)
+	_, err = userSvc.UpdateUser(ctx, admin.ID, userInternal.ProfileUpdate{Username: "attacker"}, managerPerms)
 	require.ErrorIs(t, err, userInternal.ErrInsufficientPrivilege)
 
 	reloaded, err := userSvc.GetUserByID(ctx, admin.ID)
 	require.NoError(t, err)
-	require.NotEqual(t, "attacker-controlled-hash", reloaded.PasswordHash)
+	require.Equal(t, "arcane", reloaded.Username)
 }
 
 func TestDeleteUserRejectsNonAdminActorDeletingAdmin(t *testing.T) {
@@ -355,7 +314,7 @@ func TestDeleteUserRejectsNonAdminActorDeletingAdmin(t *testing.T) {
 	manager := createTestUser(t, userSvc, "mgr-1", "manager")
 	managerRole, err := roleSvc.CreateRole(ctx, "User Manager", nil, []string{authz.PermUsersDelete})
 	require.NoError(t, err)
-	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, manager.ID, roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{
+	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, manager.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: managerRole.ID, EnvironmentID: nil},
 	}))
 	managerPerms, err := roleSvc.ResolvePermissions(ctx, manager.ID)
@@ -397,8 +356,8 @@ func TestCreateDefaultAdminRecoversArcaneUserWhenNoGlobalAdminExists(t *testing.
 	assignments, err := roleSvc.ListUserAssignments(ctx, orphan.ID)
 	require.NoError(t, err)
 	require.Len(t, assignments, 1)
-	require.Equal(t, authz.BuiltInRoleAdmin, assignments[0].RoleID)
-	require.Nil(t, assignments[0].EnvironmentID)
+	require.Equal(t, authz.BuiltInRoleAdmin, assignments[0].UserRoleAssignment.RoleID)
+	require.Nil(t, assignments[0].UserRoleAssignment.EnvironmentID)
 }
 
 func TestCreateDefaultAdminGeneratesRandomPasswordWhenUnset(t *testing.T) {
@@ -478,7 +437,7 @@ func TestLdapManagedUserGuards(t *testing.T) {
 	})
 	admin := createTestUser(t, userSvc, "admin-1", "arcane")
 	grantGlobalAdmin(t, roleSvc, admin.ID)
-	ldapUser, err := userSvc.CreateUser(ctx, &userInternal.User{
+	ldapUser, err := userSvc.CreateUser(ctx, &database.User{
 		ID:          "ldap-1",
 		Username:    "alice",
 		DisplayName: new("Alice"),
@@ -486,29 +445,30 @@ func TestLdapManagedUserGuards(t *testing.T) {
 	})
 	require.NoError(t, err)
 	setLdapEnabled := func(enabled bool) {
-		require.NoError(t, settingsSvc.SetBoolSetting(ctx, "ldapEnabled", enabled))
+		require.NoError(t, settingsSvc.UpdateSetting(ctx, "ldapEnabled", strconv.FormatBool(enabled)))
 	}
 
 	setLdapEnabled(true)
-	_, err = userSvc.UpdateUser(ctx, &userInternal.User{BaseModel: ldapUser.BaseModel, Username: "renamed", DisplayName: ldapUser.DisplayName}, nil)
+	_, err = userSvc.UpdateUser(ctx, ldapUser.ID, userInternal.ProfileUpdate{Username: "renamed"}, nil)
 	require.ErrorIs(t, err, userInternal.ErrLdapManaged)
-	_, err = userSvc.UpdateUser(ctx, &userInternal.User{BaseModel: ldapUser.BaseModel, Username: "alice", DisplayName: new("Someone")}, nil)
+	_, err = userSvc.UpdateUser(ctx, ldapUser.ID, userInternal.ProfileUpdate{DisplayName: new("Someone"), UpdateDisplayName: true}, nil)
 	require.ErrorIs(t, err, userInternal.ErrLdapManaged)
-	_, err = userSvc.UpdateUser(ctx, &userInternal.User{BaseModel: ldapUser.BaseModel, Username: "alice", DisplayName: ldapUser.DisplayName, Email: new("a@example.com")}, nil)
+	_, err = userSvc.UpdateUser(ctx, ldapUser.ID, userInternal.ProfileUpdate{Email: new("a@example.com"), UpdateEmail: true}, nil)
 	require.ErrorIs(t, err, userInternal.ErrLdapManaged)
-	updated, err := userSvc.UpdateUser(ctx, &userInternal.User{BaseModel: ldapUser.BaseModel, Username: "alice", DisplayName: ldapUser.DisplayName, Locale: new("de")}, nil)
+	updated, err := userSvc.UpdateUser(ctx, ldapUser.ID, userInternal.ProfileUpdate{Locale: new("de"), UpdateLocale: true}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "de", kit.FromPtr(updated.Locale))
-	_, err = userSvc.SetPasswordAndRevokeSessionsExcept(ctx, &userInternal.User{BaseModel: ldapUser.BaseModel}, "Sup3r-secret!", "", nil)
+	_, err = userSvc.SetPasswordAndRevokeSessionsExcept(ctx, ldapUser, "Sup3r-secret!", "", nil)
 	require.ErrorIs(t, err, userInternal.ErrLdapManaged)
 	require.ErrorIs(t, userSvc.DeleteUser(ctx, ldapUser.ID, nil), userInternal.ErrLdapUserNotDisabled)
 
 	setLdapEnabled(false)
-	_, err = userSvc.UpdateUser(ctx, &userInternal.User{BaseModel: ldapUser.BaseModel, Username: "renamed", DisplayName: ldapUser.DisplayName}, nil)
+	_, err = userSvc.UpdateUser(ctx, ldapUser.ID, userInternal.ProfileUpdate{Username: "renamed"}, nil)
 	require.NoError(t, err)
 
 	setLdapEnabled(true)
-	require.NoError(t, db.Model(&userInternal.User{}).Where("id = ?", ldapUser.ID).Update("disabled", true).Error)
+	_, err = db.UpdateProvisionedUser(ctx, database.UpdateProvisionedUserParams{ID: ldapUser.ID, Username: "renamed", Disabled: true})
+	require.NoError(t, err)
 	require.NoError(t, userSvc.DeleteUser(ctx, ldapUser.ID, nil))
 }
 
@@ -543,7 +503,7 @@ func TestUpdateProfileMergesTableAndSplitPreferencesAndInvalidatesCache(t *testi
 	require.NoError(t, err)
 	require.Nil(t, cached.Preferences.TablePreferences)
 
-	_, err = userSvc.UpdateProfile(ctx, u.ID, userInternal.ProfileUpdate{
+	_, err = userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{
 		Preferences: &types.UserPreferences{
 			TablePreferences: new(map[string]types.TablePreferences{
 				"containers": {Limit: new(25)},
@@ -552,11 +512,11 @@ func TestUpdateProfileMergesTableAndSplitPreferencesAndInvalidatesCache(t *testi
 				"pane-a": 240,
 			}),
 		},
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	// A second browser sends only its changed entry; existing entries must survive.
-	_, err = userSvc.UpdateProfile(ctx, u.ID, userInternal.ProfileUpdate{
+	_, err = userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{
 		Preferences: &types.UserPreferences{
 			TablePreferences: new(map[string]types.TablePreferences{
 				"images": {Limit: new(50)},
@@ -565,7 +525,7 @@ func TestUpdateProfileMergesTableAndSplitPreferencesAndInvalidatesCache(t *testi
 				"pane-b": 360,
 			}),
 		},
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	reloaded, err := userSvc.GetUser(ctx, u.ID)
@@ -615,14 +575,16 @@ func TestUpdateProfilePrunesLegacySwarmStackTableKeysAndEnforcesByteCap(t *testi
 	for i := range 99 {
 		seeded[fmt.Sprintf("arcane-swarm-stack-tasks-table-stack-%d", i)] = types.TablePreferences{Limit: new(20)}
 	}
-	require.NoError(t, db.Model(&userInternal.User{}).Where("id = ?", u.ID).Select("preferences").Updates(&userInternal.User{
-		Preferences: types.UserPreferences{
-			TablePreferences: new(seeded),
-		},
-	}).Error)
+	_, err = db.UpdateUserProfile(ctx, database.UpdateUserProfileParams{
+		ID:          u.ID,
+		Username:    u.Username,
+		TimeFormat:  u.TimeFormat,
+		Preferences: database.UserPreferences{TablePreferences: new(seeded)},
+	})
+	require.NoError(t, err)
 
 	// Saving the fixed swarm-stack keys succeeds and prunes stale dynamic keys from DB and patch.
-	_, err = userSvc.UpdateProfile(ctx, u.ID, userInternal.ProfileUpdate{
+	_, err = userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{
 		Preferences: &types.UserPreferences{
 			TablePreferences: new(map[string]types.TablePreferences{
 				"arcane-swarm-stack-services-table":     {Limit: new(50)},
@@ -630,7 +592,7 @@ func TestUpdateProfilePrunesLegacySwarmStackTableKeysAndEnforcesByteCap(t *testi
 				"arcane-swarm-stack-services-table-old": {Limit: new(10)},
 			}),
 		},
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	reloaded, err := userSvc.GetUser(ctx, u.ID)
@@ -643,23 +605,23 @@ func TestUpdateProfilePrunesLegacySwarmStackTableKeysAndEnforcesByteCap(t *testi
 
 	// First large payload fits under the serialized preferences byte cap.
 	chunk := strings.Repeat("a", 150<<10)
-	_, err = userSvc.UpdateProfile(ctx, u.ID, userInternal.ProfileUpdate{
+	_, err = userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{
 		Preferences: &types.UserPreferences{
 			TablePreferences: new(map[string]types.TablePreferences{
 				"arcane-container-table": {Search: chunk},
 			}),
 		},
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	// Second payload pushes the merged preferences over the byte cap and is rejected.
-	_, err = userSvc.UpdateProfile(ctx, u.ID, userInternal.ProfileUpdate{
+	_, err = userSvc.UpdateUser(ctx, u.ID, userInternal.ProfileUpdate{
 		Preferences: &types.UserPreferences{
 			TablePreferences: new(map[string]types.TablePreferences{
 				"arcane-image-table": {Filters: map[string]any{"query": chunk}},
 			}),
 		},
-	})
+	}, nil)
 	require.ErrorIs(t, err, common.ErrValidation)
 	fieldErr, ok := errors.AsType[*types.FieldError](err)
 	require.True(t, ok)
@@ -682,10 +644,10 @@ func TestAttachOidcSubjectTransactional_RefusesDisabledUser(t *testing.T) {
 	t.Cleanup(userSvc.Stop)
 
 	u := createTestUser(t, userSvc, "u-disabled-oidc", "alice")
-	require.NoError(t, db.Model(&userInternal.User{}).Where("id = ?", u.ID).Update("disabled", true).Error)
+	require.NoError(t, db.DisableUser(ctx, database.DisableUserParams{ID: u.ID}))
 
 	called := false
-	got, err := userSvc.AttachOidcSubjectTransactional(ctx, u.ID, "oidc-sub-1", func(target *userInternal.User) {
+	got, err := userSvc.AttachOidcSubjectTransactional(ctx, u.ID, "oidc-sub-1", func(target *database.User) {
 		called = true
 		target.DisplayName = new("Changed")
 	})
@@ -693,8 +655,8 @@ func TestAttachOidcSubjectTransactional_RefusesDisabledUser(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrUserDisabled)
 	require.False(t, called)
 
-	var reloaded userInternal.User
-	require.NoError(t, db.Where("id = ?", u.ID).First(&reloaded).Error)
-	require.Nil(t, reloaded.OidcSubjectId)
+	reloaded, err := db.GetUser(ctx, u.ID)
+	require.NoError(t, err)
+	require.Nil(t, reloaded.OidcSubjectID)
 	require.NotEqual(t, "Changed", kit.FromPtr(reloaded.DisplayName))
 }

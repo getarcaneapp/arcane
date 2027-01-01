@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,8 +17,6 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
@@ -25,15 +24,11 @@ import (
 	apikeyInternal "getarcane.dev/arcane/v3/internal/apikey"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	destinationInternal "getarcane.dev/arcane/v3/internal/destination"
-	"getarcane.dev/arcane/v3/internal/environment/children/enrollment"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
-	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
-	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/pagination"
@@ -44,65 +39,7 @@ type (
 	environmentTestVariableSyncer struct{}
 
 	environmentTestScheduler struct{}
-
-	// Project imports environment, so these rows avoid an import cycle in tests.
-	testProjectRow struct {
-		database.BaseModel
-		GitOpsManagedBy *string `gorm:"column:gitops_managed_by"`
-		Name            string
-		Path            string
-		Status          string
-	}
-
-	testGitOpsSyncRow struct {
-		database.BaseModel
-		Name          string
-		EnvironmentID string
-		RepositoryID  string
-		ComposePath   string
-		ProjectName   string
-		SyncInterval  int
-	}
-
-	testFederatedCredentialRow struct {
-		database.BaseModel
-		EnvironmentID  *string `gorm:"column:environment_id"`
-		Name           string
-		IdentityUserID string `gorm:"column:identity_user_id"`
-	}
-
-	testGlobalVariableRow struct {
-		database.BaseModel
-		Key             string
-		AllEnvironments bool `gorm:"column:all_environments"`
-	}
-
-	testGlobalVariableEnvironmentRow struct {
-		GlobalVariableID string `gorm:"column:global_variable_id;primaryKey"`
-		EnvironmentID    string `gorm:"column:environment_id;primaryKey"`
-	}
-
-	testProviderRow struct {
-		database.BaseModel
-		Name            string
-		AllEnvironments bool `gorm:"column:all_environments"`
-	}
-
-	testProviderEnvironmentRow struct {
-		ProviderID    string `gorm:"column:provider_id;primaryKey"`
-		EnvironmentID string `gorm:"column:environment_id;primaryKey"`
-	}
 )
-
-func (testFederatedCredentialRow) TableName() string { return "federated_credentials" }
-
-func (testGlobalVariableRow) TableName() string { return "global_variables" }
-
-func (testGlobalVariableEnvironmentRow) TableName() string { return "global_variable_environments" }
-
-func (testProviderRow) TableName() string { return "providers" }
-
-func (testProviderEnvironmentRow) TableName() string { return "provider_environments" }
 
 func (s *environmentTestScheduler) AddJob(context.Context, types.SchedulerJob) error {
 	return nil
@@ -114,44 +51,10 @@ func (s *environmentTestScheduler) HasJob(_ string) bool {
 	return false
 }
 
-func (testProjectRow) TableName() string { return "projects" }
-
-func (testGitOpsSyncRow) TableName() string { return "gitops_syncs" }
-
 func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&Environment{},
-		&enrollment.Token{},
-		&registryInternal.ContainerRegistry{},
-		&destinationInternal.RemoteDestination{},
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&apikeyInternal.ApiKey{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&roleInternal.ApiKeyPermission{},
-		&eventInternal.Event{},
-		&testProjectRow{},
-		&testGitOpsSyncRow{},
-		&testFederatedCredentialRow{},
-		&testGlobalVariableRow{},
-		&testGlobalVariableEnvironmentRow{},
-		&testProviderRow{},
-		&testProviderEnvironmentRow{},
-	))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
+	db := databaseTesting.New(t)
 
 	testCfg := &config.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
@@ -162,13 +65,13 @@ func setupEnvironmentServiceTestDB(t *testing.T) *database.DB {
 		Environment:   string(testCfg.Environment),
 	})
 
-	return &database.DB{DB: db}
+	return db
 }
 
-func createTestEnvironmentServiceUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string) *userInternal.User {
+func createTestEnvironmentServiceUser(t *testing.T, ctx context.Context, userService *userInternal.UserService, id string) *database.User {
 	t.Helper()
 
-	localUser := &userInternal.User{
+	localUser := &database.User{
 		ID:       id,
 		Username: "user-" + id,
 	}
@@ -187,18 +90,17 @@ func createNamedTestEnvironment(t *testing.T, db *database.DB, id, name, apiURL 
 	t.Helper()
 
 	now := time.Now()
-	env := &Environment{
+	_, err := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          id,
 		CreatedAt:   now,
 		UpdatedAt:   &now,
 		Name:        name,
-		ApiUrl:      apiURL,
+		ApiURL:      apiURL,
 		Status:      string(EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: accessToken,
-	}
-
-	require.NoError(t, db.WithContext(t.Context()).Create(env).Error)
+	})
+	require.NoError(t, err)
 }
 
 func startTestAgent(t *testing.T, tunnels *agent.TunnelRegistry, envID string, handler http.Handler) string {
@@ -248,18 +150,17 @@ func createTestEnvironmentWithState(t *testing.T, db *database.DB, id, apiURL, s
 	t.Helper()
 
 	now := time.Now()
-	env := &Environment{
+	_, err := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          id,
 		CreatedAt:   now,
 		UpdatedAt:   &now,
 		Name:        "env-" + id,
-		ApiUrl:      apiURL,
+		ApiURL:      apiURL,
 		Status:      status,
 		Enabled:     true,
 		AccessToken: accessToken,
-	}
-
-	require.NoError(t, db.WithContext(t.Context()).Create(env).Error)
+	})
+	require.NoError(t, err)
 }
 
 func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariables(t *testing.T) {
@@ -269,33 +170,44 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 
 	createTestEnvironment(t, db, "env-delete-scoped", "http://scoped.example", nil)
 	createTestEnvironment(t, db, "env-keep", "http://keep.example", nil)
-	require.NoError(t, db.Create(&userInternal.User{ID: "federated-user", Username: "federated-user"}).Error)
-	require.NoError(t, db.Create(&testFederatedCredentialRow{
+	require.NoError(t, db.CreateUser(ctx, database.CreateUserParams{ID: "federated-user", Username: "federated-user", TimeFormat: types.TimeFormatAuto}))
+	require.NoError(t, db.SaveRole(ctx, database.SaveRoleParams{ID: "federated-role", Name: "federated-role", Permissions: database.StringSlice{}}))
+	require.NoError(t, db.SaveFederatedCredential(ctx, database.SaveFederatedCredentialParams{
 		ID:             "credential-scoped",
 		Name:           "scoped",
+		RoleID:         "federated-role",
 		IdentityUserID: "federated-user",
 		EnvironmentID:  new("env-delete-scoped"),
-	}).Error)
-	require.NoError(t, db.Create(&[]testGlobalVariableRow{
+		Audiences:      database.StringSlice{},
+	}))
+	for _, variable := range []database.CreateGlobalVariableParams{
 		{ID: "var-only-deleted", Key: "ONLY_DELETED"},
 		{ID: "var-shared", Key: "SHARED"},
 		{ID: "var-all", Key: "ALL", AllEnvironments: true},
-	}).Error)
-	require.NoError(t, db.Create(&[]testGlobalVariableEnvironmentRow{
+	} {
+		require.NoError(t, db.CreateGlobalVariable(ctx, variable))
+	}
+	for _, scope := range []database.CreateGlobalVariableEnvironmentParams{
 		{GlobalVariableID: "var-only-deleted", EnvironmentID: "env-delete-scoped"},
 		{GlobalVariableID: "var-shared", EnvironmentID: "env-delete-scoped"},
 		{GlobalVariableID: "var-shared", EnvironmentID: "env-keep"},
-	}).Error)
-	require.NoError(t, db.Create(&[]testProviderRow{
+	} {
+		require.NoError(t, db.CreateGlobalVariableEnvironment(ctx, scope))
+	}
+	for _, provider := range []database.CreateProviderParams{
 		{ID: "provider-only-deleted", Name: "only-deleted"},
 		{ID: "provider-shared", Name: "shared"},
 		{ID: "provider-all", Name: "all", AllEnvironments: true},
-	}).Error)
-	require.NoError(t, db.Create(&[]testProviderEnvironmentRow{
+	} {
+		require.NoError(t, db.CreateProvider(ctx, provider))
+	}
+	for _, scope := range []database.CreateProviderEnvironmentParams{
 		{ProviderID: "provider-only-deleted", EnvironmentID: "env-delete-scoped"},
 		{ProviderID: "provider-shared", EnvironmentID: "env-delete-scoped"},
 		{ProviderID: "provider-shared", EnvironmentID: "env-keep"},
-	}).Error)
+	} {
+		require.NoError(t, db.CreateProviderEnvironment(ctx, scope))
+	}
 
 	var invalidatedUserIDs []string
 	svc := NewEnvironmentService(EnvironmentServiceParams{
@@ -314,23 +226,28 @@ func TestEnvironmentService_DeleteEnvironment_RemovesScopedCredentialsAndVariabl
 	require.NoError(t, svc.DeleteEnvironment(ctx, "env-delete-scoped", nil, nil))
 	require.Equal(t, []string{"federated-user"}, invalidatedUserIDs)
 
-	var credentialCount, userCount int64
-	require.NoError(t, db.Model(&testFederatedCredentialRow{}).Count(&credentialCount).Error)
-	require.NoError(t, db.Model(&userInternal.User{}).Where("id = ?", "federated-user").Count(&userCount).Error)
+	credentialCount, err := db.CountFederatedCredentials(ctx, nil)
+	require.NoError(t, err)
+	userIDs, err := db.FindUserIDs(ctx, database.IDs{"federated-user"})
+	require.NoError(t, err)
 	require.Zero(t, credentialCount)
-	require.Zero(t, userCount)
+	require.Empty(t, userIDs)
 
-	var variableIDs []string
-	require.NoError(t, db.Model(&testGlobalVariableRow{}).Order("id").Pluck("id", &variableIDs).Error)
-	require.Equal(t, []string{"var-all", "var-shared"}, variableIDs)
+	variables, err := db.ListGlobalVariables(ctx)
+	require.NoError(t, err)
+	variableScopes := map[string]string{}
+	for _, variable := range variables {
+		variableScopes[variable.GlobalVariable.ID] = variable.EnvironmentIds
+	}
+	require.Equal(t, map[string]string{"var-all": "", "var-shared": "env-keep"}, variableScopes)
 
-	var scopes []testGlobalVariableEnvironmentRow
-	require.NoError(t, db.Find(&scopes).Error)
-	require.Equal(t, []testGlobalVariableEnvironmentRow{{GlobalVariableID: "var-shared", EnvironmentID: "env-keep"}}, scopes)
-
-	var providerIDs []string
-	require.NoError(t, db.Model(&testProviderRow{}).Order("id").Pluck("id", &providerIDs).Error)
-	require.Equal(t, []string{"provider-all", "provider-shared"}, providerIDs)
+	providers, err := db.ListProviders(ctx, nil)
+	require.NoError(t, err)
+	providerIDs := make([]string, 0, len(providers))
+	for _, provider := range providers {
+		providerIDs = append(providerIDs, provider.Provider.ID)
+	}
+	require.ElementsMatch(t, []string{"provider-all", "provider-shared"}, providerIDs)
 }
 
 func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {
@@ -355,11 +272,13 @@ func TestEnvironmentService_IsKnownAccessToken_TracksTokenWrites(t *testing.T) {
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.False(t, svc.IsKnownAccessToken(strings.Repeat("x", maxAccessTokenLength+1)))
 
-	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "env-known", "key-rotated", "rotated-token", "env-known", AgentKeyParams{}))
+	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
+	_, err := svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "env-known"}, "key-rotated", "rotated-token", AgentKeyParams{})
+	require.NoError(t, err)
 	require.True(t, svc.IsKnownAccessToken("seeded-token"))
 	require.True(t, svc.IsKnownAccessToken("rotated-token"))
 
-	_, err := svc.UpdateEnvironment(ctx, "env-known", map[string]any{"access_token": "updated-token"}, nil, nil)
+	_, err = svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "env-known"}, "key-rotated", "updated-token", AgentKeyParams{})
 	require.NoError(t, err)
 	require.False(t, svc.IsKnownAccessToken("rotated-token"))
 	require.True(t, svc.IsKnownAccessToken("updated-token"))
@@ -379,23 +298,17 @@ func createTestRegistry(t *testing.T, db *database.DB, id string) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	localRegistry := &registryInternal.ContainerRegistry{
-		BaseModel: database.BaseModel{
-			ID:        id,
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
-		URL:          "registry.example.com",
-		Username:     "registry-user",
-		Token:        encryptedToken,
-		Enabled:      true,
-		Insecure:     false,
-		RegistryType: registryInternal.RegistryTypeGeneric,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-
-	require.NoError(t, db.WithContext(t.Context()).Create(localRegistry).Error)
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+		ID:              id,
+		URL:             "registry.example.com",
+		Username:        "registry-user",
+		Token:           encryptedToken,
+		Enabled:         true,
+		RegistryType:    registryInternal.RegistryTypeGeneric,
+		RepositoryNames: database.StringSlice{},
+		CreatedAt:       now,
+		UpdatedAt:       &now,
+	}))
 }
 
 func createTestECRRegistry(t *testing.T, db *database.DB, id string) {
@@ -405,23 +318,18 @@ func createTestECRRegistry(t *testing.T, db *database.DB, id string) {
 	require.NoError(t, err)
 
 	now := time.Now()
-	localRegistry := &registryInternal.ContainerRegistry{
-		BaseModel: database.BaseModel{
-			ID:        id,
-			CreatedAt: now,
-			UpdatedAt: &now,
-		},
+	require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+		ID:                 id,
 		URL:                "123456789012.dkr.ecr.us-east-1.amazonaws.com",
 		Enabled:            true,
 		RegistryType:       registryInternal.RegistryTypeECR,
-		AWSAccessKeyID:     "AKIA1234567890EXAMPLE",
-		AWSSecretAccessKey: encryptedSecret,
-		AWSRegion:          "us-east-1",
+		AWSAccessKeyID:     new("AKIA1234567890EXAMPLE"),
+		AWSSecretAccessKey: &encryptedSecret,
+		AWSRegion:          new("us-east-1"),
+		RepositoryNames:    database.StringSlice{},
 		CreatedAt:          now,
-		UpdatedAt:          now,
-	}
-
-	require.NoError(t, db.WithContext(t.Context()).Create(localRegistry).Error)
+		UpdatedAt:          &now,
+	}))
 }
 
 func TestEnvironmentService_SyncRegistriesToRemoteEnvironments_SyncsEligibleRemotes(t *testing.T) {
@@ -634,20 +542,20 @@ func TestEnvironmentService_ReconcileAgentStatusesOnStartup(t *testing.T) {
 	err := svc.ReconcileAgentStatusesOnStartup(ctx)
 	require.NoError(t, err)
 
-	var agentOnline Environment
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-online").First(&agentOnline).Error)
+	agentOnline, err := db.GetEnvironment(ctx, "agent-online")
+	require.NoError(t, err)
 	require.Equal(t, string(EnvironmentStatusOffline), agentOnline.Status)
 
-	var agentError Environment
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-error").First(&agentError).Error)
+	agentError, err := db.GetEnvironment(ctx, "agent-error")
+	require.NoError(t, err)
 	require.Equal(t, string(EnvironmentStatusOffline), agentError.Status)
 
-	var agentPending Environment
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-pending").First(&agentPending).Error)
+	agentPending, err := db.GetEnvironment(ctx, "agent-pending")
+	require.NoError(t, err)
 	require.Equal(t, string(EnvironmentStatusPending), agentPending.Status)
 
-	var local Environment
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "0").First(&local).Error)
+	local, err := db.GetEnvironment(ctx, "0")
+	require.NoError(t, err)
 	require.Equal(t, string(EnvironmentStatusOnline), local.Status)
 }
 
@@ -672,8 +580,8 @@ func TestEnvironmentService_UpdateEnvironmentStatus_LeavesPendingAgentEnvAlone(t
 	// a manager-side reachability tick must NOT promote them.
 	require.NoError(t, svc.updateEnvironmentStatus(ctx, "agent-pending", string(EnvironmentStatusOnline)))
 
-	var env Environment
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "agent-pending").First(&env).Error)
+	env, err := db.GetEnvironment(ctx, "agent-pending")
+	require.NoError(t, err)
 	require.Equal(t, string(EnvironmentStatusPending), env.Status)
 	require.Nil(t, env.LastSeen)
 }
@@ -701,7 +609,8 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth", envID)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth", map[string]any{"access_token": newToken}, nil, nil)
+	require.NoError(t, db.SaveApiKey(ctx, database.SaveApiKeyParams{ID: "key-rotated"}))
+	_, err = svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "agent-auth"}, "key-rotated", newToken, AgentKeyParams{})
 	require.NoError(t, err)
 
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
@@ -720,66 +629,30 @@ func TestEnvironmentService_ResolveAgentEnvironmentByToken_CachesAndInvalidatesO
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth", envID)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth", map[string]any{"enabled": false}, nil, nil)
+	_, err = svc.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{ID: "agent-auth", Enabled: new(false)}, nil, nil)
 	require.NoError(t, err)
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, newToken)
 	require.Error(t, err)
 
-	require.NoError(t, svc.linkEnvironmentApiKey(ctx, "agent-auth", "key-rotated", "agent-token-rotated", "agent-auth", AgentKeyParams{}))
+	_, err = svc.linkEnvironmentApiKey(ctx, &database.Environment{ID: "agent-auth"}, "key-rotated", "agent-token-rotated", AgentKeyParams{})
+	require.NoError(t, err)
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)
 
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth", map[string]any{"enabled": true}, nil, nil)
+	_, err = svc.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{ID: "agent-auth", Enabled: new(true)}, nil, nil)
 	require.NoError(t, err)
 	envID, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.NoError(t, err)
 	require.Equal(t, "agent-auth", envID)
 
-	require.NoError(t, db.WithContext(ctx).Model(&Environment{}).Where("id = ?", "agent-auth").Update("enabled", false).Error)
+	_, err = db.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{ID: "agent-auth", Enabled: new(false)})
+	require.NoError(t, err)
 	svc.invalidateEnvironmentCache("agent-auth")
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
 	require.Error(t, err)
 
 	require.NoError(t, svc.DeleteEnvironment(ctx, "agent-auth", nil, nil))
 	_, err = svc.ResolveAgentEnvironmentByToken(ctx, "agent-token-rotated")
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid agent token")
-}
-
-func TestEnvironmentService_UpdateEnvironment_ClearingAccessTokenInvalidatesCache(t *testing.T) {
-	tunnels := agent.NewTunnelRegistry()
-	ctx := t.Context()
-	db := setupEnvironmentServiceTestDB(t)
-	svc := NewEnvironmentService(EnvironmentServiceParams{
-		Tunnels:         tunnels,
-		VariableSyncer:  &environmentTestVariableSyncer{},
-		DB:              db,
-		RemoteTransport: NewRemoteTransport(db, nil, tunnels),
-		EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
-		Config:          &config.Config{},
-		Ctx:             t.Context(),
-		Scheduler:       &environmentTestScheduler{},
-	})
-
-	oldToken := "agent-token-clear"
-	createTestEnvironmentWithState(t, db, "agent-auth-clear", "agent://auth-clear", string(EnvironmentStatusPending), &oldToken)
-
-	envID, err := svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
-	require.NoError(t, err)
-	require.Equal(t, "agent-auth-clear", envID)
-
-	_, err = svc.UpdateEnvironment(ctx, "agent-auth-clear", map[string]any{"access_token": nil}, nil, nil)
-	require.NoError(t, err)
-
-	_, tokenStillCached := svc.agentTokens.byToken.Peek(oldToken)
-	svc.agentTokens.mu.RLock()
-	_, reverseIndexStillCached := svc.agentTokens.byEnvID["agent-auth-clear"]
-	svc.agentTokens.mu.RUnlock()
-
-	require.False(t, tokenStillCached)
-	require.False(t, reverseIndexStillCached)
-
-	_, err = svc.ResolveAgentEnvironmentByToken(ctx, oldToken)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid agent token")
 }
@@ -803,7 +676,8 @@ func TestEnvironmentService_ResolveEventEnvironmentByAccessToken(t *testing.T) {
 	disabledToken := "disabled-token"
 	createNamedTestEnvironment(t, db, "env-enabled", "Enabled", "http://enabled.example", &enabledToken)
 	createNamedTestEnvironment(t, db, "env-disabled", "Disabled", "http://disabled.example", &disabledToken)
-	require.NoError(t, db.Model(&Environment{}).Where("id = ?", "env-disabled").Update("enabled", false).Error)
+	_, err := db.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{ID: "env-disabled", Enabled: new(false)})
+	require.NoError(t, err)
 
 	envID, err := svc.ResolveEventEnvironmentByAccessToken(ctx, enabledToken)
 	require.NoError(t, err)
@@ -848,10 +722,10 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_CreatesVisibleEnviro
 		Username:            localUser.Username,
 	}
 
-	createdEnv, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
+	createdEnv, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, "worker-1", createdEnv.Name)
-	require.Equal(t, "agent://swarm-node-node-1234567", createdEnv.ApiUrl)
+	require.Equal(t, "agent://swarm-node-node-1234567", createdEnv.ApiURL)
 	require.False(t, createdEnv.Hidden)
 	require.True(t, createdEnv.Enabled)
 	require.Equal(t, string(EnvironmentStatusPending), createdEnv.Status)
@@ -860,20 +734,21 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_CreatesVisibleEnviro
 	require.Nil(t, createdEnv.AccessToken)
 	require.Nil(t, createdEnv.ApiKeyID)
 
-	reusedEnv, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
+	reusedEnv, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, createdEnv.ID, reusedEnv.ID)
 
-	var childEnvironments []Environment
-	require.NoError(t, db.WithContext(ctx).
-		Where("parent_environment_id = ?", "manager-env").
-		Where("swarm_node_id = ?", "node-1234567890abcdef").
-		Find(&childEnvironments).Error)
+	childEnvironments, err := db.ListChildEnvironments(ctx, new("manager-env"))
+	require.NoError(t, err)
+	childEnvironments = slices.DeleteFunc(childEnvironments, func(child database.Environment) bool {
+		return kit.FromPtr(child.SwarmNodeID) != "node-1234567890abcdef"
+	})
 	require.Len(t, childEnvironments, 1)
 
-	var apiKeyCount int64
-	require.NoError(t, db.WithContext(ctx).Model(&apikeyInternal.ApiKey{}).Where("environment_id = ?", createdEnv.ID).Count(&apiKeyCount).Error)
-	require.Zero(t, apiKeyCount)
+	apiKeys, err := db.ListApiKeys(ctx, database.ListApiKeysParams{PageSize: math.MaxInt64})
+	require.NoError(t, err)
+	apiKeys = slices.DeleteFunc(apiKeys, func(key database.ApiKey) bool { return kit.FromPtr(key.EnvironmentID) != createdEnv.ID })
+	require.Empty(t, apiKeys)
 }
 
 func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRegistration(t *testing.T) {
@@ -890,20 +765,20 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRe
 		Ctx:             t.Context(),
 		Scheduler:       &environmentTestScheduler{},
 	})
-	legacy := &Environment{
+	legacy, err := db.CreateEnvironment(ctx, database.CreateEnvironmentParams{
 		ID:                  "legacy-agent",
 		Name:                "Legacy node agent",
-		ApiUrl:              "agent://legacy-node",
+		ApiURL:              "agent://legacy-node",
 		Status:              string(EnvironmentStatusOffline),
 		Enabled:             true,
 		Hidden:              true,
 		AccessToken:         new("legacy-agent-token"),
 		ParentEnvironmentID: new("manager-env"),
 		SwarmNodeID:         new("legacy-node"),
-	}
-	require.NoError(t, db.WithContext(ctx).Create(legacy).Error)
+	})
+	require.NoError(t, err)
 
-	reused, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
+	reused, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: "manager-env",
 		NodeID:              "legacy-node",
 		Hostname:            "legacy-host",
@@ -915,10 +790,11 @@ func TestEnvironmentService_EnsureSwarmNodeAgentEnvironment_ReusesLegacyHiddenRe
 	require.True(t, reused.Hidden, "legacy environment was unexpectedly converted to visible")
 	require.Equal(t, "legacy-agent-token", kit.FromPtr(reused.AccessToken))
 
-	var environments []Environment
-	require.NoError(t, db.WithContext(ctx).
-		Where("parent_environment_id = ? AND swarm_node_id = ?", "manager-env", "legacy-node").
-		Find(&environments).Error)
+	environments, err := db.ListChildEnvironments(ctx, new("manager-env"))
+	require.NoError(t, err)
+	environments = slices.DeleteFunc(environments, func(child database.Environment) bool {
+		return kit.FromPtr(child.SwarmNodeID) != "legacy-node"
+	})
 	require.Len(t, environments, 1)
 }
 
@@ -946,7 +822,7 @@ func TestEnvironmentService_RegenerateEnvironmentApiKey_TokenResolvesEndToEnd(t 
 	})
 	localUser := createTestEnvironmentServiceUser(t, ctx, userService, "swarm-resolve-admin")
 
-	env, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
+	env, _, err := svc.EnsureSwarmNodeAgentEnvironment(ctx, SwarmNodeAgentEnvironmentParams{
 		ParentEnvironmentID: "manager-env-resolve",
 		NodeID:              "node-resolve-1234567890",
 		Hostname:            "resolve-host",
@@ -980,9 +856,10 @@ func TestEnvironmentService_RegenerateEnvironmentApiKey_TokenResolvesEndToEnd(t 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "invalid agent token")
 
-	var apiKeyCount int64
-	require.NoError(t, db.WithContext(ctx).Model(&apikeyInternal.ApiKey{}).Where("environment_id = ?", env.ID).Count(&apiKeyCount).Error)
-	require.Equal(t, int64(1), apiKeyCount)
+	apiKeys, err := db.ListApiKeys(ctx, database.ListApiKeysParams{PageSize: math.MaxInt64})
+	require.NoError(t, err)
+	apiKeys = slices.DeleteFunc(apiKeys, func(key database.ApiKey) bool { return kit.FromPtr(key.EnvironmentID) != env.ID })
+	require.Len(t, apiKeys, 1)
 }
 
 func TestEnvironmentService_BindSwarmNodeEnvironment_PreservesVisibleEnvironmentToken(t *testing.T) {
@@ -991,6 +868,7 @@ func TestEnvironmentService_BindSwarmNodeEnvironment_PreservesVisibleEnvironment
 	db := setupEnvironmentServiceTestDB(t)
 	token := "existing-agent-token"
 	createTestEnvironment(t, db, "visible-env", "http://visible.example", &token)
+	createTestEnvironment(t, db, "manager-env", "agent://manager-env", nil)
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		VariableSyncer:  &environmentTestVariableSyncer{},
@@ -1022,6 +900,8 @@ func TestEnvironmentService_BindSwarmNodeEnvironment_RequiresExplicitRebind(t *t
 	ctx := t.Context()
 	db := setupEnvironmentServiceTestDB(t)
 	createTestEnvironment(t, db, "visible-env", "http://visible.example", nil)
+	createTestEnvironment(t, db, "manager-a", "agent://manager-a", nil)
+	createTestEnvironment(t, db, "manager-b", "agent://manager-b", nil)
 	svc := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		VariableSyncer:  &environmentTestVariableSyncer{},
@@ -1062,16 +942,19 @@ func TestEnvironmentService_ListMethods_ExcludeHiddenEnvironments(t *testing.T) 
 
 	createTestEnvironment(t, db, "0", "http://localhost:3552", nil)
 	createNamedTestEnvironment(t, db, "env-visible", "Visible Remote", "http://visible.example", new("visible-token"))
-	createNamedTestEnvironment(t, db, "env-hidden", "Hidden Node Agent", "agent://swarm-node-hidden", new("hidden-token"))
-
-	require.NoError(t, db.WithContext(ctx).
-		Model(&Environment{}).
-		Where("id = ?", "env-hidden").
-		Updates(map[string]any{
-			"hidden":                true,
-			"parent_environment_id": "0",
-			"swarm_node_id":         "node-hidden",
-		}).Error)
+	_, err := db.CreateEnvironment(ctx, database.CreateEnvironmentParams{
+		ID:                  "env-hidden",
+		CreatedAt:           time.Now(),
+		Name:                "Hidden Node Agent",
+		ApiURL:              "agent://swarm-node-hidden",
+		Status:              string(EnvironmentStatusOnline),
+		Enabled:             true,
+		AccessToken:         new("hidden-token"),
+		Hidden:              true,
+		ParentEnvironmentID: new("0"),
+		SwarmNodeID:         new("node-hidden"),
+	})
+	require.NoError(t, err)
 
 	listedEnvironments, _, err := svc.ListEnvironmentsPaginated(ctx, pagination.QueryParams{
 		Start: 0, Limit: 20,
@@ -1149,22 +1032,9 @@ func (s *environmentTestScheduler) Submit(_ context.Context, request types.Sched
 
 func setupSyncDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sync.db")), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(
-		t,
-		db.AutoMigrate(
-			&Environment{},
-			&registryInternal.ContainerRegistry{},
-			&gitrepoInternal.GitRepository{},
-			&destinationInternal.RemoteDestination{},
-		),
-	)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{EncryptionKey: "test-encryption-key-for-testing-32bytes-min", Environment: "test"})
-	return &database.DB{DB: db}
+	return db
 }
 
 func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
@@ -1177,11 +1047,12 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 				calls.Add(1)
 				_, _ = w.Write([]byte(`{"success":true}`))
 			})
-			require.NoError(t, db.Create(&Environment{
+			_, err := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 				ID:          "remote",
-				ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
+				ApiURL:      startTestAgent(t, tunnels, "remote", agentHandler),
 				AccessToken: new("agent-token"),
-			}).Error)
+			})
+			require.NoError(t, err)
 			service := NewEnvironmentService(EnvironmentServiceParams{
 				Tunnels:         tunnels,
 				VariableSyncer:  &environmentTestVariableSyncer{},
@@ -1195,32 +1066,36 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 			var syncResource func(context.Context, string) error
 			switch kind {
 			case "registry token", "ECR secret":
-				require.NoError(t, db.Create(&registryInternal.ContainerRegistry{
+				require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
 					ID:                 "bad-credential",
 					URL:                "registry.example.com",
 					Token:              "invalid-ciphertext",
 					RegistryType:       kit.Ternary(kind == "ECR secret", registryInternal.RegistryTypeECR, registryInternal.RegistryTypeGeneric),
-					AWSSecretAccessKey: kit.Ternary(kind == "ECR secret", "invalid-ciphertext", ""),
-				}).Error)
+					AWSSecretAccessKey: new(kit.Ternary(kind == "ECR secret", "invalid-ciphertext", "")),
+					RepositoryNames:    database.StringSlice{},
+					CreatedAt:          time.Now(),
+				}))
 				syncResource = service.SyncRegistriesToEnvironment
 			case "repository token", "repository SSH key":
-				require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
+				require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
 					ID:     "bad-credential",
 					Name:   "Repository",
 					URL:    "https://example.com/repo.git",
-					Token:  kit.Ternary(kind == "repository token", "invalid-ciphertext", ""),
-					SSHKey: kit.Ternary(kind == "repository token", "", "invalid-ciphertext"),
-				}).Error)
+					Token:  new(kit.Ternary(kind == "repository token", "invalid-ciphertext", "")),
+					SSHKey: new(kit.Ternary(kind == "repository token", "", "invalid-ciphertext")),
+				}))
 				syncResource = service.SyncRepositoriesToEnvironment
 			case "S3 secret":
-				require.NoError(t, db.Create(&destinationInternal.RemoteDestination{
+				require.NoError(t, db.SaveRemoteDestination(t.Context(), database.SaveRemoteDestinationParams{
 					ID:              "bad-credential",
 					Name:            "Backup",
+					Type:            types.RemoteDestinationTypeS3,
 					SecretAccessKey: "invalid-ciphertext",
-				}).Error)
+					CreatedAt:       time.Now(),
+				}))
 				syncResource = service.SyncRemoteDestinationsToEnvironment
 			}
-			err := syncResource(t.Context(), "remote")
+			err = syncResource(t.Context(), "remote")
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "bad-credential")
 			require.Error(t, errors.Unwrap(err))
@@ -1232,12 +1107,12 @@ func TestSyncCredentialDecryptionAbortsSnapshot(t *testing.T) {
 func TestSyncRepositoriesPreservesEmptyCredentials(t *testing.T) {
 	tunnels := agent.NewTunnelRegistry()
 	db := setupSyncDB(t)
-	require.NoError(t, db.Create(&gitrepoInternal.GitRepository{
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
 		ID:       "public-repo",
 		Name:     "Public",
 		URL:      "https://example.com/public.git",
 		AuthType: "none",
-	}).Error)
+	}))
 	agentHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload types.GitRepositorySyncRequest
 		if err := json.UnmarshalRead(r.Body, &payload); err != nil {
@@ -1250,11 +1125,12 @@ func TestSyncRepositoriesPreservesEmptyCredentials(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"success":true}`))
 	})
-	require.NoError(t, db.Create(&Environment{
+	_, err := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          "remote",
-		ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
+		ApiURL:      startTestAgent(t, tunnels, "remote", agentHandler),
 		AccessToken: new("token"),
-	}).Error)
+	})
+	require.NoError(t, err)
 	service := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		VariableSyncer:  &environmentTestVariableSyncer{},
@@ -1285,18 +1161,24 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 	})
 	token, err := crypto.Encrypt("secret")
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&registryInternal.ContainerRegistry{
-		ID:           "ghcr",
-		URL:          "ghcr.io",
-		Username:     "user",
-		Token:        token,
-		RegistryType: registryInternal.RegistryTypeGeneric,
-	}).Error)
-	require.NoError(t, db.Create(&Environment{
+	changeRegistry := func(url string) {
+		require.NoError(t, db.SaveContainerRegistry(t.Context(), database.SaveContainerRegistryParams{
+			ID:              "ghcr",
+			URL:             url,
+			Username:        "user",
+			Token:           token,
+			RegistryType:    registryInternal.RegistryTypeGeneric,
+			RepositoryNames: database.StringSlice{},
+			CreatedAt:       time.Now(),
+		}))
+	}
+	changeRegistry("ghcr.io")
+	_, err = db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          "remote",
-		ApiUrl:      startTestAgent(t, tunnels, "remote", agentHandler),
+		ApiURL:      startTestAgent(t, tunnels, "remote", agentHandler),
 		AccessToken: new("agent-token"),
-	}).Error)
+	})
+	require.NoError(t, err)
 	service := NewEnvironmentService(EnvironmentServiceParams{
 		Tunnels:         tunnels,
 		DB:              db,
@@ -1308,9 +1190,6 @@ func TestSyncSkipsUnchangedPayloadUntilForgotten(t *testing.T) {
 		Scheduler:       &environmentTestScheduler{},
 	})
 	localSync := func() error { return service.SyncRegistriesToEnvironment(t.Context(), "remote") }
-	changeRegistry := func(url string) {
-		require.NoError(t, db.Model(&registryInternal.ContainerRegistry{}).Where("id = ?", "ghcr").Update("url", url).Error)
-	}
 
 	require.NoError(t, localSync())
 	require.NoError(t, localSync())

@@ -3,17 +3,13 @@ package variable
 import (
 	"context"
 	"encoding/json/v2"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/fs"
 	"kit.getarcane.app/sys/crypto"
@@ -22,12 +18,12 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
-	"getarcane.dev/arcane/v3/internal/variable/children/provider"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -64,22 +60,7 @@ func newSettingsServiceForVariableTest(t testing.TB, ctx context.Context, db *da
 func setupVariableServiceTest(t *testing.T, environments environmentInternal.RemoteProxy) (*VariableService, *database.DB, string) {
 	t.Helper()
 
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.NewReplacer("/", "_", " ", "_").Replace(t.Name()))
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(
-		&GlobalVariable{},
-		&provider.Provider{},
-		&environmentInternal.Environment{},
-		&kvInternal.KVEntry{},
-		&settingsInternal.SettingVariable{},
-	))
-
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	sqlDB.SetMaxOpenConns(1)
-	sqlDB.SetMaxIdleConns(1)
+	db := databaseTesting.New(t)
 
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
@@ -87,33 +68,33 @@ func setupVariableServiceTest(t *testing.T, environments environmentInternal.Rem
 	})
 
 	projectsDir := t.TempDir()
-	dbWrap := &database.DB{DB: db}
-	settingsSvc, err := newSettingsServiceForVariableTest(t, t.Context(), dbWrap)
+	settingsSvc, err := newSettingsServiceForVariableTest(t, t.Context(), db)
 	require.NoError(t, err)
 	require.NoError(t, settingsSvc.UpdateSetting(t.Context(), "projectsDirectory", projectsDir))
 
-	createVariableTestEnvironment(t, dbWrap, "0")
+	createVariableTestEnvironment(t, db, "0")
 	t.Cleanup(func() { projects.SetRuntimeGlobalEnv(nil, nil) })
 	service := NewVariableService(VariableServiceParams{
-		DB:              dbWrap,
-		DockerService:   dockerInternal.NewDockerClientService(t.Context(), dbWrap, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
+		DB:              db,
+		DockerService:   dockerInternal.NewDockerClientService(t.Context(), db, settingsSvc, dockerInternal.ClientServiceOptions{LocalDockerDisabled: true}),
 		Environments:    environments,
 		Tunnels:         agent.NewTunnelRegistry(),
 		SettingsService: settingsSvc,
-		KVService:       kvInternal.NewKVService(dbWrap),
+		KVService:       kvInternal.NewKVService(db),
 	})
-	return service, dbWrap, projectsDir
+	return service, db, projectsDir
 }
 
 func createVariableTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:      id,
 		Name:    "env-" + id,
-		ApiUrl:  "http://env-" + id,
+		ApiURL:  "http://env-" + id,
 		Status:  "online",
 		Enabled: true,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 }
 
 func TestCreateVariable_SecretEncryptedAtRestAndRedactedOnList(t *testing.T) {
@@ -129,8 +110,8 @@ func TestCreateVariable_SecretEncryptedAtRestAndRedactedOnList(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, created.Value, "mutation response must not echo the secret value")
 
-	var stored GlobalVariable
-	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotEqual(t, "super-secret", stored.Value, "secret must not be stored as plaintext")
 	decrypted, err := crypto.Decrypt(stored.Value)
 	require.NoError(t, err)
@@ -148,15 +129,15 @@ func TestUpdateVariable_OmittedSecretValuePreservesCiphertextAndRedactsResponse(
 	ctx := t.Context()
 	created := createMaterializedSecretVariable(t, service)
 
-	var before GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&before, "id = ?", created.ID).Error)
+	before, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	updated, err := service.UpdateVariable(ctx, created.ID, types.GlobalVariable{Key: "RENAMED_API_TOKEN"}, map[string]bool{"key": true})
 	require.NoError(t, err)
 	require.True(t, updated.IsSecret)
 	require.Empty(t, updated.Value)
 
-	var after GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&after, "id = ?", created.ID).Error)
+	after, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	require.Equal(t, before.Value, after.Value, "omitting value must preserve the stored ciphertext")
 	decrypted, err := crypto.Decrypt(after.Value)
 	require.NoError(t, err)
@@ -183,8 +164,8 @@ func TestUpdateVariable_SecretToPlainRequiresReplacementValue(t *testing.T) {
 	require.False(t, updated.IsSecret)
 	require.Equal(t, replacement, updated.Value)
 
-	var stored GlobalVariable
-	require.NoError(t, db.WithContext(ctx).First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetGlobalVariableForUpdate(ctx, created.ID)
+	require.NoError(t, err)
 	require.False(t, stored.IsSecret)
 	require.Equal(t, replacement, stored.Value)
 }
@@ -344,14 +325,15 @@ func TestSyncEnvironment_LegacyAgentOmitsBuiltinsAndDefaultFlags(t *testing.T) {
 	})
 	ctx := t.Context()
 	token := "agent-token"
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          "env-agent",
 		Name:        "Agent",
-		ApiUrl:      "agent://env-agent",
+		ApiURL:      "agent://env-agent",
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 
 	registered, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
 		Conn:          agent.NewGRPCManagerTunnelConn(nil),
@@ -408,14 +390,15 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 			return json.Unmarshal([]byte(`{"success":true,"data":{"message":"updated"}}`), response)
 		},
 	})
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          "env-agent",
 		Name:        "Agent",
-		ApiUrl:      "agent://env-agent",
+		ApiURL:      "agent://env-agent",
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	registered, err := service.tunnels.RegisterSession(t.Context(), agent.NewAgentTunnel(agent.AgentTunnelConfig{
 		Conn:          agent.NewGRPCManagerTunnelConn(nil),
 		EnvironmentID: "env-agent",
@@ -479,7 +462,6 @@ func (p *variableTestRemoteProxy) ListEnabledRemoteEnvironmentIDs(context.Contex
 
 func TestRefreshWorkflowDefinition(t *testing.T) {
 	svc, db, _ := setupVariableServiceTest(t, &variableTestRemoteProxy{})
-	require.NoError(t, db.AutoMigrate(&activityInternal.Activity{}, &activityInternal.ActivityMessage{}))
 	harness := flowtest.New(t, activityInternal.NewActivityService(db, nil))
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine))
 	flowtest.AssertDefinitions(t, harness)

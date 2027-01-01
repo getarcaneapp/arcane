@@ -8,15 +8,13 @@ import (
 	"testing"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/database"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
@@ -37,28 +35,22 @@ func serveSecrets(w http.ResponseWriter, r *http.Request) {
 
 func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	ctx := t.Context()
-	db, err := gorm.Open(sqlite.Open("file:provider-test?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&Provider{}, &environmentInternal.Environment{}))
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	sqlDB.SetMaxOpenConns(1)
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 		Environment:   "test",
 	})
-	dbWrap := &database.DB{DB: db}
-	require.NoError(t, dbWrap.Create(&environmentInternal.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:      "1",
 		Name:    "one",
-		ApiUrl:  "http://one",
+		ApiURL:  "http://one",
 		Enabled: true,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	server := httptest.NewServer(http.HandlerFunc(serveSecrets))
 	t.Cleanup(server.Close)
 	service := NewService(ServiceParams{
-		DB:           dbWrap,
+		DB:           db,
 		HTTPClient:   server.Client(),
 		DockerClient: unavailableDocker,
 		Reschedule:   func(context.Context, string, string) {},
@@ -121,7 +113,7 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrContainerKindDenied)
 
-	defaultService := NewService(ServiceParams{DB: dbWrap, DockerClient: unavailableDocker})
+	defaultService := NewService(ServiceParams{DB: db, DockerClient: unavailableDocker})
 	loopbackResult, err := defaultService.Test(ctx, TestRequest{
 		Permissions: providerPerms,
 		Input: types.ProviderTestInput{
@@ -147,8 +139,8 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	require.Equal(t, []string{"APP_DB_PASSWORD"}, preview.Keys)
 	require.Equal(t, 2, preview.SkippedKeyCount)
 
-	var stored Provider
-	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetProvider(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotContains(t, stored.Credentials, "secret-token")
 
 	layers, unavailable, err := service.EffectiveLayers(ctx, "1")

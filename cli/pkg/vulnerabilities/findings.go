@@ -120,7 +120,7 @@ func newScansCmd() *cobra.Command {
 							name = image.RepoTags[0]
 						}
 						scan := kit.FromPtr(data.Summaries[image.ID])
-						rows[i] = []string{name, cmp.Or(string(scan.Status), "not scanned"), output.Time(scan.ScanTime), "", "", "", "", ""}
+						rows[i] = []string{name, cmp.Or(string(scan.Status), "not scanned"), output.Time(*cmp.Or(scan.CompletedAt, &scan.ScanTime)), "", "", "", "", ""}
 						if scan.Summary != nil && hasResults(scan) {
 							for column, count := range []int{scan.Summary.Critical, scan.Summary.High, scan.Summary.Medium, scan.Summary.Low, scan.Summary.Total} {
 								rows[i][column+3] = strconv.Itoa(count)

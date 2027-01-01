@@ -24,8 +24,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -39,14 +37,13 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
-	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
-	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -58,7 +55,7 @@ import (
 
 type (
 	swarmTaskTransport struct {
-		inspections atomic.Int32
+		requests atomic.Int32
 	}
 
 	quadletTestSystemd struct {
@@ -247,13 +244,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 
 func setupProjectTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&projectInternal.Project{}, &settingsInternal.SettingVariable{}, &imageupdateInternal.ImageUpdateRecord{}, &eventInternal.Event{}, &kvInternal.KVEntry{}))
-	return &database.DB{DB: db}
+	return databaseTesting.New(t)
 }
 
 func TestApplyEditPreservesUnmanagedSettings(t *testing.T) {
@@ -518,10 +509,10 @@ func TestRecreateContainerDaemonCorrelation(t *testing.T) {
 				if path == "/containers/new-id/start" {
 					id = "new-id"
 				}
-				if !events.ShouldSuppressDaemonEvent("container", id, name, "") {
+				if !events.Correlation.ShouldSuppress("container", id, name, "") {
 					t.Errorf("missing correlation before Docker mutation %s", path)
 				}
-				if events.ShouldSuppressDaemonEvent("container", "unrelated", "other", "") {
+				if events.Correlation.ShouldSuppress("container", "unrelated", "other", "") {
 					t.Errorf("unrelated container suppressed during %s", path)
 				}
 				observed <- path
@@ -596,8 +587,8 @@ func TestRecreateContainerDaemonCorrelation(t *testing.T) {
 					<-observed,
 				},
 			)
-			require.True(t, events.ShouldSuppressDaemonEvent("container", "old-id", "", ""))
-			require.True(t, events.ShouldSuppressDaemonEvent("container", "new-id", "", ""))
+			require.True(t, events.Correlation.ShouldSuppress("container", "old-id", "", ""))
+			require.True(t, events.Correlation.ShouldSuppress("container", "new-id", "", ""))
 			journals, err := kvService.ListByPrefix(t.Context(), redeployJournalKeyPrefix)
 			require.NoError(t, err)
 			require.Empty(t, journals)
@@ -820,12 +811,12 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 }
 
 func (s *swarmTaskTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.requests.Add(1)
 	w := httptest.NewRecorder()
 	if dockerTestPath(r.URL.Path) == "/containers/json" {
 		_, _ = w.WriteString("[]")
 		return w.Result(), nil
 	}
-	s.inspections.Add(1)
 	id := strings.TrimSuffix(strings.TrimPrefix(dockerTestPath(r.URL.Path), "/containers/"), "/json")
 	project := "app"
 	switch id {
@@ -848,9 +839,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&projectInternal.Project{ID: "p1", Name: "app"}).Error)
-	var queries atomic.Int32
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_projects", func(*gorm.DB) { queries.Add(1) }))
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{ID: "p1", Name: "app"}))
 	svc := &ContainerService{db: db, dockerService: newSettingsDockerService(t, client)}
 	ps := authz.NewPermissionSet()
 	ps.AddResource("env", authz.ResourceTypeProject, "p1", authz.PermContainersRead)
@@ -859,8 +848,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	hostnames, err := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", "b", "a"})
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"a": "host-a", "b": "host-b"}, hostnames)
-	require.Equal(t, int32(2), transport.inspections.Load())
-	require.Equal(t, int32(1), queries.Load())
+	require.Equal(t, int32(3), transport.requests.Load(), "one access check and one inspection per container")
 
 	for _, id := range []string{"denied", "missing"} {
 		result, lookupErr := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", id})
@@ -1346,7 +1334,7 @@ func TestContainerMutationsRefuseQuadletContainers(t *testing.T) {
 func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	db := setupProjectTestDB(t)
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.SaveImageUpdateParams{
 		{ID: "shared", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"},
 		{ID: "container::first", PolicyKey: imageref.UpdatePolicyKey("app:1.2.3", tagLabels), ContainerID: "first", ImageID: "shared", HasUpdate: true, UpdateType: "tag"},
 		{
@@ -1361,7 +1349,7 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 			UpdateType:  "tag",
 		},
 	}
-	require.NoError(t, db.Create(&records).Error)
+	require.NoError(t, db.InsertRows(t.Context(), (*database.Queries).SaveImageUpdate, records))
 	service := &ContainerService{imageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB: db,
 	})}
@@ -1397,13 +1385,7 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *dockerInternal.DockerClientService {
 	t.Helper()
 
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&settingsInternal.SettingVariable{}))
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,

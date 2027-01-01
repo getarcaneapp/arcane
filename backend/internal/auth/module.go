@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -19,7 +20,7 @@ type (
 		service                *AuthService
 		user                   *userInternal.UserService
 		settings               *settingsInternal.SettingsService
-		beginMFAAuthentication func(context.Context, string, types.SessionMeta, string) (*types.MFAChallenge, error)
+		beginMFAAuthentication func(context.Context, *database.User, types.SessionMeta, string) (*types.MFAChallenge, error)
 	}
 )
 
@@ -31,7 +32,7 @@ func New(
 	settingsService *settingsInternal.SettingsService,
 	beginMFAAuthentication func(
 		context.Context,
-		string,
+		*database.User,
 		types.SessionMeta,
 		string,
 	) (

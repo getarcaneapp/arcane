@@ -9,8 +9,6 @@ import (
 
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/builds/api"
 	"kit.getarcane.app/sys/crypto"
@@ -19,10 +17,10 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	git "getarcane.dev/arcane/v3/pkg/gitutil"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -75,40 +73,36 @@ func TestBuildService_ResolveBuildRequest_ProbesAndClonesRemoteGitContextWithout
 }
 
 func TestBuildService_ResolveBuildRequest_UsesSavedGitCredentials(t *testing.T) {
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
+	db := databaseTesting.New(t)
 	crypto.InitEncryption(crypto.Config{
 		Environment:   string(config.AppEnvironmentTest),
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 	})
-	db := &database.DB{DB: gormDB}
 
 	repoService := gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
 		DB:                    db,
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
+		ID:                     "private-http",
 		Name:                   "private-http",
 		URL:                    "https://github.com/getarcaneapp/private-build.git",
 		AuthType:               "http",
-		Username:               "builder",
-		Token:                  encryptSecretForTest(t, "token-123"),
+		Username:               new("builder"),
+		Token:                  new(encryptSecretForTest(t, "token-123")),
 		SSHHostKeyVerification: "accept_new",
 		Enabled:                true,
-	})
-	createTestGitRepository(t, db, gitrepoInternal.GitRepository{
+	}))
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
+		ID:                     "private-ssh",
 		Name:                   "private-ssh",
 		URL:                    "git@github.com:getarcaneapp/private-ssh.git",
 		AuthType:               "ssh",
-		SSHKey:                 encryptSecretForTest(t, "ssh-private-key"),
+		SSHKey:                 new(encryptSecretForTest(t, "ssh-private-key")),
 		SSHHostKeyVerification: "strict",
 		Enabled:                true,
-	})
+	}))
 
 	t.Run("http auth", func(t *testing.T) {
 		svc := &BuildService{
@@ -180,8 +174,7 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			db, err := setupBuildHistoryTestDB()
-			require.NoError(t, err)
+			db := databaseTesting.New(t)
 
 			built := false
 			svc := &BuildService{
@@ -198,7 +191,7 @@ func TestBuildService_BuildImage_PushRequiresImagesPushPermission(t *testing.T) 
 				ctx = context.WithValue(ctx, middleware.ContextKeyUserPermissions, tt.permissions)
 			}
 
-			_, err = svc.BuildImage(ctx, "0", types.BuildRequest{
+			_, err := svc.BuildImage(ctx, "0", types.BuildRequest{
 				ContextDir: "/builds/demo",
 				Dockerfile: "Dockerfile",
 				Tags:       []string{"registry.example.com/demo:test"},
@@ -232,75 +225,43 @@ func (b testBuildRecorder) BuildImage(_ context.Context, req api.BuildRequest, _
 }
 
 func TestBuildService_TagPolicy_OverridesOnlyTagsOfRecordedSourceBuilds(t *testing.T) {
-	db, err := setupBuildHistoryTestDB()
-	require.NoError(t, err)
-	require.NoError(t, db.WithContext(t.Context()).Create(&ImageBuild{
-		ID:            "git-build",
-		EnvironmentID: "0",
-		Status:        ImageBuildStatusSuccess,
-		ContextDir:    "https://github.com/getarcaneapp/example.git#main",
-		Tags:          database.StringSlice{"app:1.2.3"},
-	}).Error)
+	db := databaseTesting.New(t)
 	svc := &BuildService{db: db}
+	buildID, err := svc.createBuildRecord(t.Context(), "0", types.BuildRequest{
+		ContextDir: "https://github.com/getarcaneapp/example.git#main",
+		Tags:       []string{"app:1.2.3"},
+	}, nil)
+	require.NoError(t, err)
+	require.NoError(t, svc.completeBuildRecord(t.Context(), database.CompleteImageBuildParams{ID: buildID, Status: ImageBuildStatusSuccess}))
 	stamped := map[string]string{
 		labels.LabelUpdateStrategy:   "tag",
-		imageref.SourceBuildLabel:    "git-build",
+		imageref.SourceBuildLabel:    buildID,
 		imageref.SourceRevisionLabel: "0123456789abcdef",
 	}
 
-	queries := 0
-	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("count_source_builds", func(*gorm.DB) {
-		queries++
-	}))
 	ctx := WithSourceBuildCache(t.Context())
 	assert.Equal(t, "digest", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	require.NoError(t, svc.completeBuildRecord(t.Context(), database.CompleteImageBuildParams{ID: buildID, Status: ImageBuildStatusFailed}))
 	// An image built from the stamped base inherits its labels but is not a tag of its build.
 	assert.Equal(t, "tag", svc.TagPolicy(ctx, "registry.example.com/derived:2.0.0", stamped).Strategy)
 	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(ctx), "app:1.2.3", stamped).Strategy)
-	assert.Equal(t, 1, queries)
+	ctx = WithSourceBuildCache(t.Context())
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	require.NoError(t, svc.completeBuildRecord(t.Context(), database.CompleteImageBuildParams{ID: buildID, Status: ImageBuildStatusSuccess}))
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
+	assert.Equal(t, "digest", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
 	stamped[imageref.SourceBuildLabel] = "other-environment-build"
-	for range 2 {
-		assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
-	}
-	assert.Equal(t, 2, queries)
-	assert.Equal(t, "tag", svc.TagPolicy(WithSourceBuildCache(t.Context()), "app:1.2.3", stamped).Strategy)
-	assert.Equal(t, 3, queries)
-}
-
-func setupBuildHistoryTestDB() (*database.DB, error) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		return nil, err
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, err
-	}
-	sqlDB.SetMaxOpenConns(1)
-	if autoMigrateErr := db.AutoMigrate(&ImageBuild{}, &eventInternal.Event{}, &settingsInternal.SettingVariable{}); autoMigrateErr != nil {
-		return nil, autoMigrateErr
-	}
-	return &database.DB{DB: db}, nil
+	assert.Equal(t, "tag", svc.TagPolicy(ctx, "app:1.2.3", stamped).Strategy)
 }
 
 func newEmptyGitRepositoryService(t *testing.T) *gitrepoInternal.GitRepositoryService {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&gitrepoInternal.GitRepository{}))
+	db := databaseTesting.New(t)
 	return gitrepoInternal.NewGitRepositoryService(gitrepoInternal.GitRepositoryServiceParams{
-		DB:                    &database.DB{DB: gormDB},
+		DB:                    db,
 		WorkDir:               t.TempDir(),
 		CheckRemoteReferences: func(context.Context, string) error { return nil },
 	})
-}
-
-func createTestGitRepository(t *testing.T, db *database.DB, repository gitrepoInternal.GitRepository) {
-	t.Helper()
-	require.NoError(t, db.WithContext(t.Context()).Create(&repository).Error)
 }
 
 func encryptSecretForTest(t *testing.T, value string) string {

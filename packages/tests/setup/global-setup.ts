@@ -57,9 +57,11 @@ async function globalSetup() {
 			try {
 				execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' });
 			} catch {
+				const source = image === 'ghcr.io/getarcaneapp/tools:latest' ? 'getarcaneapp/tools:latest' : image;
 				for (let attempt = 1; ; attempt++) {
 					try {
-						execFileSync('docker', ['pull', image], { stdio: 'inherit' });
+						execFileSync('docker', ['pull', source], { stdio: 'inherit' });
+						if (source !== image) execFileSync('docker', ['tag', source, image], { stdio: 'inherit' });
 						break;
 					} catch (error) {
 						if (attempt === 5) throw error;

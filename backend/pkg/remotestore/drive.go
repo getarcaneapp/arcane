@@ -44,7 +44,7 @@ type (
 		Name     string   `json:"name,omitempty"`
 		MimeType string   `json:"mimeType,omitempty"`
 		Parents  []string `json:"parents,omitempty"`
-		Size     int64    `json:"size,omitempty,string"`
+		Size     int64    `json:"size,omitzero,string"`
 	}
 
 	googleDriveError struct {

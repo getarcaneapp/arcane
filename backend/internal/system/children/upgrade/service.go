@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/containerd/errdefs"
 	"github.com/distribution/reference"
@@ -155,7 +157,7 @@ type (
 	progressSink struct {
 		savedAt   time.Time
 		service   *Service
-		job       *UpgradeJob
+		job       *database.UpgradeJob
 		baseLogs  []string
 		index     int
 		keepStage bool
@@ -188,10 +190,9 @@ const (
 )
 
 var (
-	upgradeLogName           = regexp.MustCompile(`^arcane-upgrade-\d+\.log$`)
-	exactReleaseTag          = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+].*)?$`)
-	activeUpgradeJobStatuses = []UpgradeJobStatus{UpgradeJobStatusPendingRestart, UpgradeJobStatusRunning}
-	errUpgradeJobInProgress  = common.Classify(common.ErrUpgradeJobInProgress, errors.New("an upgrade job is already in progress"))
+	upgradeLogName          = regexp.MustCompile(`^arcane-upgrade-\d+\.log$`)
+	exactReleaseTag         = regexp.MustCompile(`^v?\d+\.\d+\.\d+(?:[-+].*)?$`)
+	errUpgradeJobInProgress = common.Classify(common.ErrUpgradeJobInProgress, errors.New("an upgrade job is already in progress"))
 )
 
 func NewService(p ServiceParams) *Service {
@@ -735,19 +736,19 @@ func resolveSelfUpgradeTargetImage(currentImageRef string, info *types.VersionIn
 	return withTag.String(), nil
 }
 
-func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environmentIDs []string) (*UpgradeJob, error) {
+func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environmentIDs []string) (*database.UpgradeJob, error) {
 	// Closes the in-process check-then-create window (e.g. a double-click); the job row is the durable guard.
 	if !s.startingJob.CompareAndSwap(false, true) {
 		return nil, errUpgradeJobInProgress
 	}
 	defer s.startingJob.Store(false)
 
-	active, err := s.FindUpgradeJob(ctx, "status IN ?", activeUpgradeJobStatuses)
-	if err != nil {
-		return nil, fmt.Errorf("check for active upgrade job: %w", err)
-	}
-	if active != nil {
+	_, err := s.db.GetActiveUpgradeJob(ctx)
+	if err == nil {
 		return nil, errUpgradeJobInProgress
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("check for active upgrade job: %w", err)
 	}
 
 	remotes, err := s.environments.ListRemoteEnvironments(ctx)
@@ -774,7 +775,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 		}
 	}
 	info := s.versionService.GetAppVersionInfo(ctx, false)
-	results, err := seedUpgradeResults(environmentIDs, UpgradeJobResult{
+	results, err := seedUpgradeResults(environmentIDs, types.UpgradeJobResult{
 		EnvironmentID:   environmentInternal.LocalEnvironmentID,
 		EnvironmentName: s.environments.ResolveEnvironmentName(ctx, environmentInternal.LocalEnvironmentID),
 		Status:          UpgradeResultStatusPending,
@@ -784,7 +785,11 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 	if err != nil {
 		return nil, err
 	}
-	job := &UpgradeJob{
+	now := time.Now().UTC()
+	job := &database.UpgradeJob{
+		ID:                    uuid.New().String(),
+		CreatedAt:             now,
+		UpdatedAt:             &now,
 		Status:                UpgradeJobStatusRunning,
 		UserID:                user.ID,
 		Username:              user.Username,
@@ -793,9 +798,14 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 		ManagerTargetVersion:  cmp.Or(info.NewestVersion, info.NewestDigest),
 		Results:               results,
 	}
-	if createUpgradeJobErr := s.saveJob(ctx, job); createUpgradeJobErr != nil {
+	createUpgradeJobErr := s.db.CreateUpgradeJob(ctx, database.CreateUpgradeJobParams(*job))
+	if database.IsDuplicateKeyError(createUpgradeJobErr) {
+		return nil, errUpgradeJobInProgress
+	}
+	if createUpgradeJobErr != nil {
 		return nil, fmt.Errorf("create upgrade job: %w", createUpgradeJobErr)
 	}
+	s.publishJob(ctx, *job)
 
 	keyID, _ := ctx.Value(middleware.ContextKeyApiKeyID).(string)
 	instanceID, submitErr := s.flow.Submit(ctx, s.upgradeJobWorkflow, upgradeJobInput{
@@ -816,22 +826,23 @@ func (s *Service) watchUpgradeJob(ctx context.Context, jobID, instanceID string)
 	if err != nil || outcome.Status == types.RunStatusSucceeded {
 		return
 	}
-	current, err := s.loadUpgradeJob(ctx, jobID)
+	current, err := s.db.GetUpgradeJob(ctx, jobID)
 	if err != nil || current.Status != UpgradeJobStatusRunning {
 		return
 	}
-	s.markUpgradeJobFailed(ctx, current, cmp.Or(outcome.Message, "upgrade job did not finish"))
+	s.markUpgradeJobFailed(ctx, &current, cmp.Or(outcome.Message, "upgrade job did not finish"))
 }
 
 func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
-	job, err := s.FindUpgradeJob(ctx, "status IN ?", activeUpgradeJobStatuses)
+	active, err := s.db.GetActiveUpgradeJob(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load pending upgrade job on startup", "error", err)
 		return
 	}
-	if job == nil {
-		return
-	}
+	job := &active
 
 	info := s.versionService.GetAppVersionInfo(ctx, false)
 	// A running job resumes with its workflow; one without a live workflow cannot resume, so fail it.
@@ -853,7 +864,7 @@ func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
 	}
 
 	// The agents ran before the restart; only the manager row is left to settle.
-	if manager := slices.IndexFunc(job.Results, func(r UpgradeJobResult) bool {
+	if manager := slices.IndexFunc(job.Results, func(r types.UpgradeJobResult) bool {
 		return r.EnvironmentID == environmentInternal.LocalEnvironmentID
 	}); manager >= 0 {
 		lines, replayErr := readUpgradeLog(ctx, selfcontainer.UpgradeLogDirectory, job.CreatedAt)
@@ -869,17 +880,27 @@ func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
 				Replay:  true,
 			})
 		}
+		sink.flush(ctx)
 	}
 	managerStatus := kit.Ternary(action.managerSucceeded, UpgradeResultStatusUpdated, UpgradeResultStatusFailed)
 	s.finalizeUpgradeJob(ctx, job, managerStatus, info.CurrentVersion)
 	slog.InfoContext(ctx, "Finalized upgrade job after manager restart", "jobId", job.ID, "managerUpgraded", action.managerSucceeded)
 }
 
-func resolveResumeAction(job *UpgradeJob, currentVersion, currentDigest string, now time.Time) resumeAction {
-	if now.Sub(job.CreatedAt) > upgradeJobStaleThreshold {
+func resolveResumeAction(job *database.UpgradeJob, currentVersion, currentDigest string, now time.Time) resumeAction {
+	if now.Sub(managerStartedAt(*job)) > upgradeJobStaleThreshold {
 		return resumeAction{markStale: true}
 	}
 	return resumeAction{managerSucceeded: upgradeLanded(job.ManagerVersionAtStart, job.ManagerDigestAtStart, job.ManagerTargetVersion, currentVersion, currentDigest)}
+}
+
+func managerStartedAt(job database.UpgradeJob) time.Time {
+	for _, row := range job.Results {
+		if row.EnvironmentID == environmentInternal.LocalEnvironmentID && row.StageStartedAt != nil {
+			return *row.StageStartedAt
+		}
+	}
+	return job.CreatedAt
 }
 
 func upgradeLanded(fromVersion, fromDigest, target, currentVersion, currentDigest string) bool {
@@ -895,12 +916,12 @@ func (s *Service) discoverAgents(ctx context.Context, t flow.Task) (any, error) 
 	if err := t.Payload(&input); err != nil {
 		return nil, err
 	}
-	job, err := s.loadUpgradeJob(ctx, input.JobID)
+	stored, err := s.db.GetUpgradeJob(ctx, input.JobID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load upgrade job %s: %w", input.JobID, err)
 	}
-	agents := make([]remoteAgent, 0, len(job.Results))
-	for _, row := range job.Results {
+	agents := make([]remoteAgent, 0, len(stored.Results))
+	for _, row := range stored.Results {
 		if row.EnvironmentID != environmentInternal.LocalEnvironmentID {
 			agents = append(agents, remoteAgent{ID: row.EnvironmentID, Name: row.EnvironmentName})
 		}
@@ -916,10 +937,11 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 		return nil, decodeErr
 	}
 	defer s.acquireAgentSlot(ctx)()
-	job, err := s.loadUpgradeJob(ctx, input.JobID)
+	stored, err := s.db.GetUpgradeJob(ctx, input.JobID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load upgrade job %s: %w", input.JobID, err)
 	}
+	job := &stored
 	if job.Status != UpgradeJobStatusRunning {
 		return nil, nil
 	}
@@ -935,8 +957,8 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 	// Only a later stage proves the agent accepted it.
 	triggered := result.Status == UpgradeResultStatusUpdating && result.Stage != "" && result.Stage != UpgradeStageChecking
 	unconfirmed := triggered && result.Stage == UpgradeStageStarting
-	settle := func(status UpgradeResultStatus, message string) {
-		*result = UpgradeJobResult{ //exhaustruct:enforce
+	settle := func(status, message string) {
+		*result = types.UpgradeJobResult{ //exhaustruct:enforce
 			EnvironmentID:   result.EnvironmentID,
 			EnvironmentName: result.EnvironmentName,
 			Status:          status,
@@ -945,22 +967,22 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			ToVersion:       kit.Ternary(status == UpgradeResultStatusUpToDate, result.FromVersion, result.ToVersion),
 			Stage:           result.Stage,
 			StageStartedAt:  result.StageStartedAt,
-			Percent:         kit.Ternary(slices.Contains([]UpgradeResultStatus{UpgradeResultStatusUpdated, UpgradeResultStatusUpToDate}, status), 100, result.Percent),
+			Percent:         kit.Ternary(slices.Contains([]string{UpgradeResultStatusUpdated, UpgradeResultStatusUpToDate}, status), 100, result.Percent),
 			Logs:            result.Logs,
 			Error:           message[:min(len(message), upgradeJobErrorMaxLen)],
 		}
 	}
 	settle(UpgradeResultStatusUpdating, result.Error)
-	if persistErr := s.saveResult(ctx, job, index); persistErr != nil {
+	if _, persistErr := s.saveResult(ctx, job, index); persistErr != nil {
 		slog.WarnContext(ctx, "upgrade job: failed to persist updating status", "jobId", job.ID, "environmentId", remote.ID, "error", persistErr)
 	}
 	defer func() {
-		*result = result.clearStage()
+		*result = clearStage(*result)
 		// Shutdown: leave the row updating at its stage so the redelivered task resumes it.
 		if err = ctx.Err(); err != nil {
 			return
 		}
-		if persistErr := s.saveResult(ctx, job, index); persistErr != nil {
+		if _, persistErr := s.saveResult(ctx, job, index); persistErr != nil {
 			slog.WarnContext(ctx, "upgrade job: failed to persist progress", "jobId", job.ID, "environmentId", remote.ID, "error", persistErr)
 		}
 	}()
@@ -991,7 +1013,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			slog.WarnContext(ctx, "upgrade job: failed to marshal trigger body", "environmentId", remote.ID, "error", marshalErr)
 		}
 		if info.AlreadyOnNewest() {
-			*result = UpgradeJobResult{ //exhaustruct:enforce
+			*result = types.UpgradeJobResult{ //exhaustruct:enforce
 				EnvironmentID:   result.EnvironmentID,
 				EnvironmentName: result.EnvironmentName,
 				Status:          UpgradeResultStatusUpToDate,
@@ -1007,7 +1029,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			return nil, nil
 		}
 		// The saved starting stage keeps a replay from sending the trigger again, so the trigger waits on it.
-		*result = UpgradeJobResult{ //exhaustruct:enforce
+		*result = types.UpgradeJobResult{ //exhaustruct:enforce
 			EnvironmentID:   result.EnvironmentID,
 			EnvironmentName: result.EnvironmentName,
 			Status:          result.Status,
@@ -1020,8 +1042,11 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 			Logs:            nil,
 			Error:           result.Error,
 		}
-		if saveErr := s.saveResult(ctx, job, index); saveErr != nil {
-			settle(UpgradeResultStatusFailed, "Could not save upgrade progress: "+saveErr.Error())
+		if saved, saveErr := s.saveResult(ctx, job, index); !saved {
+			settle(
+				kit.Ternary(saveErr == nil, result.Status, UpgradeResultStatusFailed),
+				kit.Ternary(saveErr == nil, result.Error, fmt.Sprintf("Could not save upgrade progress: %v", saveErr)),
+			)
 			return nil, nil
 		}
 		triggerCtx, cancel := context.WithTimeout(ctx, upgradeJobAgentRequestTimeout)
@@ -1037,7 +1062,7 @@ func (s *Service) upgradeAgentTask(ctx context.Context, t flow.Task) (_ any, err
 	}
 
 	// An unconfirmed request keeps its starting stage, so another restart still knows nothing confirmed it.
-	stage := func(next UpgradeStage) {
+	stage := func(next string) {
 		if !unconfirmed {
 			s.setUpdateStage(ctx, job, index, next)
 		}
@@ -1127,13 +1152,23 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 	if err := t.Payload(&input); err != nil {
 		return nil, err
 	}
-	job, err := s.loadUpgradeJob(ctx, input.JobID)
+	stored, err := s.db.GetUpgradeJob(ctx, input.JobID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load upgrade job %s: %w", input.JobID, err)
 	}
-	manager := slices.IndexFunc(job.Results, func(r UpgradeJobResult) bool {
+	job := &stored
+	manager := slices.IndexFunc(job.Results, func(r types.UpgradeJobResult) bool {
 		return r.EnvironmentID == environmentInternal.LocalEnvironmentID
 	})
+	outcome := func() types.SchedulerOutcome {
+		switch job.Status {
+		case UpgradeJobStatusFailed:
+			return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: kit.FromPtr(job.Error)}
+		case UpgradeJobStatusRunning:
+			return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: "upgrade job result could not be saved"}
+		}
+		return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + job.Status}
+	}
 	allowed, err := func() (bool, error) {
 		if job.Status != UpgradeJobStatusRunning || manager < 0 {
 			return job.Status == UpgradeJobStatusRunning, nil
@@ -1150,70 +1185,76 @@ func (s *Service) upgradeManagerTask(ctx context.Context, t flow.Task) (any, err
 		if info := s.versionService.GetAppVersionInfo(ctx, false); info.AlreadyOnNewest() {
 			slog.InfoContext(ctx, "Upgrade job: manager is already up to date; skipping self-upgrade", "jobId", job.ID, "version", info.CurrentVersion)
 			s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
-			return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(job.Status)}, nil
+			return outcome(), nil
 		}
 		// Every agent task has finished, so an agent row still in progress belongs to a task that failed first.
-		results := make(UpgradeJobResults, 0, len(job.Results))
-		for _, row := range job.Results {
-			switch {
-			case row.EnvironmentID == environmentInternal.LocalEnvironmentID:
-				results = append(results, UpgradeJobResult{ //exhaustruct:enforce
-					EnvironmentID:   row.EnvironmentID,
-					EnvironmentName: row.EnvironmentName,
-					Status:          UpgradeResultStatusUpdating,
-					FromVersion:     row.FromVersion,
-					FromDigest:      row.FromDigest,
-					ToVersion:       row.ToVersion,
-					Stage:           UpgradeStageStarting,
-					StageStartedAt:  new(time.Now()),
-					Percent:         0,
-					Logs:            row.Logs,
-					Error:           row.Error,
-				})
-			case row.Status == UpgradeResultStatusPending || row.Status == UpgradeResultStatusUpdating:
-				results = append(results, UpgradeJobResult{ //exhaustruct:enforce
-					EnvironmentID:   row.EnvironmentID,
-					EnvironmentName: row.EnvironmentName,
-					Status:          UpgradeResultStatusFailed,
-					FromVersion:     row.FromVersion,
-					FromDigest:      row.FromDigest,
-					ToVersion:       row.ToVersion,
-					Stage:           "",
-					StageStartedAt:  nil,
-					Percent:         row.Percent,
-					Logs:            row.Logs,
-					Error:           "Agent upgrade did not finish",
-				})
-			default:
-				results = append(results, row)
+		updated, changed, saveErr := s.updateJob(ctx, job.ID, func(latest database.UpgradeJob) (database.UpgradeJob, bool) {
+			if latest.Status != job.Status {
+				return latest, false
 			}
-		}
-		*job = UpgradeJob{ //exhaustruct:enforce
-			BaseModel:             job.BaseModel,
-			Status:                UpgradeJobStatusPendingRestart,
-			UserID:                job.UserID,
-			Username:              job.Username,
-			ManagerVersionAtStart: job.ManagerVersionAtStart,
-			ManagerDigestAtStart:  job.ManagerDigestAtStart,
-			ManagerTargetVersion:  job.ManagerTargetVersion,
-			Results:               results,
-			Error:                 job.Error,
-			CompletedAt:           job.CompletedAt,
-		}
+			results := make(database.UpgradeJobResults, 0, len(latest.Results))
+			for _, row := range latest.Results {
+				switch {
+				case row.EnvironmentID == environmentInternal.LocalEnvironmentID:
+					results = append(results, types.UpgradeJobResult{ //exhaustruct:enforce
+						EnvironmentID:   row.EnvironmentID,
+						EnvironmentName: row.EnvironmentName,
+						Status:          UpgradeResultStatusUpdating,
+						FromVersion:     row.FromVersion,
+						FromDigest:      row.FromDigest,
+						ToVersion:       row.ToVersion,
+						Stage:           UpgradeStageStarting,
+						StageStartedAt:  new(time.Now()),
+						Percent:         0,
+						Logs:            row.Logs,
+						Error:           row.Error,
+					})
+				case row.Status == UpgradeResultStatusPending || row.Status == UpgradeResultStatusUpdating:
+					results = append(results, types.UpgradeJobResult{ //exhaustruct:enforce
+						EnvironmentID:   row.EnvironmentID,
+						EnvironmentName: row.EnvironmentName,
+						Status:          UpgradeResultStatusFailed,
+						FromVersion:     row.FromVersion,
+						FromDigest:      row.FromDigest,
+						ToVersion:       row.ToVersion,
+						Stage:           "",
+						StageStartedAt:  nil,
+						Percent:         row.Percent,
+						Logs:            row.Logs,
+						Error:           "Agent upgrade did not finish",
+					})
+				default:
+					results = append(results, row)
+				}
+			}
+			return database.UpgradeJob{ //exhaustruct:enforce
+				ID:                    latest.ID,
+				CreatedAt:             latest.CreatedAt,
+				UpdatedAt:             latest.UpdatedAt,
+				Status:                UpgradeJobStatusPendingRestart,
+				UserID:                latest.UserID,
+				Username:              latest.Username,
+				ManagerVersionAtStart: latest.ManagerVersionAtStart,
+				ManagerDigestAtStart:  latest.ManagerDigestAtStart,
+				ManagerTargetVersion:  latest.ManagerTargetVersion,
+				Results:               results,
+				Error:                 latest.Error,
+				CompletedAt:           latest.CompletedAt,
+			}, true
+		})
 		// A replay that misses pending_restart would trigger the manager upgrade again, so the trigger waits on it.
-		if savePendingRestartErr := s.saveJob(ctx, job); savePendingRestartErr != nil {
-			return nil, fmt.Errorf("persist pending_restart before manager upgrade: %w", savePendingRestartErr)
+		if saveErr != nil {
+			return nil, fmt.Errorf("persist pending_restart before manager upgrade: %w", saveErr)
 		}
-		go s.triggerManagerUpgrade(context.WithoutCancel(ctx), job, manager)
-		return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(UpgradeJobStatusPendingRestart)}, nil
+		*job = updated
+		if changed {
+			go s.triggerManagerUpgrade(context.WithoutCancel(ctx), &updated, manager)
+		}
 	}
-	if job.Status == UpgradeJobStatusFailed {
-		return types.SchedulerOutcome{Status: types.RunStatusFailed, Message: kit.FromPtr(job.Error)}, nil
-	}
-	return types.SchedulerOutcome{Status: types.RunStatusSucceeded, Message: "Upgrade job finished; " + string(job.Status)}, nil
+	return outcome(), nil
 }
 
-func (s *Service) triggerManagerUpgrade(ctx context.Context, job *UpgradeJob, manager int) {
+func (s *Service) triggerManagerUpgrade(ctx context.Context, job *database.UpgradeJob, manager int) {
 	_, events, _, unsubscribe := s.progress.subscribe()
 	defer unsubscribe()
 	sink := &progressSink{service: s, job: job, index: manager}
@@ -1252,16 +1293,16 @@ func (s *Service) watchManagerUpgrader(
 		exit, exitCode = s.waitForUpgrader(ctx, upgraderID)
 	}()
 	sink.follow(ctx, events, observed)
-	job := sink.job
+	job := *sink.job
 
 	// Let a recreate already underway stop this process; an unobserved run waits out the stale window instead.
 	select {
 	case <-ctx.Done():
 		return
-	case <-time.After(kit.Ternary(exit == upgraderExitUnobserved, time.Until(job.CreatedAt.Add(upgradeJobStaleThreshold)), upgradeJobManagerNoRestartGrace)):
+	case <-time.After(kit.Ternary(exit == upgraderExitUnobserved, time.Until(managerStartedAt(job).Add(upgradeJobStaleThreshold)), upgradeJobManagerNoRestartGrace)):
 	}
 
-	job, err := s.loadUpgradeJob(ctx, job.ID)
+	job, err := s.db.GetUpgradeJob(ctx, job.ID)
 	if err != nil {
 		slog.WarnContext(ctx, "upgrade job: failed to reload job after upgrader exit", "upgraderId", upgraderID, "error", err)
 		return
@@ -1273,15 +1314,15 @@ func (s *Service) watchManagerUpgrader(
 	switch exit {
 	case upgraderExitUnobserved:
 		slog.WarnContext(ctx, "upgrade job: manager upgrade was never observed and no restart followed", "jobId", job.ID)
-		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be observed: the upgrader run was never seen to finish and the manager did not restart")
+		s.markUpgradeJobFailed(ctx, &job, "manager upgrade could not be observed: the upgrader run was never seen to finish and the manager did not restart")
 	case upgraderExitFailed:
-		s.markUpgradeJobFailed(ctx, job, fmt.Sprintf("manager upgrade failed: upgrader exited with code %d", exitCode))
+		s.markUpgradeJobFailed(ctx, &job, fmt.Sprintf("manager upgrade failed: upgrader exited with code %d", exitCode))
 	case upgraderExitCodeLost:
-		s.markUpgradeJobFailed(ctx, job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and the manager did not restart")
+		s.markUpgradeJobFailed(ctx, &job, "manager upgrade could not be confirmed: the upgrader exited without a readable status and the manager did not restart")
 	default:
 		info := s.versionService.GetAppVersionInfo(ctx, false)
 		slog.InfoContext(ctx, "Upgrade job: manager was already up to date; no restart needed", "jobId", job.ID, "version", info.CurrentVersion)
-		s.finalizeUpgradeJob(ctx, job, UpgradeResultStatusUpToDate, info.CurrentVersion)
+		s.finalizeUpgradeJob(ctx, &job, UpgradeResultStatusUpToDate, info.CurrentVersion)
 	}
 }
 
@@ -1322,17 +1363,19 @@ func (s *Service) waitForUpgrader(ctx context.Context, upgraderID string) (upgra
 	return exit, exitCode
 }
 
-func upsertPendingResult(job *UpgradeJob, envID, envName string) int {
-	if idx := slices.IndexFunc(job.Results, func(r UpgradeJobResult) bool { return r.EnvironmentID == envID }); idx >= 0 {
+func upsertPendingResult(job *database.UpgradeJob, envID, envName string) int {
+	if idx := slices.IndexFunc(job.Results, func(r types.UpgradeJobResult) bool { return r.EnvironmentID == envID }); idx >= 0 {
 		return idx
 	}
-	pending := UpgradeJobResult{
+	pending := types.UpgradeJobResult{
 		EnvironmentID:   envID,
 		EnvironmentName: envName,
 		Status:          UpgradeResultStatusPending,
 	}
-	*job = UpgradeJob{ //exhaustruct:enforce
-		BaseModel:             job.BaseModel,
+	*job = database.UpgradeJob{ //exhaustruct:enforce
+		ID:                    job.ID,
+		CreatedAt:             job.CreatedAt,
+		UpdatedAt:             job.UpdatedAt,
 		Status:                job.Status,
 		UserID:                job.UserID,
 		Username:              job.Username,
@@ -1346,7 +1389,7 @@ func upsertPendingResult(job *UpgradeJob, envID, envName string) int {
 	return len(job.Results) - 1
 }
 
-func upgradeJobAgentFailureStatus(err error) UpgradeResultStatus {
+func upgradeJobAgentFailureStatus(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return UpgradeResultStatusFailed
 	}
@@ -1356,12 +1399,12 @@ func upgradeJobAgentFailureStatus(err error) UpgradeResultStatus {
 	return UpgradeResultStatusSkippedOffline
 }
 
-func (s *Service) setUpdateStage(ctx context.Context, job *UpgradeJob, index int, stage UpgradeStage) {
+func (s *Service) setUpdateStage(ctx context.Context, job *database.UpgradeJob, index int, stage string) {
 	result := &job.Results[index]
 	if result.Stage == stage {
 		return
 	}
-	*result = UpgradeJobResult{ //exhaustruct:enforce
+	*result = types.UpgradeJobResult{ //exhaustruct:enforce
 		EnvironmentID:   result.EnvironmentID,
 		EnvironmentName: result.EnvironmentName,
 		Status:          result.Status,
@@ -1374,58 +1417,86 @@ func (s *Service) setUpdateStage(ctx context.Context, job *UpgradeJob, index int
 		Logs:            result.Logs,
 		Error:           result.Error,
 	}
-	if err := s.saveResult(ctx, job, index); err != nil {
+	if _, err := s.saveResult(ctx, job, index); err != nil {
 		slog.WarnContext(ctx, "upgrade job: failed to persist stage", "jobId", job.ID, "environmentId", result.EnvironmentID, "stage", stage, "error", err)
 	}
 }
 
-func (s *Service) saveResult(ctx context.Context, job *UpgradeJob, index int) error {
-	s.resultMu.Lock()
-	defer s.resultMu.Unlock()
-	latest, err := s.loadUpgradeJob(ctx, job.ID)
-	if err != nil {
-		return err
-	}
+func (s *Service) saveResult(ctx context.Context, job *database.UpgradeJob, index int) (bool, error) {
 	row := job.Results[index]
-	at := slices.IndexFunc(latest.Results, func(candidate UpgradeJobResult) bool {
-		return candidate.EnvironmentID == row.EnvironmentID
+	_, saved, err := s.updateJob(ctx, job.ID, func(latest database.UpgradeJob) (database.UpgradeJob, bool) {
+		finished := latest.Status == UpgradeJobStatusCompleted || latest.Status == UpgradeJobStatusFailed
+		if finished && (row.Status == UpgradeResultStatusPending || row.Status == UpgradeResultStatusUpdating) {
+			return latest, false
+		}
+		at := slices.IndexFunc(latest.Results, func(candidate types.UpgradeJobResult) bool {
+			return candidate.EnvironmentID == row.EnvironmentID
+		})
+		if at < 0 {
+			latest.Results = append(latest.Results, row)
+		} else {
+			latest.Results[at] = row
+		}
+		return latest, true
 	})
-	if at < 0 {
-		latest.Results = append(latest.Results, row)
-	} else {
-		latest.Results[at] = row
-	}
-	return s.saveJob(ctx, latest)
+	return saved, err
 }
 
-func (s *Service) saveJob(ctx context.Context, job *UpgradeJob) error {
-	if err := s.db.WithContext(ctx).Save(job).Error; err != nil {
-		return err
+func (s *Service) updateJob(ctx context.Context, jobID string, change func(database.UpgradeJob) (database.UpgradeJob, bool)) (database.UpgradeJob, bool, error) {
+	s.resultMu.Lock()
+	defer s.resultMu.Unlock()
+	var job database.UpgradeJob
+	var changed bool
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		latest, err := tx.LockUpgradeJob(ctx, jobID)
+		if err != nil {
+			return fmt.Errorf("load upgrade job %s: %w", jobID, err)
+		}
+		if job, changed = change(latest); !changed {
+			return nil
+		}
+		job.UpdatedAt = new(time.Now().UTC())
+		return tx.SaveUpgradeJob(ctx, database.SaveUpgradeJobParams{ //exhaustruct:enforce
+			ID:          job.ID,
+			UpdatedAt:   job.UpdatedAt,
+			Status:      job.Status,
+			Results:     job.Results,
+			Error:       job.Error,
+			CompletedAt: job.CompletedAt,
+		})
+	}); err != nil {
+		return database.UpgradeJob{}, false, err
 	}
-	snapshot, err := mapping.MapOne[*UpgradeJob, types.UpgradeJob](job)
+	if changed {
+		s.publishJob(ctx, job)
+	}
+	return job, changed, nil
+}
+
+func (s *Service) publishJob(ctx context.Context, job database.UpgradeJob) {
+	snapshot, err := mapping.MapOne[database.UpgradeJob, types.UpgradeJob](job)
 	if err != nil {
 		slog.WarnContext(ctx, "upgrade job: failed to map job for the stream", "jobId", job.ID, "error", err)
-		return nil
+		return
 	}
 	s.latestJob.Store(&snapshot)
 	select {
 	case s.jobChanged <- struct{}{}:
 	default:
 	}
-	return nil
 }
 
 func (s *Service) RunStreamProducer(ctx context.Context, events chan<- types.UpgradeJob) {
 	s.jobHub.Subscribe(ctx, "current",
 		func(runCtx context.Context, publish func(types.UpgradeJob)) {
-			job, err := s.FindUpgradeJob(runCtx)
+			job, err := s.db.GetLatestUpgradeJob(runCtx)
 			switch {
-			case err != nil:
-				slog.WarnContext(runCtx, "upgrade job: failed to load current job for the stream", "error", err)
-			case job != nil:
-				if snapshot, mapErr := mapping.MapOne[*UpgradeJob, types.UpgradeJob](job); mapErr == nil {
+			case err == nil:
+				if snapshot, mapErr := mapping.MapOne[database.UpgradeJob, types.UpgradeJob](job); mapErr == nil {
 					publish(snapshot)
 				}
+			case !errors.Is(err, sql.ErrNoRows):
+				slog.WarnContext(runCtx, "upgrade job: failed to load current job for the stream", "error", err)
 			}
 			for {
 				select {
@@ -1513,7 +1584,7 @@ func (s *Service) followAgentProgress(ctx context.Context, envID string, sink *p
 
 func (p *progressSink) apply(ctx context.Context, update types.UpgradeProgressEvent) {
 	row := &p.job.Results[p.index]
-	stageChanged := update.Type == types.UpgradeProgressEventStage && !p.keepStage && UpgradeStage(update.Message) != row.Stage
+	stageChanged := update.Type == types.UpgradeProgressEventStage && !p.keepStage && update.Message != row.Stage
 	logs := row.Logs
 	if update.Replay && !p.replaying && update.Type == types.UpgradeProgressEventLog {
 		if !p.baseSet {
@@ -1521,14 +1592,14 @@ func (p *progressSink) apply(ctx context.Context, update types.UpgradeProgressEv
 		}
 		logs, p.replaying = p.baseLogs, true
 	}
-	*row = UpgradeJobResult{
+	*row = types.UpgradeJobResult{
 		EnvironmentID:   row.EnvironmentID,
 		EnvironmentName: row.EnvironmentName,
 		Status:          row.Status,
 		FromVersion:     row.FromVersion,
 		FromDigest:      row.FromDigest,
 		ToVersion:       row.ToVersion,
-		Stage:           kit.Ternary(stageChanged, UpgradeStage(update.Message), row.Stage),
+		Stage:           kit.Ternary(stageChanged, update.Message, row.Stage),
 		StageStartedAt:  kit.Ternary(stageChanged, new(time.Now()), row.StageStartedAt),
 		Percent:         max(row.Percent, update.Percent),
 		Logs:            kit.Ternary(update.Type == types.UpgradeProgressEventLog, appendLogs(logs, update.Message), logs),
@@ -1544,7 +1615,7 @@ func (p *progressSink) flush(ctx context.Context) {
 	if !p.dirty {
 		return
 	}
-	if err := p.service.saveResult(ctx, p.job, p.index); err != nil {
+	if _, err := p.service.saveResult(ctx, p.job, p.index); err != nil {
 		slog.WarnContext(ctx, "upgrade job: failed to persist progress", "jobId", p.job.ID, "environmentId", p.job.Results[p.index].EnvironmentID, "error", err)
 	}
 	p.dirty, p.savedAt = false, time.Now()
@@ -1566,26 +1637,7 @@ func (p *progressSink) follow(ctx context.Context, events <-chan types.UpgradePr
 	}
 }
 
-func (s *Service) FindUpgradeJob(ctx context.Context, conds ...any) (*UpgradeJob, error) {
-	var jobs []UpgradeJob
-	if err := s.db.WithContext(ctx).Order("created_at DESC").Limit(1).Find(&jobs, conds...).Error; err != nil {
-		return nil, err
-	}
-	if len(jobs) == 0 {
-		return nil, nil
-	}
-	return &jobs[0], nil
-}
-
-func (s *Service) loadUpgradeJob(ctx context.Context, id string) (*UpgradeJob, error) {
-	job, err := s.FindUpgradeJob(ctx, "id = ?", id)
-	if err == nil && job == nil {
-		err = fmt.Errorf("upgrade job %s not found", id)
-	}
-	return job, err
-}
-
-func (s *Service) authorizeUpgradeJob(ctx context.Context, job *UpgradeJob, keyID, environmentID string) (bool, error) {
+func (s *Service) authorizeUpgradeJob(ctx context.Context, job *database.UpgradeJob, keyID, environmentID string) (bool, error) {
 	permissions, err := s.roles.ResolveExecutionPermissions(ctx, job.UserID, keyID)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
@@ -1597,41 +1649,54 @@ func (s *Service) authorizeUpgradeJob(ctx context.Context, job *UpgradeJob, keyI
 	return false, nil
 }
 
-func (s *Service) markUpgradeJobFailed(ctx context.Context, job *UpgradeJob, reason string) {
-	results := make(UpgradeJobResults, 0, len(job.Results))
-	for _, row := range job.Results {
-		if row.Status != UpgradeResultStatusUpdating && row.Status != UpgradeResultStatusPending {
-			results = append(results, row.clearStage())
-			continue
+func (s *Service) markUpgradeJobFailed(ctx context.Context, job *database.UpgradeJob, reason string) {
+	fail := func(latest database.UpgradeJob) (database.UpgradeJob, bool) {
+		if latest.Status != job.Status {
+			return latest, false
 		}
-		results = append(results, UpgradeJobResult{ //exhaustruct:enforce
-			EnvironmentID:   row.EnvironmentID,
-			EnvironmentName: row.EnvironmentName,
-			Status:          UpgradeResultStatusFailed,
-			FromVersion:     row.FromVersion,
-			FromDigest:      row.FromDigest,
-			ToVersion:       row.ToVersion,
-			Stage:           "",
-			StageStartedAt:  nil,
-			Percent:         row.Percent,
-			Logs:            row.Logs,
-			Error:           reason,
-		})
+		results := make(database.UpgradeJobResults, 0, len(latest.Results))
+		for _, row := range latest.Results {
+			if row.Status != UpgradeResultStatusUpdating && row.Status != UpgradeResultStatusPending {
+				results = append(results, clearStage(row))
+				continue
+			}
+			results = append(results, types.UpgradeJobResult{ //exhaustruct:enforce
+				EnvironmentID:   row.EnvironmentID,
+				EnvironmentName: row.EnvironmentName,
+				Status:          UpgradeResultStatusFailed,
+				FromVersion:     row.FromVersion,
+				FromDigest:      row.FromDigest,
+				ToVersion:       row.ToVersion,
+				Stage:           "",
+				StageStartedAt:  nil,
+				Percent:         row.Percent,
+				Logs:            row.Logs,
+				Error:           reason,
+			})
+		}
+		return database.UpgradeJob{ //exhaustruct:enforce
+			ID:                    latest.ID,
+			CreatedAt:             latest.CreatedAt,
+			UpdatedAt:             latest.UpdatedAt,
+			Status:                UpgradeJobStatusFailed,
+			UserID:                latest.UserID,
+			Username:              latest.Username,
+			ManagerVersionAtStart: latest.ManagerVersionAtStart,
+			ManagerDigestAtStart:  latest.ManagerDigestAtStart,
+			ManagerTargetVersion:  latest.ManagerTargetVersion,
+			Results:               results,
+			Error:                 &reason,
+			CompletedAt:           new(time.Now().UTC()),
+		}, true
 	}
-	*job = UpgradeJob{ //exhaustruct:enforce
-		BaseModel:             job.BaseModel,
-		Status:                UpgradeJobStatusFailed,
-		UserID:                job.UserID,
-		Username:              job.Username,
-		ManagerVersionAtStart: job.ManagerVersionAtStart,
-		ManagerDigestAtStart:  job.ManagerDigestAtStart,
-		ManagerTargetVersion:  job.ManagerTargetVersion,
-		Results:               results,
-		Error:                 &reason,
-		CompletedAt:           new(time.Now()),
+	updated, changed, saveErr := s.updateJob(ctx, job.ID, fail)
+	if saveErr != nil {
+		slog.WarnContext(ctx, "upgrade job: failed to mark job failed", "jobId", job.ID, "error", saveErr)
+		updated, changed = fail(*job)
 	}
-	if err := s.saveJob(ctx, job); err != nil {
-		slog.WarnContext(ctx, "upgrade job: failed to mark job failed", "jobId", job.ID, "error", err)
+	*job = updated
+	if !changed {
+		return
 	}
 
 	// LogUserEvent always records an info-severity "completed" event, so create the error event directly.
@@ -1655,59 +1720,70 @@ func (s *Service) markUpgradeJobFailed(ctx context.Context, job *UpgradeJob, rea
 	slog.WarnContext(ctx, "Upgrade job failed", "jobId", job.ID, "reason", reason)
 }
 
-func (s *Service) finalizeUpgradeJob(ctx context.Context, job *UpgradeJob, managerStatus UpgradeResultStatus, managerVersion string) {
-	results := make(UpgradeJobResults, 0, len(job.Results))
+func (s *Service) finalizeUpgradeJob(ctx context.Context, job *database.UpgradeJob, managerStatus, managerVersion string) {
 	failed := 0
-	for _, row := range job.Results {
-		switch {
-		case row.EnvironmentID == environmentInternal.LocalEnvironmentID:
-			row = UpgradeJobResult{ //exhaustruct:enforce
-				EnvironmentID:   row.EnvironmentID,
-				EnvironmentName: row.EnvironmentName,
-				Status:          managerStatus,
-				FromVersion:     row.FromVersion,
-				FromDigest:      row.FromDigest,
-				ToVersion:       kit.Ternary(managerStatus == UpgradeResultStatusFailed, row.ToVersion, managerVersion),
-				Stage:           row.Stage,
-				StageStartedAt:  row.StageStartedAt,
-				Percent:         kit.Ternary(managerStatus == UpgradeResultStatusFailed, row.Percent, 100),
-				Logs:            row.Logs,
-				Error:           kit.Ternary(managerStatus == UpgradeResultStatusFailed, "manager version did not change after upgrade", row.Error),
-			}
-		case row.Status == UpgradeResultStatusPending || row.Status == UpgradeResultStatusUpdating:
-			row = UpgradeJobResult{ //exhaustruct:enforce
-				EnvironmentID:   row.EnvironmentID,
-				EnvironmentName: row.EnvironmentName,
-				Status:          UpgradeResultStatusFailed,
-				FromVersion:     row.FromVersion,
-				FromDigest:      row.FromDigest,
-				ToVersion:       row.ToVersion,
-				Stage:           row.Stage,
-				StageStartedAt:  row.StageStartedAt,
-				Percent:         row.Percent,
-				Logs:            row.Logs,
-				Error:           "Agent upgrade did not finish",
-			}
+	updated, changed, saveErr := s.updateJob(ctx, job.ID, func(latest database.UpgradeJob) (database.UpgradeJob, bool) {
+		if latest.Status != job.Status {
+			return latest, false
 		}
-		if row.Status == UpgradeResultStatusFailed {
-			failed++
+		results := make(database.UpgradeJobResults, 0, len(latest.Results))
+		for _, row := range latest.Results {
+			switch {
+			case row.EnvironmentID == environmentInternal.LocalEnvironmentID:
+				row = types.UpgradeJobResult{ //exhaustruct:enforce
+					EnvironmentID:   row.EnvironmentID,
+					EnvironmentName: row.EnvironmentName,
+					Status:          managerStatus,
+					FromVersion:     row.FromVersion,
+					FromDigest:      row.FromDigest,
+					ToVersion:       kit.Ternary(managerStatus == UpgradeResultStatusFailed, row.ToVersion, managerVersion),
+					Stage:           row.Stage,
+					StageStartedAt:  row.StageStartedAt,
+					Percent:         kit.Ternary(managerStatus == UpgradeResultStatusFailed, row.Percent, 100),
+					Logs:            row.Logs,
+					Error:           kit.Ternary(managerStatus == UpgradeResultStatusFailed, "manager version did not change after upgrade", row.Error),
+				}
+			case row.Status == UpgradeResultStatusPending || row.Status == UpgradeResultStatusUpdating:
+				row = types.UpgradeJobResult{ //exhaustruct:enforce
+					EnvironmentID:   row.EnvironmentID,
+					EnvironmentName: row.EnvironmentName,
+					Status:          UpgradeResultStatusFailed,
+					FromVersion:     row.FromVersion,
+					FromDigest:      row.FromDigest,
+					ToVersion:       row.ToVersion,
+					Stage:           row.Stage,
+					StageStartedAt:  row.StageStartedAt,
+					Percent:         row.Percent,
+					Logs:            row.Logs,
+					Error:           "Agent upgrade did not finish",
+				}
+			}
+			if row.Status == UpgradeResultStatusFailed {
+				failed++
+			}
+			results = append(results, clearStage(row))
 		}
-		results = append(results, row.clearStage())
+		return database.UpgradeJob{ //exhaustruct:enforce
+			ID:                    latest.ID,
+			CreatedAt:             latest.CreatedAt,
+			UpdatedAt:             latest.UpdatedAt,
+			Status:                UpgradeJobStatusCompleted,
+			UserID:                latest.UserID,
+			Username:              latest.Username,
+			ManagerVersionAtStart: latest.ManagerVersionAtStart,
+			ManagerDigestAtStart:  latest.ManagerDigestAtStart,
+			ManagerTargetVersion:  latest.ManagerTargetVersion,
+			Results:               results,
+			Error:                 latest.Error,
+			CompletedAt:           new(time.Now().UTC()),
+		}, true
+	})
+	if saveErr != nil {
+		slog.WarnContext(ctx, "upgrade job: failed to finalize job", "jobId", job.ID, "error", saveErr)
+		return
 	}
-	*job = UpgradeJob{ //exhaustruct:enforce
-		BaseModel:             job.BaseModel,
-		Status:                UpgradeJobStatusCompleted,
-		UserID:                job.UserID,
-		Username:              job.Username,
-		ManagerVersionAtStart: job.ManagerVersionAtStart,
-		ManagerDigestAtStart:  job.ManagerDigestAtStart,
-		ManagerTargetVersion:  job.ManagerTargetVersion,
-		Results:               results,
-		Error:                 job.Error,
-		CompletedAt:           new(time.Now()),
-	}
-	if err := s.saveJob(ctx, job); err != nil {
-		slog.WarnContext(ctx, "upgrade job: failed to finalize job", "jobId", job.ID, "error", err)
+	*job = updated
+	if !changed {
 		return
 	}
 

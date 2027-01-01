@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -123,38 +122,39 @@ func (s *ScimService) ListUsers(ctx context.Context, opts ListOptions) (types.Sc
 	if err != nil {
 		return types.ScimListResponse[types.ScimUser]{}, err
 	}
-	query := s.db.WithContext(ctx).Model(&userInternal.User{}).Where("is_service_account = ? AND scim_external_id IS NOT NULL", false)
+	var username, externalID *string
 	switch attribute {
 	case "username":
 		// RFC 7643 §4.1.1: userName is caseExact=false.
-		query = userInternal.WhereUsernameEqualFold(query, value)
+		username = &value
 	case "externalid":
-		query = query.Where("scim_external_id = ?", value)
+		externalID = &value
 	}
-	users, total, err := listPage[userInternal.User](query, opts)
-	if err != nil {
-		return types.ScimListResponse[types.ScimUser]{}, err
+	var users []database.User
+	count := min(max(opts.Count, 0), maxResults)
+	if count > 0 {
+		users, err = s.db.ListScimUsers(ctx, database.ListScimUsersParams{ //exhaustruct:enforce
+			Username:   username,
+			ExternalID: externalID,
+			PageSize:   int64(count),
+			PageStart:  int64(max(opts.StartIndex, 1) - 1),
+		})
+		if err != nil {
+			return types.ScimListResponse[types.ScimUser]{}, fmt.Errorf("failed to list SCIM resources: %w", err)
+		}
+	}
+	total := int64(len(users))
+	if opts.StartIndex > 1 || len(users) == count {
+		total, err = s.db.CountScimUsers(ctx, database.CountScimUsersParams{Username: username, ExternalID: externalID})
+		if err != nil {
+			return types.ScimListResponse[types.ScimUser]{}, fmt.Errorf("failed to count SCIM resources: %w", err)
+		}
 	}
 	resources := make([]types.ScimUser, len(users))
 	for i := range users {
 		resources[i] = toResource(&users[i], s.baseURL)
 	}
-	return listResponse(resources, total, max(opts.StartIndex, 1)), nil
-}
-
-func listPage[T any](query *gorm.DB, opts ListOptions) ([]T, int, error) {
-	query = query.Session(&gorm.Session{})
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, fmt.Errorf("failed to count SCIM resources: %w", err)
-	}
-	var rows []T
-	if count := min(max(opts.Count, 0), maxResults); count > 0 {
-		if err := query.Order("created_at ASC, id ASC").Offset(max(opts.StartIndex, 1) - 1).Limit(count).Find(&rows).Error; err != nil {
-			return nil, 0, fmt.Errorf("failed to list SCIM resources: %w", err)
-		}
-	}
-	return rows, int(total), nil
+	return listResponse(resources, int(total), max(opts.StartIndex, 1)), nil
 }
 
 func (s *ScimService) ListGroups(ctx context.Context, opts ListOptions) (types.ScimListResponse[types.ScimGroup], error) {
@@ -162,45 +162,50 @@ func (s *ScimService) ListGroups(ctx context.Context, opts ListOptions) (types.S
 	if err != nil {
 		return types.ScimListResponse[types.ScimGroup]{}, err
 	}
-	query := s.db.WithContext(ctx).Model(&groupInternal.Group{}).Where("scim_external_id IS NOT NULL")
+	var name, externalID *string
 	switch attribute {
 	case "displayname":
-		query = query.Where(kit.Ternary(query.Name() == "sqlite", "casefold(name) = casefold(?)", "LOWER(name) = LOWER(?)"), value)
+		name = &value
 	case "externalid":
-		query = query.Where("scim_external_id = ?", value)
+		externalID = &value
 	}
-	groups, total, err := listPage[groupInternal.Group](query, opts)
-	if err != nil {
-		return types.ScimListResponse[types.ScimGroup]{}, err
+	var groups []database.Group
+	count := min(max(opts.Count, 0), maxResults)
+	if count > 0 {
+		groups, err = s.db.ListScimGroups(ctx, database.ListScimGroupsParams{ //exhaustruct:enforce
+			Name:       name,
+			ExternalID: externalID,
+			PageSize:   int64(count),
+			PageStart:  int64(max(opts.StartIndex, 1) - 1),
+		})
+		if err != nil {
+			return types.ScimListResponse[types.ScimGroup]{}, fmt.Errorf("failed to list SCIM resources: %w", err)
+		}
+	}
+	total := int64(len(groups))
+	if opts.StartIndex > 1 || len(groups) == count {
+		total, err = s.db.CountScimGroups(ctx, database.CountScimGroupsParams{Name: name, ExternalID: externalID})
+		if err != nil {
+			return types.ScimListResponse[types.ScimGroup]{}, fmt.Errorf("failed to count SCIM resources: %w", err)
+		}
 	}
 	ids := make([]string, len(groups))
 	for i := range groups {
 		ids[i] = groups[i].ID
 	}
-	members, err := s.groupMembers(ctx, ids...)
+	rows, err := s.db.ListMembersOfGroups(ctx, database.ListMembersOfGroupsParams{GroupIds: ids, Source: groupInternal.SourceScim})
 	if err != nil {
-		return types.ScimListResponse[types.ScimGroup]{}, err
+		return types.ScimListResponse[types.ScimGroup]{}, fmt.Errorf("failed to list SCIM group members: %w", err)
+	}
+	members := make(map[string][]string, len(groups))
+	for _, row := range rows {
+		members[row.GroupID] = append(members[row.GroupID], row.UserID)
 	}
 	resources := make([]types.ScimGroup, len(groups))
 	for i := range groups {
 		resources[i] = toGroupResource(&groups[i], members[groups[i].ID], s.baseURL)
 	}
-	return listResponse(resources, total, max(opts.StartIndex, 1)), nil
-}
-
-func (s *ScimService) groupMembers(ctx context.Context, groupIDs ...string) (map[string][]string, error) {
-	var rows []groupInternal.GroupMember
-	if err := s.db.WithContext(ctx).
-		Where("group_id IN ? AND source = ?", groupIDs, groupInternal.SourceScim).
-		Order("created_at ASC, id ASC").
-		Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("failed to list SCIM group members: %w", err)
-	}
-	members := make(map[string][]string, len(groupIDs))
-	for _, row := range rows {
-		members[row.GroupID] = append(members[row.GroupID], row.UserID)
-	}
-	return members, nil
+	return listResponse(resources, int(total), max(opts.StartIndex, 1)), nil
 }
 
 func (s *ScimService) GetGroup(ctx context.Context, id string) (types.ScimGroup, error) {
@@ -211,21 +216,21 @@ func (s *ScimService) GetGroup(ctx context.Context, id string) (types.ScimGroup,
 	if group.ScimExternalID == nil {
 		return types.ScimGroup{}, common.ErrGroupNotFound
 	}
-	members, err := s.groupMembers(ctx, id)
+	memberIDs, err := s.db.ListGroupMemberIDs(ctx, database.ListGroupMemberIDsParams{GroupID: id, Source: groupInternal.SourceScim})
 	if err != nil {
-		return types.ScimGroup{}, err
+		return types.ScimGroup{}, fmt.Errorf("failed to list SCIM group members: %w", err)
 	}
-	return toGroupResource(group, members[id], s.baseURL), nil
+	return toGroupResource(group, memberIDs, s.baseURL), nil
 }
 
 func (s *ScimService) ProvisionGroup(ctx context.Context, id string, res types.ScimGroup) (types.ScimGroup, error) {
-	return s.applyGroup(ctx, id, func(*groupInternal.Group, []string) (types.ScimGroup, error) {
+	return s.applyGroup(ctx, id, func(*database.Group, []string) (types.ScimGroup, error) {
 		return res, nil
 	})
 }
 
 func (s *ScimService) PatchGroup(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimGroup, error) {
-	return s.applyGroup(ctx, id, func(current *groupInternal.Group, memberIDs []string) (types.ScimGroup, error) {
+	return s.applyGroup(ctx, id, func(current *database.Group, memberIDs []string) (types.ScimGroup, error) {
 		res := toGroupResource(current, memberIDs, s.baseURL)
 		if err := applyGroupPatch(&res, req); err != nil {
 			return types.ScimGroup{}, err
@@ -234,8 +239,8 @@ func (s *ScimService) PatchGroup(ctx context.Context, id string, req types.ScimP
 	})
 }
 
-func (s *ScimService) applyGroup(ctx context.Context, id string, prepare func(*groupInternal.Group, []string) (types.ScimGroup, error)) (types.ScimGroup, error) {
-	group, err := s.groupService.ProvisionGroup(ctx, id, func(current *groupInternal.Group, currentMemberIDs []string) (groupInternal.ProvisionedGroup, error) {
+func (s *ScimService) applyGroup(ctx context.Context, id string, prepare func(*database.Group, []string) (types.ScimGroup, error)) (types.ScimGroup, error) {
+	group, err := s.groupService.ProvisionGroup(ctx, id, func(current *database.Group, currentMemberIDs []string) (groupInternal.ProvisionedGroup, error) {
 		res, prepareErr := prepare(current, currentMemberIDs)
 		if prepareErr != nil {
 			return groupInternal.ProvisionedGroup{}, prepareErr
@@ -338,24 +343,24 @@ func (s *ScimService) CreateUser(ctx context.Context, res types.ScimUser) (types
 	return toResource(created, s.baseURL), nil
 }
 
-func (s *ScimService) linkOidcUser(ctx context.Context, desired userInternal.User, conflict error) (*userInternal.User, error) {
+func (s *ScimService) linkOidcUser(ctx context.Context, desired database.User, conflict error) (*database.User, error) {
 	subject := kit.FromPtr(desired.ScimExternalID)
 	if subject == "" {
 		return nil, conflict
 	}
-	var ids []string
-	if err := s.db.WithContext(ctx).Model(&userInternal.User{}).
-		Where("oidc_subject_id = ? AND scim_external_id IS NULL AND is_service_account = ?", subject, false).
-		Limit(1).
-		Pluck("id", &ids).Error; err != nil {
-		return nil, fmt.Errorf("failed to look up user to link: %w", err)
-	}
-	if len(ids) == 0 {
+	candidate, err := s.userService.GetUserByOidcSubjectId(ctx, subject)
+	if errors.Is(err, common.ErrUserNotFound) {
 		return nil, conflict
 	}
-	linked, err := s.userService.UpdateProvisionedUser(ctx, ids[0], func(current *userInternal.User) (userInternal.User, error) {
-		if current.ScimExternalID != nil || kit.FromPtr(current.OidcSubjectId) != subject {
-			return userInternal.User{}, conflict
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up user to link: %w", err)
+	}
+	if candidate.IsServiceAccount || candidate.ScimExternalID != nil {
+		return nil, conflict
+	}
+	linked, err := s.userService.UpdateProvisionedUser(ctx, candidate.ID, func(current *database.User) (database.User, error) {
+		if current.ScimExternalID != nil || kit.FromPtr(current.OidcSubjectID) != subject {
+			return database.User{}, conflict
 		}
 		return desired, nil
 	})
@@ -368,16 +373,16 @@ func (s *ScimService) linkOidcUser(ctx context.Context, desired userInternal.Use
 
 // An omitted active flag must not undo a prior deactivation.
 func (s *ScimService) ReplaceUser(ctx context.Context, id string, res types.ScimUser) (types.ScimUser, error) {
-	return s.apply(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+	return s.apply(ctx, id, func(current *database.User) (database.User, error) {
 		return fromResource(res, userDefaults{displayName: nameFromParts(res.Name), disabled: current.Disabled})
 	})
 }
 
 func (s *ScimService) PatchUser(ctx context.Context, id string, req types.ScimPatchRequest) (types.ScimUser, error) {
-	return s.apply(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+	return s.apply(ctx, id, func(current *database.User) (database.User, error) {
 		res := toResource(current, s.baseURL)
 		if err := applyPatch(&res, req); err != nil {
-			return userInternal.User{}, err
+			return database.User{}, err
 		}
 		return fromResource(res, userDefaults{disabled: current.Disabled})
 	})
@@ -392,10 +397,10 @@ func (s *ScimService) DeleteUser(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *ScimService) apply(ctx context.Context, id string, prepare func(*userInternal.User) (userInternal.User, error)) (types.ScimUser, error) {
-	updated, err := s.userService.UpdateProvisionedUser(ctx, id, func(current *userInternal.User) (userInternal.User, error) {
+func (s *ScimService) apply(ctx context.Context, id string, prepare func(*database.User) (database.User, error)) (types.ScimUser, error) {
+	updated, err := s.userService.UpdateProvisionedUser(ctx, id, func(current *database.User) (database.User, error) {
 		if current.ScimExternalID == nil {
-			return userInternal.User{}, common.ErrUserNotFound
+			return database.User{}, common.ErrUserNotFound
 		}
 		return prepare(current)
 	})

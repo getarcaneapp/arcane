@@ -1,6 +1,6 @@
 {
 	"name": "@getarcaneapp/ui",
-	"version": "3.5.1",
+	"version": "3.6.0",
 	"description": "The Svelte components and design tokens of Arcane",
 	"license": "BSD-3-Clause",
 	"repository": {

@@ -3,6 +3,7 @@ package updater
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/containerd/errdefs"
@@ -20,7 +22,6 @@ import (
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
@@ -169,6 +170,10 @@ type (
 const (
 	projectCheckConcurrency = 24
 	overviewListLimit       = 10
+
+	// engineExcludedReason is the skip reason the updater engine reports for ExcludedContainers.
+	// It mirrors containerEligibility in kit.getarcane.app/updater; recheck it on kit upgrades.
+	engineExcludedReason = "container excluded by settings"
 )
 
 var (
@@ -288,7 +293,7 @@ func NewUpdaterService(p UpdaterServiceParams) (*UpdaterService, error) {
 	}
 	// keep: the engine is configured with the allocated service
 	service.engine = engine
-	p.EventService.SetDockerUpdatingContainers(func() []string { return engine.Status().ContainerIDs })
+	p.EventService.Correlation.SetUpdatingContainers(func() []string { return engine.Status().ContainerIDs })
 	return service, nil
 }
 
@@ -453,7 +458,7 @@ func (s *UpdaterService) applyBatch(ctx context.Context, options types.UpdaterOp
 	}
 	if !options.DryRun {
 		s.appendAutoUpdateActivityMessage(ctx, activityID, "Cleaning up update records", "Cleaning up", 95)
-		if cleanupErr := s.deps.ImageUpdates.CleanupOrphanedRecords(runCtx); cleanupErr != nil {
+		if cleanupErr := s.deps.ImageUpdates.CleanupOrphanedRecords(runCtx, false); cleanupErr != nil {
 			slog.WarnContext(ctx, "cleanup orphaned update records failed", "error", cleanupErr)
 		}
 	}
@@ -479,8 +484,8 @@ func (s *UpdaterService) pendingContainerIDs(ctx context.Context, options types.
 	if frozen, ok := s.recovery.FrozenRecords(ctx); ok {
 		return s.recordContainerIDs(ctx, frozen)
 	}
-	var records []imageupdateInternal.ImageUpdateRecord
-	if err := s.deps.DB.WithContext(ctx).Select("container_id", "repository", "tag").Where("has_update = ? AND project_id = ?", true, "").Find(&records).Error; err != nil {
+	records, err := s.deps.DB.ListPendingImageRefs(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("query pending image updates: %w", err)
 	}
 	pending := make([]updater.ImageUpdateRecord, 0, len(records))
@@ -555,9 +560,8 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 		}
 	}
 	delete(wanted, "")
-	var sourceRecords []imageupdateInternal.ImageUpdateRecord
-	if sourceErr := s.deps.DB.WithContext(ctx).Select("id", "image_id").
-		Where("has_update = ? AND update_type = ?", true, imageupdateInternal.UpdateTypeSource).Find(&sourceRecords).Error; sourceErr != nil {
+	sourceRecords, sourceErr := s.deps.DB.ListPendingSourceImages(ctx)
+	if sourceErr != nil {
 		return nil, nil, nil, nil, fmt.Errorf("query pending source updates: %w", sourceErr)
 	}
 	rebuildable := map[string]bool{}
@@ -897,18 +901,6 @@ func (s *UpdaterService) GetStatus() types.UpdaterStatus {
 	}
 }
 
-func (s *UpdaterService) GetHistory(ctx context.Context, limit int) ([]AutoUpdateRecord, error) {
-	var records []AutoUpdateRecord
-	query := s.deps.DB.WithContext(ctx).Order("start_time DESC")
-	if limit > 0 {
-		query = query.Limit(limit)
-	}
-	if err := query.Find(&records).Error; err != nil {
-		return nil, fmt.Errorf("get history: %w", err)
-	}
-	return records, nil
-}
-
 func (s *UpdaterService) AggregateHistory(ctx context.Context, limit int) (types.ApiResponse[[]types.AutoUpdateRecord], error) {
 	collection, err := httpx.CollectEnvironments[types.ApiResponse[[]types.AutoUpdateRecord]](ctx, nil)
 	if err != nil {
@@ -933,12 +925,9 @@ func (s *UpdaterService) AggregateHistory(ctx context.Context, limit int) (types
 
 // GetOverview summarizes the container updates recorded over the last days days.
 func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.UpdaterOverview, error) {
-	var records []AutoUpdateRecord
 	since := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
-	if err := s.deps.DB.WithContext(ctx).
-		Where("resource_type = ? AND start_time >= ?", string(updater.ResourceTypeContainer), since).
-		Order("start_time DESC").
-		Find(&records).Error; err != nil {
+	records, err := s.deps.DB.ListContainerUpdatesSince(ctx, since)
+	if err != nil {
 		return nil, fmt.Errorf("get update overview: %w", err)
 	}
 
@@ -998,7 +987,7 @@ func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.Upda
 					Image:          newImage,
 				})
 			}
-		case record.Status == AutoUpdateStatusFailed:
+		case record.Status == types.UpdaterStatusFailed:
 			failed++
 			if len(failures) < overviewListLimit {
 				failures = append(failures, types.FailedUpdate{ //exhaustruct:enforce
@@ -1009,7 +998,7 @@ func (s *UpdaterService) GetOverview(ctx context.Context, days int) (*types.Upda
 				})
 			}
 			point.Failed++
-		case record.Status == AutoUpdateStatusBlocked:
+		case record.Status == types.UpdaterStatusBlocked:
 			blocked++
 			point.Blocked++
 		default:
@@ -1427,21 +1416,21 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	if records, ok := s.recovery.FrozenRecords(ctx); ok {
 		return slices.DeleteFunc(records, outOfScope), nil
 	}
-	var records []imageupdateInternal.ImageUpdateRecord
-	if err := s.deps.DB.WithContext(ctx).Where("has_update = ? AND project_id = ?", true, "").Find(&records).Error; err != nil {
+	records, err := s.deps.DB.ListPendingImageUpdates(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("query pending image updates: %w", err)
 	}
 
 	// Flush "Updates Available" notifications before the engine clears these records (#3132);
 	// a flush that cannot decide what to send aborts so the records survive for retry.
-	if err := s.deps.ImageUpdates.SendBatchUpdateNotifications(ctx); err != nil {
-		return nil, err
+	if notifyErr := s.deps.ImageUpdates.SendBatchUpdateNotifications(ctx); notifyErr != nil {
+		return nil, notifyErr
 	}
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), fmt.Sprintf("Found %d pending image update records", len(records)), "Planning updates", 10)
 
 	// Image-ID records, and any unscoped record once container-scoped records exist, apply per running non-tag-policy container of that image.
-	var scopedCount int64
-	if err := s.deps.DB.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).Where("container_id <> ?", "").Limit(1).Count(&scopedCount).Error; err != nil {
+	containerScoped, err := s.deps.DB.HasContainerImageUpdates(ctx)
+	if err != nil {
 		return nil, err
 	}
 	type eligibleContainer struct {
@@ -1449,11 +1438,11 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		ref     string
 		imageID string
 	}
-	imageLevel := func(record imageupdateInternal.ImageUpdateRecord) bool {
+	imageLevel := func(record database.ImageUpdate) bool {
 		return record.ContainerID == "" && (record.ImageID != "" || refs.IsImageIDLikeReference(record.ID))
 	}
-	needsExpansion := func(record imageupdateInternal.ImageUpdateRecord) bool {
-		return record.ContainerID == "" && (scopedCount > 0 || isScoped || imageLevel(record))
+	needsExpansion := func(record database.ImageUpdate) bool {
+		return record.ContainerID == "" && (containerScoped || isScoped || imageLevel(record))
 	}
 	eligible, err := func() ([]eligibleContainer, error) {
 		if !slices.ContainsFunc(records, needsExpansion) {
@@ -1486,7 +1475,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 	if err != nil {
 		return nil, err
 	}
-	converted := func(record imageupdateInternal.ImageUpdateRecord, containerID string) updater.ImageUpdateRecord {
+	converted := func(record database.ImageUpdate, containerID string) updater.ImageUpdateRecord {
 		return updater.ImageUpdateRecord{
 			ContainerID:    containerID,
 			ID:             record.ID,
@@ -1502,12 +1491,12 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 			LastError:      record.LastError,
 		}
 	}
-	projectChecks, err := func() ([]imageupdateInternal.ImageUpdateRecord, error) {
+	projectChecks, err := func() ([]database.ImageUpdate, error) {
 		if !isScoped {
 			return nil, nil
 		}
-		var found []imageupdateInternal.ImageUpdateRecord
-		if findErr := s.deps.DB.WithContext(ctx).Where("has_update = ? AND id IN ?", true, kit.Unique(kit.TrimNonEmpty(slices.Collect(maps.Values(scoped))))).Find(&found).Error; findErr != nil {
+		found, findErr := s.deps.DB.ListPendingImageUpdatesByID(ctx, kit.TrimNonEmpty(slices.Collect(maps.Values(scoped))))
+		if findErr != nil {
 			return nil, fmt.Errorf("query project update checks: %w", findErr)
 		}
 		return found, nil
@@ -1545,23 +1534,24 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 }
 
 func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record updater.ImageUpdateRecord) error {
-	clearedImageUpdate := map[string]any{
-		"has_update":     false,
-		"latest_seen_at": nil,
-		"blocked_reason": nil,
-		"blocked_policy": nil,
-	}
 	// Leave records from a newer check targeting a different digest or version untouched.
-	query := s.deps.DB.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).Where(
-		"COALESCE(latest_digest, '') = ? AND COALESCE(latest_version, '') = ?",
-		kit.FromPtr(record.LatestDigest), kit.FromPtr(record.LatestVersion),
-	)
+	if record.ID == "" && record.ContainerID == "" {
+		return s.deps.DB.ClearImageUpdatesByRef(ctx, database.ClearImageUpdatesByRefParams{
+			UpdatedAt:     new(time.Now().UTC()),
+			Repository:    record.Repository,
+			Tag:           record.Tag,
+			LatestDigest:  kit.FromPtr(record.LatestDigest),
+			LatestVersion: kit.FromPtr(record.LatestVersion),
+		})
+	}
 	if record.ContainerID == "" || strings.HasPrefix(record.ID, "container::") {
-		query = query.Where("container_id = ?", record.ContainerID)
-		if record.ID != "" {
-			return query.Where("id = ?", record.ID).Updates(clearedImageUpdate).Error
-		}
-		return query.Where("repository = ? AND tag = ?", record.Repository, record.Tag).Updates(clearedImageUpdate).Error
+		return s.deps.DB.ClearImageUpdate(ctx, database.ClearImageUpdateParams{
+			UpdatedAt:     new(time.Now().UTC()),
+			ID:            record.ID,
+			ContainerID:   record.ContainerID,
+			LatestDigest:  kit.FromPtr(record.LatestDigest),
+			LatestVersion: kit.FromPtr(record.LatestVersion),
+		})
 	}
 
 	// A record stays pending while another container it covers still runs an older image.
@@ -1612,7 +1602,12 @@ func (s *UpdaterService) ClearImageUpdateRecord(ctx context.Context, record upda
 			return nil
 		}
 	}
-	return query.Where("id = ? AND container_id = ?", record.ID, "").Updates(clearedImageUpdate).Error
+	return s.deps.DB.ClearImageUpdate(ctx, database.ClearImageUpdateParams{
+		UpdatedAt:     new(time.Now().UTC()),
+		ID:            record.ID,
+		LatestDigest:  kit.FromPtr(record.LatestDigest),
+		LatestVersion: kit.FromPtr(record.LatestVersion),
+	})
 }
 
 // ExcludedContainers lists the containers the updater engine must skip. In include mode these are the
@@ -2189,24 +2184,25 @@ func (s *UpdaterService) PruneHistory(ctx context.Context, retentionDays int) (i
 	if retentionDays <= 0 {
 		return 0, nil
 	}
-	result := s.deps.DB.WithContext(ctx).
-		Where("start_time < ?", time.Now().Add(-time.Duration(retentionDays)*24*time.Hour)).
-		Delete(&AutoUpdateRecord{})
-	if result.Error != nil {
-		return 0, fmt.Errorf("failed to prune auto-update history: %w", result.Error)
+	deleted, err := s.deps.DB.DeleteAutoUpdateRecordsBefore(ctx, time.Now().UTC().Add(-time.Duration(retentionDays)*24*time.Hour))
+	if err != nil {
+		return 0, fmt.Errorf("failed to prune auto-update history: %w", err)
 	}
-	return result.RowsAffected, nil
+	return deleted, nil
 }
 
 func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.ResourceResult) error {
-	now := time.Now()
+	now := time.Now().UTC()
 	errorText := s.skipReason(ctx, result.Error)
 	_, blockedReason, blocked := strings.Cut(kit.Ternary(result.Status == updater.StatusFailed, result.Error, ""), vulnerabilityInternal.UpdateGateBlockedPrefix)
-	recordErr := s.deps.DB.WithContext(ctx).Create(&AutoUpdateRecord{
+	recordErr := s.deps.DB.CreateAutoUpdateRecord(ctx, database.CreateAutoUpdateRecordParams{ //exhaustruct:enforce
+		ID:               uuid.New().String(),
+		CreatedAt:        now,
+		UpdatedAt:        &now,
 		ResourceID:       result.ResourceID,
 		ResourceType:     string(result.ResourceType),
 		ResourceName:     result.ResourceName,
-		Status:           kit.Ternary(blocked, AutoUpdateStatusBlocked, AutoUpdateStatus(result.Status)),
+		Status:           kit.Ternary(blocked, types.UpdaterStatusBlocked, string(result.Status)),
 		StartTime:        now,
 		EndTime:          &now,
 		UpdateAvailable:  result.UpdateAvailable || result.Status == updater.StatusUpdated || result.Status == updater.StatusUpdateAvailable,
@@ -2215,7 +2211,7 @@ func (s *UpdaterService) RecordUpdateRun(ctx context.Context, result updater.Res
 		NewImageVersions: kit.Ternary(result.NewImage != "", database.JSON{"main": result.NewImage}, nil),
 		Error:            kit.NonZeroPtr(errorText),
 		Details:          kit.Ternary(len(result.Details) > 0, maps.Clone(result.Details), nil),
-	}).Error
+	})
 	name := cmp.Or(strings.TrimSpace(result.ResourceName), result.ResourceID)
 	if result.ResourceType == updater.ResourceTypeContainer {
 		switch result.Status {
@@ -2492,7 +2488,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 		return outcome.result, outcome.err
 	}
 
-	records := make([]imageupdateInternal.ImageUpdateRecord, len(services))
+	records := make([]database.ImageUpdate, len(services))
 	var g errgroup.Group
 	g.SetLimit(projectCheckConcurrency)
 	for i, service := range services {
@@ -2505,46 +2501,68 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 	if waitErr := g.Wait(); waitErr != nil {
 		return nil, fmt.Errorf("check project updates: %w", waitErr)
 	}
-	if transactionErr := s.deps.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if transactionErr := s.deps.DB.InTx(ctx, func(tx *database.Queries) error {
 		// The checks ran unlocked, so the project may be gone; the row lock holds off a delete until this commits.
-		if _, lockErr := projectInternal.LockProjectForSync(tx, projectID); lockErr != nil {
-			return lockErr
+		_, lockErr := tx.LockProject(ctx, projectID)
+		if errors.Is(lockErr, sql.ErrNoRows) {
+			return common.ErrProjectNotFound
 		}
-		var pending []imageupdateInternal.ImageUpdateRecord
-		if findPendingErr := tx.Where("project_id = ? AND has_update = ?", projectID, true).Find(&pending).Error; findPendingErr != nil {
+		if lockErr != nil {
+			return fmt.Errorf("failed to get project %s: %w", projectID, lockErr)
+		}
+		pending, findPendingErr := tx.ListPendingProjectUpdates(ctx, projectID)
+		if findPendingErr != nil {
 			return findPendingErr
 		}
-		if deleteProjectUpdatesErr := tx.Where("project_id = ?", projectID).Delete(&imageupdateInternal.ImageUpdateRecord{}).Error; deleteProjectUpdatesErr != nil {
+		if deleteProjectUpdatesErr := tx.DeleteProjectImageUpdates(ctx, projectID); deleteProjectUpdatesErr != nil {
 			return deleteProjectUpdatesErr
 		}
-		if len(records) == 0 {
-			return nil
-		}
-		if createErr := tx.Create(&records).Error; createErr != nil {
-			return createErr
-		}
+		stored := make(map[string]database.ImageUpdate, len(pending))
 		for _, record := range pending {
-			if carryErr := tx.Model(&imageupdateInternal.ImageUpdateRecord{}).
-				Where("id = ? AND policy_key = ?", record.ID, record.PolicyKey).
-				Where(
-					"(has_update = ? AND COALESCE(latest_digest, '') = ? AND COALESCE(latest_version, '') = ?) OR (has_update = ? AND COALESCE(last_error, '') <> '')",
-					true, kit.FromPtr(record.LatestDigest), kit.FromPtr(record.LatestVersion), false,
-				).
-				Updates(map[string]any{
-					"has_update":     true,
-					"update_type":    record.UpdateType,
-					"latest_digest":  record.LatestDigest,
-					"latest_version": record.LatestVersion,
-					"blocked_reason": record.BlockedReason,
-					"blocked_policy": record.BlockedPolicy,
-				}).Error; carryErr != nil {
-				return carryErr
+			stored[record.ID] = record
+		}
+		now := time.Now().UTC()
+		rows := make([]database.SaveImageUpdateParams, len(records))
+		for i, record := range records {
+			previous, found := stored[record.ID]
+			sameTarget := kit.FromPtr(record.LatestDigest) == kit.FromPtr(previous.LatestDigest) && kit.FromPtr(record.LatestVersion) == kit.FromPtr(previous.LatestVersion)
+			carried := found && record.PolicyKey == previous.PolicyKey &&
+				(record.HasUpdate && sameTarget || !record.HasUpdate && kit.FromPtr(record.LastError) != "")
+			target := kit.Ternary(carried, previous, record)
+			records[i] = database.ImageUpdate{ //exhaustruct:enforce
+				ID:               record.ID,
+				Repository:       record.Repository,
+				Tag:              record.Tag,
+				HasUpdate:        target.HasUpdate,
+				UpdateType:       target.UpdateType,
+				CurrentVersion:   record.CurrentVersion,
+				LatestVersion:    target.LatestVersion,
+				CurrentDigest:    record.CurrentDigest,
+				LatestDigest:     target.LatestDigest,
+				CheckTime:        record.CheckTime,
+				ResponseTimeMs:   record.ResponseTimeMs,
+				LastError:        record.LastError,
+				CreatedAt:        now,
+				UpdatedAt:        &now,
+				AuthMethod:       record.AuthMethod,
+				AuthUsername:     record.AuthUsername,
+				AuthRegistry:     record.AuthRegistry,
+				UsedCredential:   record.UsedCredential,
+				NotificationSent: record.NotificationSent,
+				ContainerID:      record.ContainerID,
+				ImageID:          record.ImageID,
+				ProjectID:        record.ProjectID,
+				ServiceName:      record.ServiceName,
+				PolicyKey:        record.PolicyKey,
+				LatestSeenAt:     record.LatestSeenAt,
+				CurrentCreated:   record.CurrentCreated,
+				LatestCreated:    record.LatestCreated,
+				BlockedReason:    target.BlockedReason,
+				BlockedPolicy:    target.BlockedPolicy,
 			}
+			rows[i] = database.SaveImageUpdateParams(records[i])
 		}
-		if len(pending) == 0 {
-			return nil
-		}
-		return tx.Where("project_id = ?", projectID).Find(&records).Error
+		return tx.InsertRows(ctx, (*database.Queries).SaveImageUpdate, rows)
 	}); transactionErr != nil {
 		return nil, fmt.Errorf("save project update checks: %w", transactionErr)
 	}
@@ -2557,12 +2575,12 @@ func (s *UpdaterService) checkProjectService(
 	service composeTypes.ServiceConfig,
 	runtime []types.ProjectRuntimeService,
 	checkImage func(context.Context, string, string, updater.CheckRequest) (updater.CheckResult, error),
-) imageupdateInternal.ImageUpdateRecord {
+) database.ImageUpdate {
 	checkTime := time.Now().UTC()
 	policyKey := imageref.UpdatePolicyKey(service.Image, service.Labels)
 	parsed, err := refs.NormalizeReference(service.Image)
 	if err != nil {
-		return imageupdateInternal.ImageUpdateRecord{
+		return database.ImageUpdate{
 			ProjectID:   projectID,
 			ServiceName: service.Name,
 			PolicyKey:   policyKey,
@@ -2574,17 +2592,19 @@ func (s *UpdaterService) checkProjectService(
 	if !imageref.IsUpdateCheckDisabled(service.Labels) {
 		source, sourceErr := s.checkServiceSource(ctx, service, runtime)
 		if !source.Tracked && sourceErr != nil {
-			return imageupdateInternal.ImageUpdateRecord{
+			return database.ImageUpdate{
 				ProjectID:   projectID,
 				ServiceName: service.Name,
 				PolicyKey:   policyKey,
 				CheckTime:   checkTime,
 				LastError:   new(sourceErr.Error()),
 				ID:          "project::" + projectID + "::" + service.Name,
+				Repository:  parsed.RegistryHost + "/" + parsed.Repository,
+				Tag:         parsed.Tag,
 			}
 		}
 		if source.Tracked {
-			return imageupdateInternal.ImageUpdateRecord{
+			return database.ImageUpdate{
 				ProjectID:     projectID,
 				ServiceName:   service.Name,
 				PolicyKey:     policyKey,
@@ -2676,7 +2696,7 @@ func (s *UpdaterService) checkProjectService(
 		}
 		return new(target.Tag), nil
 	}()
-	return imageupdateInternal.ImageUpdateRecord{
+	return database.ImageUpdate{
 		ProjectID:     projectID,
 		ServiceName:   service.Name,
 		PolicyKey:     policyKey,
@@ -2901,19 +2921,15 @@ func (s *UpdaterService) planAutoUpdate(ctx context.Context, t flow.Task) (any, 
 }
 
 func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) (func(updater.ImageUpdateRecord, mobyContainer.Summary) bool, error) {
-	var seen []imageupdateInternal.ImageUpdateRecord
-	if err := s.deps.DB.WithContext(ctx).Select("id", "latest_seen_at", "blocked_reason", "blocked_policy").Where("has_update = ?", true).Find(&seen).Error; err != nil {
+	seen, err := s.deps.DB.ListPendingUpdateBlocks(ctx)
+	if err != nil {
 		return nil, err
 	}
-	seenAt := make(map[string]*time.Time, len(seen))
-	stillBlocked := map[string]string{}
-	gate := vulnerabilityInternal.NewUpdateGate(ctx, s.deps.Settings)
-	for _, record := range seen {
-		seenAt[record.ID] = record.LatestSeenAt
-		if gate.Enabled && kit.FromPtr(record.BlockedReason) != "" && kit.FromPtr(record.BlockedPolicy) == gate.Policy {
-			stillBlocked[record.ID] = kit.FromPtr(record.BlockedReason)
-		}
+	pending := make(map[string]database.ListPendingUpdateBlocksRow, len(seen))
+	for _, row := range seen {
+		pending[row.ID] = row
 	}
+	gate := vulnerabilityInternal.NewUpdateGate(ctx, s.deps.Settings)
 	envDelay := s.deps.Settings.GetIntSetting(ctx, "autoUpdateDelay")
 	policy := s.deps.Settings.AutoUpdatePolicy(ctx)
 	return func(record updater.ImageUpdateRecord, candidate mobyContainer.Summary) bool {
@@ -2921,7 +2937,11 @@ func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) 
 		if labels.IsUpdateDisabled(candidate.Labels) || !policy.Allows(candidate.Labels, candidate.Names) {
 			return true
 		}
-		if reason, blocked := stillBlocked[record.ID]; blocked {
+		stored := pending[record.ID]
+		if kit.FromPtr(stored.LatestDigest) != kit.FromPtr(record.LatestDigest) || kit.FromPtr(stored.LatestVersion) != kit.FromPtr(record.LatestVersion) {
+			stored = database.ListPendingUpdateBlocksRow{}
+		}
+		if reason := kit.FromPtr(stored.BlockedReason); gate.Enabled && reason != "" && kit.FromPtr(stored.BlockedPolicy) == gate.Policy {
 			slog.InfoContext(ctx, "Deferring auto-update of an image blocked by the vulnerability gate until its target or the gate policy changes",
 				"containerId", candidate.ID, "imageRef", record.ImageRef(), "reason", reason)
 			return true
@@ -2932,7 +2952,7 @@ func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) 
 			return false
 		}
 		// A missing first-seen time counts as seen now, so the delay is never skipped.
-		remaining := kit.FromPtr(cmp.Or(seenAt[record.ID], new(now))).Add(delay).Sub(now)
+		remaining := kit.FromPtr(cmp.Or(stored.LatestSeenAt, new(now))).Add(delay).Sub(now)
 		if remaining <= 0 {
 			return false
 		}
@@ -2943,10 +2963,7 @@ func (s *UpdaterService) autoUpdateDeferral(ctx context.Context, now time.Time) 
 }
 
 func (s *UpdaterService) pendingSourceContainers(ctx context.Context, failed []types.TargetOutcome) ([]string, error) {
-	var pending int64
-	if err := s.deps.DB.WithContext(ctx).Model(&imageupdateInternal.ImageUpdateRecord{}).
-		Where("has_update = ? AND update_type = ? AND project_id = ?", true, imageupdateInternal.UpdateTypeSource, "").
-		Limit(1).Count(&pending).Error; err != nil || pending == 0 {
+	if pending, err := s.deps.DB.HasPendingSourceUpdates(ctx); err != nil || !pending {
 		return nil, err
 	}
 	records, err := s.loadPendingImageUpdates(ctx)

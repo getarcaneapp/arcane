@@ -52,11 +52,11 @@ type (
 	CreateVolumeBackupRequest struct {
 		Destination     VolumeBackupDestination `json:"destination,omitempty" doc:"Optional destination override for this manual backup"`
 		PolicyID        string                  `json:"policyId,omitempty" doc:"Optional backup policy whose settings should be used"`
-		S3DestinationID string                  `json:"s3DestinationId,omitempty" doc:"Saved S3 destination for a manual remote backup"`
+		S3DestinationID string                  `json:"s3DestinationId,omitempty" trim:"true" doc:"Saved S3 destination for a manual remote backup"`
 	}
 
 	UploadVolumeBackupRequest struct {
-		S3DestinationID string `json:"s3DestinationId" doc:"S3 destination for the uploaded backup"`
+		S3DestinationID string `json:"s3DestinationId" trim:"true" doc:"S3 destination for the uploaded backup"`
 	}
 
 	RestoreVolumeUploadRequest struct {

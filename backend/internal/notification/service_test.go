@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"kit.getarcane.app/sys/crypto"
 
@@ -18,6 +16,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -27,13 +26,7 @@ import (
 
 func setupNotificationTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := db.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&NotificationSettings{}, &settingsInternal.SettingVariable{}, &environmentInternal.Environment{}, &eventInternal.Event{}))
+	db := databaseTesting.New(t)
 
 	// Initialize crypto for tests (requires 32+ byte key)
 	testCfg := &config.Config{
@@ -45,7 +38,7 @@ func setupNotificationTestDB(t *testing.T) *database.DB {
 		Environment:   string(testCfg.Environment),
 	})
 
-	return &database.DB{DB: db}
+	return db
 }
 
 func setupNotificationTestService(t *testing.T) (*database.DB, *NotificationService) {
@@ -147,8 +140,8 @@ func TestNotificationService_CreateOrUpdateSettingsEncryptsCredentialFields(t *t
 	})
 	require.NoError(t, err)
 
-	var stored NotificationSettings
-	require.NoError(t, db.WithContext(ctx).Where("provider = ?", notifications.NotificationProviderDiscord).First(&stored).Error)
+	stored, err := db.GetNotificationSetting(ctx, string(notifications.NotificationProviderDiscord))
+	require.NoError(t, err)
 	require.Equal(t, "123456789", stored.Config["webhookId"])
 	require.Equal(t, "Arcane", stored.Config["username"])
 	require.NotEqual(t, "discord-secret-token", stored.Config["token"])
@@ -178,8 +171,8 @@ func TestNotificationService_CreateOrUpdateSettingsRejectsTargetChangeWithStored
 	})
 	require.ErrorIs(t, err, common.ErrValidation)
 
-	var stored NotificationSettings
-	require.NoError(t, db.WithContext(ctx).Where("provider = ?", notifications.NotificationProviderGotify).First(&stored).Error)
+	stored, err := db.GetNotificationSetting(ctx, string(notifications.NotificationProviderGotify))
+	require.NoError(t, err)
 	require.Equal(t, "gotify.example", stored.Config["host"])
 	require.Equal(t, originalToken, stored.Config["token"])
 
@@ -189,7 +182,7 @@ func TestNotificationService_CreateOrUpdateSettingsRejectsTargetChangeWithStored
 		"token": "",
 	})
 	require.NoError(t, err)
-	require.Equal(t, 8443, updated.Config["port"])
+	require.Equal(t, 8443.0, updated.Config["port"])
 	require.Equal(t, originalToken, updated.Config["token"])
 }
 
@@ -215,8 +208,8 @@ func TestNotificationService_CreateOrUpdateSettingsPreservesCredentialAcrossDisa
 	})
 	require.NoError(t, err)
 
-	var stored NotificationSettings
-	require.NoError(t, db.WithContext(ctx).Where("provider = ?", notifications.NotificationProviderGotify).First(&stored).Error)
+	stored, err := db.GetNotificationSetting(ctx, string(notifications.NotificationProviderGotify))
+	require.NoError(t, err)
 	require.Equal(t, "Re-enabled", stored.Config["title"])
 
 	decrypted, err := crypto.Decrypt(stored.Config["token"].(string))
@@ -250,9 +243,9 @@ func TestNotificationService_CreateOrUpdateSettingsKeepsConfigWhenDisabled(t *te
 	})
 	require.NoError(t, err)
 
-	var stored NotificationSettings
-	require.NoError(t, db.WithContext(ctx).Where("provider = ?", notifications.NotificationProviderNtfy).First(&stored).Error)
-	require.False(t, stored.Enabled)
+	stored, err := db.GetNotificationSetting(ctx, string(notifications.NotificationProviderNtfy))
+	require.NoError(t, err)
+	require.False(t, *stored.Enabled)
 	require.Equal(t, "ntfy.example", stored.Config["host"])
 	require.Equal(t, "arcane", stored.Config["topic"])
 	events, ok := stored.Config["events"].(map[string]any)
@@ -272,17 +265,18 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	}))
 	defer server.Close()
 
-	rows := []NotificationSettings{
-		{Provider: notifications.NotificationProviderDiscord, Enabled: false, Config: database.JSON{}},
-		{Provider: notifications.NotificationProviderSlack, Enabled: true, Config: database.JSON{
+	rows := []database.SaveNotificationSettingParams{
+		{Provider: string(notifications.NotificationProviderDiscord), Enabled: new(false), Config: database.JSON{}},
+		{Provider: string(notifications.NotificationProviderSlack), Enabled: new(true), Config: database.JSON{
 			"events": map[string]any{string(notifications.NotificationEventPruneReport): false},
 		}},
-		{Provider: notifications.NotificationProviderGeneric, Enabled: true, Config: database.JSON{"webhookUrl": server.URL}},
+		{Provider: string(notifications.NotificationProviderGeneric), Enabled: new(true), Config: database.JSON{"webhookUrl": server.URL}},
 		// An unconfigured Telegram provider fails before any network call.
-		{Provider: notifications.NotificationProviderTelegram, Enabled: true, Config: database.JSON{}},
+		{Provider: string(notifications.NotificationProviderTelegram), Enabled: new(true), Config: database.JSON{}},
 	}
 	for i := range rows {
-		require.NoError(t, db.WithContext(ctx).Create(&rows[i]).Error)
+		_, err := db.SaveNotificationSetting(ctx, rows[i])
+		require.NoError(t, err)
 	}
 
 	content := notifications.Content{Text: notifications.TextByFormat(func(notifications.MessageFormat) string { return "loop-test" })}
@@ -296,15 +290,19 @@ func TestNotificationService_NotifyEnabledProviders_SkipsFiltersAndAggregates(t 
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "notification errors: telegram: telegram bot token not configured")
 
-	var events []eventInternal.Event
-	require.NoError(t, db.WithContext(ctx).Where("type = ?", eventInternal.EventTypeNotificationSend).Order("title DESC").Find(&events).Error)
+	events, err := db.ListEvents(ctx, database.ListEventsParams{
+		Types:    database.IDs{string(eventInternal.EventTypeNotificationSend)},
+		SortDesc: "title",
+		PageSize: 10,
+	})
+	require.NoError(t, err)
 	require.Len(t, events, 2)
-	require.Equal(t, eventInternal.EventSeveritySuccess, events[0].Severity)
+	require.Equal(t, string(eventInternal.EventSeveritySuccess), events[0].Severity)
 	require.Equal(t, "Notification sent via generic", events[0].Title)
-	require.Equal(t, "loop-test", events[0].Description)
-	require.Equal(t, eventInternal.EventSeverityError, events[1].Severity)
+	require.Equal(t, "loop-test", *events[0].Description)
+	require.Equal(t, string(eventInternal.EventSeverityError), events[1].Severity)
 	require.Equal(t, "Notification failed via telegram", events[1].Title)
-	require.Contains(t, events[1].Description, "telegram bot token not configured")
+	require.Contains(t, *events[1].Description, "telegram bot token not configured")
 
 	// A retry must reach the failed Telegram provider without repeating the successful webhook.
 	delivered, err = svc.notifyEnabledProviders(ctx, target, notifications.NotificationEventPruneReport, "loop-test", database.JSON{"eventType": "prune_report"}, content, &progress)

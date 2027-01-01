@@ -23,10 +23,9 @@ import (
 	"github.com/italypaleale/francis/builtin/workflow"
 	"github.com/italypaleale/francis/components"
 	"github.com/italypaleale/francis/host/local"
-	"github.com/libtnb/sqlite"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	_ "github.com/jackc/pgx/v5/stdlib"
+
+	kit "kit.getarcane.app"
 )
 
 type (
@@ -37,7 +36,7 @@ type (
 		ready         chan struct{}
 		done          chan struct{}
 		cancel        context.CancelFunc
-		store         *gorm.DB
+		store         *sql.DB
 		storeLock     *os.File
 		actorNames    sync.Map
 		address       string
@@ -133,25 +132,17 @@ func (r *Runtime) Ready() <-chan struct{} { return r.ready }
 
 func (r *Runtime) Done() <-chan struct{} { return r.done }
 
-func (r *Runtime) Store() (*gorm.DB, error) {
+func (r *Runtime) Store() (*sql.DB, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.store != nil {
 		return r.store, nil
 	}
-	dialector := postgres.Open(r.storeURL)
-	if strings.HasPrefix(r.storeURL, "file:") {
-		dialector = sqlite.Open(r.storeURL)
-	}
-	store, err := gorm.Open(dialector, &gorm.Config{Logger: logger.Discard})
+	store, err := sql.Open(kit.Ternary(strings.HasPrefix(r.storeURL, "file:"), "sqlite", "pgx"), r.storeURL)
 	if err != nil {
 		return nil, fmt.Errorf("open actor storage: %w", err)
 	}
-	sqlDB, err := store.DB()
-	if err != nil {
-		return nil, fmt.Errorf("open actor storage: %w", err)
-	}
-	sqlDB.SetMaxOpenConns(2)
+	store.SetMaxOpenConns(2)
 	r.store = store
 	return store, nil
 }
@@ -359,10 +350,7 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	r.mu.Lock()
 	var err error
 	if r.store != nil {
-		var sqlDB *sql.DB
-		if sqlDB, err = r.store.DB(); err == nil {
-			err = sqlDB.Close()
-		}
+		err = r.store.Close()
 		r.store = nil
 	}
 	if !r.started {

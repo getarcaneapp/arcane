@@ -1,6 +1,7 @@
 package ldap
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -12,12 +13,11 @@ import (
 	"github.com/go-ldap/ldap/v3"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
-	"github.com/libtnb/sqlite"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	groupInternal "getarcane.dev/arcane/v3/internal/group"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -97,25 +97,7 @@ func (f *fakeDirectory) Close() error {
 
 func newTestEnv(t *testing.T, fake *fakeDirectory, overrides map[string]string) *testEnv {
 	t.Helper()
-	gormDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	sqlDB, err := gormDB.DB()
-	require.NoError(t, err)
-	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(
-		&settingsInternal.SettingVariable{},
-		&userInternal.User{},
-		&userInternal.UserAvatar{},
-		&sessionInternal.UserSession{},
-		&roleInternal.Role{},
-		&roleInternal.UserRoleAssignment{},
-		&groupInternal.GroupMember{},
-		&groupInternal.GroupRoleAssignment{},
-		&roleInternal.OidcRoleMapping{},
-	))
-	require.NoError(t, gormDB.Exec("CREATE UNIQUE INDEX idx_users_username_unique ON users(username)").Error)
-	require.NoError(t, gormDB.Exec("CREATE TABLE IF NOT EXISTS environments (id text PRIMARY KEY)").Error)
-	db := &database.DB{DB: gormDB}
+	db := databaseTesting.New(t)
 
 	roles := roleInternal.NewRoleService(db)
 	require.NoError(t, roles.EnsureBuiltInRoles(t.Context()))
@@ -196,15 +178,25 @@ func entry(dn string, attrs map[string][]string) *ldap.Entry {
 	return result
 }
 
-func (e *testEnv) createUser(t *testing.T, u userInternal.User) {
+func (e *testEnv) createUser(t *testing.T, u database.User) {
 	t.Helper()
-	require.NoError(t, e.db.Create(&u).Error)
+	require.NoError(t, e.db.CreateUser(t.Context(), database.CreateUserParams{
+		ID:         cmp.Or(u.ID, u.Username),
+		Username:   u.Username,
+		Email:      u.Email,
+		CreatedAt:  time.Now(),
+		TimeFormat: types.TimeFormatAuto,
+		LdapID:     u.LdapID,
+		Disabled:   u.Disabled,
+	}))
 }
 
-func (e *testEnv) findUser(t *testing.T, where string, args ...any) userInternal.User {
+func (e *testEnv) findUser(t *testing.T, where string, args ...any) database.User {
 	t.Helper()
-	var u userInternal.User
-	require.NoError(t, e.db.Where(where, args...).First(&u).Error)
+	var id string
+	require.NoError(t, e.db.Reader.QueryRowContext(t.Context(), "SELECT id FROM users WHERE "+where, args...).Scan(&id))
+	u, err := e.db.GetUser(t.Context(), id)
+	require.NoError(t, err)
 	return u
 }
 
@@ -214,7 +206,7 @@ func (e *testEnv) assignments(t *testing.T, userID string) []string {
 	require.NoError(t, err)
 	out := make([]string, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, row.Source+":"+row.RoleID)
+		out = append(out, row.UserRoleAssignment.Source+":"+row.UserRoleAssignment.RoleID)
 	}
 	return out
 }
@@ -266,39 +258,41 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	env := newTestEnv(t, fake, nil)
 	ctx := t.Context()
 
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "root"},
-		Username:  "root",
+	env.createUser(t, database.User{
+		ID:       "root",
+		Username: "root",
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "root", roleInternal.RoleAssignmentSourceManual, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "alice-id"},
-		Username:  "alice-old",
-		LdapID:    new("u-alice"),
-		Disabled:  true,
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "root", roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	env.createUser(t, database.User{
+		ID:       "alice-id",
+		Username: "alice-old",
+		LdapID:   new("u-alice"),
+		Disabled: true,
 	})
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "missing-id"},
-		Username:  "missing",
-		LdapID:    new("u-missing"),
+	env.createUser(t, database.User{
+		ID:       "missing-id",
+		Username: "missing",
+		LdapID:   new("u-missing"),
 	})
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "dave-local"},
-		Username:  "dave",
-		Email:     new("dave@example.com"),
+	env.createUser(t, database.User{
+		ID:       "dave-local",
+		Username: "dave",
+		Email:    new("dave@example.com"),
 	})
-	require.NoError(t, env.db.Create(&sessionInternal.UserSession{
+	require.NoError(t, env.db.CreateSession(ctx, database.CreateSessionParams{
+		ID:               "missing-session",
 		UserID:           "missing-id",
-		ExpiresAt:        time.Now().Add(time.Hour),
-		LastUsedAt:       time.Now(),
 		RefreshTokenHash: "missing-refresh",
-	}).Error)
+		CreatedAt:        time.Now(),
+		LastUsedAt:       time.Now(),
+		ExpiresAt:        time.Now().Add(time.Hour),
+	}))
 	_, err := env.roles.CreateOidcMapping(ctx, "admins", authz.BuiltInRoleAdmin, nil)
 	require.NoError(t, err)
 	_, err = env.roles.CreateOidcMapping(ctx, "devs", authz.BuiltInRoleViewer, nil)
 	require.NoError(t, err)
-	require.NoError(t, env.db.AutoMigrate(&groupInternal.GroupIdpMapping{}))
-	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
+	require.NoError(t, env.db.CreateGroup(ctx, database.CreateGroupParams{ID: "team", Name: "team"}))
+	require.NoError(t, env.db.CreateGroupIdpMapping(ctx, database.CreateGroupIdpMappingParams{ID: "team", GroupID: "team", ClaimValue: "admins"}))
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
@@ -325,22 +319,23 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Contains(t, fake.paged, "(objectClass=groupOfNames)")
 
 	var daveLdap int64
-	require.NoError(t, env.db.Model(&userInternal.User{}).Where("ldap_id = ?", "u-dave").Count(&daveLdap).Error)
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE ldap_id = ?", "u-dave").Scan(&daveLdap))
 	assert.Zero(t, daveLdap)
 	assert.Nil(t, env.findUser(t, "id = ?", "dave-local").LdapID)
 
 	assert.True(t, env.findUser(t, "id = ?", "missing-id").Disabled)
-	var missingSession sessionInternal.UserSession
-	require.NoError(t, env.db.Where("user_id = ?", "missing-id").First(&missingSession).Error)
+	missingSession, err := env.db.GetSession(ctx, "missing-session")
+	require.NoError(t, err)
 	assert.NotNil(t, missingSession.RevokedAt)
 
 	assert.Equal(t, []string{"manual:" + authz.BuiltInRoleAdmin}, env.assignments(t, "root"))
 	assert.Contains(t, env.recorder.invalidated, "missing-id")
 	assert.Contains(t, env.recorder.invalidated, alice.ID)
 
-	var membership groupInternal.GroupMember
-	require.NoError(t, env.db.Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).First(&membership).Error)
-	env.createUser(t, userInternal.User{
+	var memberships int64
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM group_members WHERE user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Scan(&memberships))
+	assert.NotZero(t, memberships)
+	env.createUser(t, database.User{
 		ID:       "alice-local",
 		Username: "Alice",
 		Email:    new("local@example.com"),
@@ -349,8 +344,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	require.NoError(t, env.service.SyncAll(ctx))
 	assert.Equal(t, alice.ID, env.findUser(t, "ldap_id = ?", "u-alice").ID)
 	assert.Empty(t, env.assignments(t, alice.ID))
-	var memberships int64
-	require.NoError(t, env.db.Model(&groupInternal.GroupMember{}).Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Count(&memberships).Error)
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM group_members WHERE user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Scan(&memberships))
 	assert.Zero(t, memberships)
 }
 
@@ -364,15 +358,15 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 	}
 	env := newTestEnv(t, fake, nil)
 	ctx := t.Context()
-	env.createUser(t, userInternal.User{
+	env.createUser(t, database.User{
 		ID:       "old",
 		Username: "old",
 		LdapID:   new("old"),
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	require.NoError(t, env.db.AutoMigrate(&groupInternal.GroupIdpMapping{}))
-	require.NoError(t, env.db.Create(&groupInternal.GroupIdpMapping{GroupID: "team", ClaimValue: "admins"}).Error)
-	require.NoError(t, env.db.Create(&groupInternal.GroupRoleAssignment{GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.db.CreateGroup(ctx, database.CreateGroupParams{ID: "team", Name: "team"}))
+	require.NoError(t, env.db.CreateGroupIdpMapping(ctx, database.CreateGroupIdpMappingParams{ID: "team", GroupID: "team", ClaimValue: "admins"}))
+	require.NoError(t, env.db.CreateGroupRoleAssignment(ctx, database.CreateGroupRoleAssignmentParams{ID: "team", GroupID: "team", RoleID: authz.BuiltInRoleAdmin}))
 
 	require.NoError(t, env.service.SyncAll(ctx))
 	require.Empty(t, env.assignments(t, "old"))
@@ -381,7 +375,7 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 	fake.users = fake.users[1:]
 	require.NoError(t, env.service.SyncAll(ctx))
 	assert.True(t, env.findUser(t, "id = ?", "old").Disabled)
-	require.NoError(t, env.roles.AssertGlobalAdminExists(ctx, env.db.DB))
+	require.NoError(t, env.roles.AssertGlobalAdminExists(ctx, env.db.Queries))
 }
 
 func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
@@ -396,32 +390,32 @@ func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
 	env := newTestEnv(t, fake, map[string]string{"ldapSoftDeleteUsers": "false"})
 	ctx := t.Context()
 
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "boss-id"},
-		Username:  "boss",
-		LdapID:    new("u-boss"),
+	env.createUser(t, database.User{
+		ID:       "boss-id",
+		Username: "boss",
+		LdapID:   new("u-boss"),
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "boss-id", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "gone-id"},
-		Username:  "gone",
-		LdapID:    new("u-gone"),
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "boss-id", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	env.createUser(t, database.User{
+		ID:       "gone-id",
+		Username: "gone",
+		LdapID:   new("u-gone"),
 	})
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
-	var remaining []string
-	require.NoError(t, env.db.Model(&userInternal.User{}).Where("ldap_id IN ?", []string{"u-boss", "u-gone"}).Order("id").Pluck("id", &remaining).Error)
-	assert.Equal(t, []string{"boss-id"}, remaining)
+	var remaining string
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT group_concat(id) FROM users WHERE ldap_id IN ('u-boss', 'u-gone')").Scan(&remaining))
+	assert.Equal(t, "boss-id", remaining)
 	assert.Equal(t, []string{"ldap:" + authz.BuiltInRoleAdmin}, env.assignments(t, "boss-id"))
 }
 
 func TestSyncAllRefusesEmptyDirectoryWithManagedUsers(t *testing.T) {
 	env := newTestEnv(t, &fakeDirectory{}, nil)
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "kept-id"},
-		Username:  "kept",
-		LdapID:    new("u-kept"),
+	env.createUser(t, database.User{
+		ID:       "kept-id",
+		Username: "kept",
+		LdapID:   new("u-kept"),
 	})
 
 	err := env.service.SyncAll(t.Context())
@@ -441,12 +435,12 @@ func TestSyncAllWithoutGroupNameAttributeKeepsRoles(t *testing.T) {
 	}
 	env := newTestEnv(t, fake, map[string]string{"ldapAttributeGroupName": ""})
 	ctx := t.Context()
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "alice-id"},
-		Username:  "alice",
-		LdapID:    new("u-alice"),
+	env.createUser(t, database.User{
+		ID:       "alice-id",
+		Username: "alice",
+		LdapID:   new("u-alice"),
 	})
-	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "alice-id", roleInternal.RoleAssignmentSourceLdap, []roleInternal.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
+	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "alice-id", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
@@ -456,9 +450,9 @@ func TestSyncAllWithoutGroupNameAttributeKeepsRoles(t *testing.T) {
 
 func TestSyncAvatar(t *testing.T) {
 	env := newTestEnv(t, &fakeDirectory{}, nil)
-	env.createUser(t, userInternal.User{
-		BaseModel: database.BaseModel{ID: "alice-id"},
-		Username:  "alice",
+	env.createUser(t, database.User{
+		ID:       "alice-id",
+		Username: "alice",
 	})
 	jpeg := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00}
 

@@ -11,6 +11,7 @@
 	keys={[
 		'pollingEnabled',
 		'imageEventWatcherEnabled',
+		'checkUnusedImages',
 		'autoUpdate',
 		'pruneAfterUpdating',
 		'autoUpdateDelay',
@@ -19,6 +20,7 @@
 		'githubToken',
 		'scheduledPruneEnabled',
 		'vulnerabilityScanEnabled',
+		'vulnerabilityRiskAlertThreshold',
 		'imageAutoPatchEnabled',
 		'imageAutoPatchRefresh',
 		'imageAutoPatchDeploy',

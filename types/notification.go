@@ -84,6 +84,14 @@ type (
 		Resolved        bool               `json:"resolved"`
 	}
 
+	// NotificationDispatchRiskAlert reports an environment's risk score reaching its threshold.
+	NotificationDispatchRiskAlert struct {
+		VulnerabilityID string `json:"vulnerabilityId,omitempty" doc:"Vulnerability driving the score"`
+		ImageName       string `json:"imageName,omitempty" doc:"Image carrying the vulnerability that drives the score"`
+		Score           int    `json:"score"`
+		Threshold       int    `json:"threshold"`
+	}
+
 	DeploymentRevision struct {
 		Repository     string `json:"repository"`
 		Branch         string `json:"branch"`
@@ -118,6 +126,7 @@ type (
 		PruneReport          *NotificationDispatchPruneReport          `json:"pruneReport,omitempty"`
 		AutoHeal             *NotificationDispatchAutoHeal             `json:"autoHeal,omitempty"`
 		MetricsAlert         *NotificationDispatchMetricsAlert         `json:"metricsAlert,omitempty"`
+		RiskAlert            *NotificationDispatchRiskAlert            `json:"riskAlert,omitempty"`
 		ContainerEvent       *NotificationDispatchContainerEvent       `json:"containerEvent,omitempty"`
 		Deployment           *NotificationDispatchDeployment           `json:"deployment,omitempty"`
 		Kind                 NotificationDispatchKind                  `json:"kind"`
@@ -149,6 +158,7 @@ const (
 	NotificationDispatchKindPruneReport          NotificationDispatchKind = "prune_report"
 	NotificationDispatchKindAutoHeal             NotificationDispatchKind = "auto_heal"
 	NotificationDispatchKindMetricsAlert         NotificationDispatchKind = "metrics_alert"
+	NotificationDispatchKindRiskAlert            NotificationDispatchKind = "risk_alert"
 	NotificationDispatchKindContainerEvent       NotificationDispatchKind = "container_event"
 	NotificationDispatchKindDeployment           NotificationDispatchKind = "deployment"
 )

@@ -418,7 +418,7 @@ func (s *ContainerService) restoreContainerAfterRedeployFailure(
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
 	defer cancel()
 
-	s.eventService.MarkDockerExpectation("container", containerID, containerName)
+	s.eventService.Correlation.MarkExpectation("container", containerID, containerName)
 	if wasRunning {
 		if _, startErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, containerID, mobyClient.ContainerStartOptions{})
@@ -530,7 +530,7 @@ func (s *ContainerService) runContainerLifecycleAction(ctx context.Context, cont
 	}
 	defer unlock()
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
+	defer s.eventService.Correlation.BeginResourceWindow("container", containerID, "")()
 	err = cfg.runContainerAction(ctx)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
@@ -970,7 +970,7 @@ func (s *ContainerService) recreateContainer(
 		)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerInfo.ID, containerName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", containerInfo.ID, containerName)()
 	backupName := fmt.Sprintf("%s%s%d", cmp.Or(containerName, "arcane-redeploy-"+containerInfo.ID[:min(12, len(containerInfo.ID))]), redeployBackupInfix, time.Now().Unix())
 
 	// Stopping the original made the daemon delete it, so rebuild it from the inspected config.
@@ -981,7 +981,7 @@ func (s *ContainerService) recreateContainer(
 			originalConfig.Hostname = "" // keep: copying Docker's 24-field container.Config to clear one field is unreadable
 		}
 
-		defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", containerName)()
+		defer s.eventService.Correlation.BeginResourceWindow("container", "", containerName)()
 		restoreResp, restoreCreateErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 			return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{
 				Options: mobyClient.ContainerCreateOptions{
@@ -1010,7 +1010,7 @@ func (s *ContainerService) recreateContainer(
 			return fmt.Errorf("failed to recreate original auto-remove container: %w", restoreCreateErr)
 		}
 
-		defer s.eventService.BeginDockerResourceSuppressionWindow("container", restoreResp.ID, containerName)()
+		defer s.eventService.Correlation.BeginResourceWindow("container", restoreResp.ID, containerName)()
 		if _, restoreStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, restoreResp.ID, mobyClient.ContainerStartOptions{})
 		}); restoreStartErr != nil {
@@ -1039,7 +1039,7 @@ func (s *ContainerService) recreateContainer(
 		return nil
 	}
 
-	s.eventService.MarkDockerExpectation("container", containerInfo.ID, containerName)
+	s.eventService.Correlation.MarkExpectation("container", containerInfo.ID, containerName)
 	if containerName != "" {
 		if renameErr := s.renameToRedeployBackup(ctx, containerInfo.ID, containerName, backupName, newName, user); renameErr != nil {
 			return "", renameErr
@@ -1069,7 +1069,7 @@ func (s *ContainerService) recreateContainer(
 		newConfig.Hostname = "" // keep: copying Docker's 24-field container.Config to clear one field is unreadable
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", newName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", "", newName)()
 	createResp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{
 			Options: mobyClient.ContainerCreateOptions{
@@ -1100,7 +1100,7 @@ func (s *ContainerService) recreateContainer(
 		return "", fmt.Errorf("failed to recreate container: %w", err)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", createResp.ID, newName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", createResp.ID, newName)()
 
 	if stopAfterCreate {
 		if containerStopErr := s.stopContainer(ctx, containerInfo.ID); containerStopErr != nil {
@@ -1147,7 +1147,7 @@ func (s *ContainerService) recreateContainer(
 			// is rebuilt from its inspected config; a failed restore joins the start error.
 			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 2*s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
 			defer cancelRollback()
-			s.eventService.MarkDockerExpectation("container", createResp.ID, containerName)
+			s.eventService.Correlation.MarkExpectation("container", createResp.ID, containerName)
 			_, removeErr := s.dockerService.Call(rollbackCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 				return dockerClient.ContainerRemove(ctx, createResp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 			})
@@ -1824,7 +1824,7 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 		return guardErr
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
+	defer s.eventService.Correlation.BeginResourceWindow("container", containerID, "")()
 	_, err = s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 		return dockerClient.ContainerRemove(ctx, containerID, mobyClient.ContainerRemoveOptions{
 			Force:         opts.Force,
@@ -1932,7 +1932,7 @@ func (s *ContainerService) CreateContainer(
 		}
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", containerName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", "", containerName)()
 	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{Options: mobyClient.ContainerCreateOptions{
 			Config:           config,
@@ -1958,7 +1958,7 @@ func (s *ContainerService) CreateContainer(
 		return nil, fmt.Errorf("failed to create container: %w", err)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", resp.ID, containerName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", resp.ID, containerName)()
 	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventInternal.EventTypeContainerCreate,
 		ResourceType:  "container",

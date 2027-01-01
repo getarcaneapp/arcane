@@ -17,7 +17,7 @@ import (
 
 var sampleTypes = []string{
 	"simple", "image-update", "batch-image-update", "vulnerability-found", "prune-report",
-	"auto-heal", "metrics-alert", "container-event", "deployment-successful", "deployment-failed",
+	"auto-heal", "metrics-alert", "risk-alert", "container-event", "deployment-successful", "deployment-failed",
 }
 
 func newEmailCmd() *cobra.Command {
