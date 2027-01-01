@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -47,6 +46,17 @@ const (
 	goroutineLeakProfileName = "goroutineleak"
 	leakScanCacheTTL         = 30 * time.Second
 	maxActorDetailRows       = 10
+
+	actorHostsQuery        = "SELECT host_id, host_address, host_last_health_check FROM " + francis.TablePrefix + "_hosts ORDER BY host_id"
+	actorTypesQuery        = "SELECT actor_type, MAX(actor_concurrency_limit) FROM " + francis.TablePrefix + "_host_actor_types GROUP BY actor_type ORDER BY actor_type"
+	activeActorCountsQuery = "SELECT actor_type, '', COUNT(*), NULL FROM " + francis.TablePrefix + "_active_actors GROUP BY actor_type"
+	actorStateCountsQuery  = "SELECT actor_type, '', COUNT(*), NULL FROM " + francis.TablePrefix + "_actor_state GROUP BY actor_type"
+	alarmCountsQuery       = "SELECT actor_type, alarm_kind, COUNT(*), MIN(alarm_due_time) FROM " + francis.TablePrefix + "_alarms GROUP BY actor_type, alarm_kind"
+	leasedAlarmCountsQuery = "SELECT actor_type, '', COUNT(*), NULL FROM " + francis.TablePrefix + "_alarms WHERE alarm_lease_id IS NOT NULL GROUP BY actor_type"
+	terminalJobCountsQuery = "SELECT actor_type, job_status, COUNT(*), NULL FROM " + francis.TablePrefix + "_terminal_jobs GROUP BY actor_type, job_status"
+	activeActorsQuery      = "SELECT actor_type, actor_id, host_id, actor_activation FROM " + francis.TablePrefix + "_active_actors ORDER BY actor_activation DESC LIMIT 500"
+	deadJobsQuery          = "SELECT job_id, actor_type, actor_id, job_method, attempts, last_error, ended_at FROM " + francis.TablePrefix + "_terminal_jobs " +
+		"WHERE job_status = 'dead' ORDER BY ended_at DESC LIMIT 100"
 )
 
 func NewDiagnosticsService(db *database.DB, actors *francis.Runtime, coordinator *runs.Coordinator, environments *environmentInternal.EnvironmentService) *DiagnosticsService {
@@ -216,13 +226,10 @@ func (s *DiagnosticsService) CollectActors(ctx context.Context) (types.ActorDiag
 	if err != nil {
 		return d, err
 	}
-	db := store.WithContext(ctx)
-	var hosts []actorHostModel
-	if err = db.Order("host_id").Find(&hosts).Error; err != nil {
+	if err = scanRows(ctx, store, &d.Hosts, func(host *types.ActorHostInfo) []any {
+		return []any{&host.HostID, &host.Address, (*actorTime)(&host.LastHealthCheck)}
+	}, actorHostsQuery); err != nil {
 		return d, fmt.Errorf("list actor hosts: %w", err)
-	}
-	for _, host := range hosts {
-		d.Hosts = append(d.Hosts, types.ActorHostInfo{HostID: host.HostID, Address: host.Address, LastHealthCheck: time.Time(host.LastHealthCheck)})
 	}
 
 	// Records names coordinator actors, so load it before resolving instance names.
@@ -236,29 +243,36 @@ func (s *DiagnosticsService) CollectActors(ctx context.Context) (types.ActorDiag
 		}
 	}
 
-	d.ActorTypes, err = s.collectActorTypes(db)
+	d.ActorTypes, err = s.collectActorTypes(ctx, store)
 	return d, err
 }
 
-func (s *DiagnosticsService) collectActorTypes(db *gorm.DB) ([]types.ActorTypeInfo, error) {
+func (s *DiagnosticsService) collectActorTypes(ctx context.Context, db *sql.DB) ([]types.ActorTypeInfo, error) {
 	var actorTypes []actorTypeModel
-	err := db.Table(francis.TablePrefix + "_host_actor_types").
-		Select("actor_type, MAX(actor_concurrency_limit) AS concurrency_limit").
-		Group("actor_type").Order("actor_type").Scan(&actorTypes).Error
+	err := scanRows(ctx, db, &actorTypes, func(row *actorTypeModel) []any {
+		return []any{&row.ActorType, &row.ConcurrencyLimit}
+	}, actorTypesQuery)
 	if err != nil {
 		return nil, fmt.Errorf("list actor types: %w", err)
 	}
 	var active, states, alarms, leased, terminal []actorCountModel
 	var instances []activeActorModel
 	var failures []terminalJobModel
+	countFields := func(row *actorCountModel) []any {
+		return []any{&row.ActorType, &row.Kind, &row.Count, &row.NextDue}
+	}
 	err = errors.Join(
-		db.Table(francis.TablePrefix+"_active_actors").Select("actor_type, COUNT(*) AS count").Group("actor_type").Scan(&active).Error,
-		db.Table(francis.TablePrefix+"_actor_state").Select("actor_type, COUNT(*) AS count").Group("actor_type").Scan(&states).Error,
-		db.Table(francis.TablePrefix+"_alarms").Select("actor_type, alarm_kind AS kind, COUNT(*) AS count, MIN(alarm_due_time) AS next_due").Group("actor_type, alarm_kind").Scan(&alarms).Error,
-		db.Table(francis.TablePrefix+"_alarms").Select("actor_type, COUNT(*) AS count").Where("alarm_lease_id IS NOT NULL").Group("actor_type").Scan(&leased).Error,
-		db.Table(francis.TablePrefix+"_terminal_jobs").Select("actor_type, job_status AS kind, COUNT(*) AS count").Group("actor_type, job_status").Scan(&terminal).Error,
-		db.Order("actor_activation DESC").Limit(500).Find(&instances).Error,
-		db.Where("job_status = ?", "dead").Order("ended_at DESC").Limit(100).Find(&failures).Error,
+		scanRows(ctx, db, &active, countFields, activeActorCountsQuery),
+		scanRows(ctx, db, &states, countFields, actorStateCountsQuery),
+		scanRows(ctx, db, &alarms, countFields, alarmCountsQuery),
+		scanRows(ctx, db, &leased, countFields, leasedAlarmCountsQuery),
+		scanRows(ctx, db, &terminal, countFields, terminalJobCountsQuery),
+		scanRows(ctx, db, &instances, func(row *activeActorModel) []any {
+			return []any{&row.ActorType, &row.ActorID, &row.HostID, &row.Activation}
+		}, activeActorsQuery),
+		scanRows(ctx, db, &failures, func(row *terminalJobModel) []any {
+			return []any{&row.JobID, &row.ActorType, &row.ActorID, &row.JobMethod, &row.Attempts, &row.LastError, &row.EndedAt}
+		}, deadJobsQuery),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("collect actor activity: %w", err)

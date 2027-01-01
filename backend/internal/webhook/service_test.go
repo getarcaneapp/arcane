@@ -277,7 +277,7 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 		EnvironmentService: environmentInternal.NewEnvironmentService(environmentInternal.EnvironmentServiceParams{DB: db, Ctx: ctx}),
 		EventService:       eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
-	require.NoError(t, db.Exec(`INSERT INTO users (id, username, password_hash, disabled) VALUES ('owner', 'owner', '', FALSE)`).Error)
+	databaseTesting.Exec(t, db, `INSERT INTO users (id, username, password_hash, disabled) VALUES ('owner', 'owner', '', FALSE)`)
 
 	wh, token, err := svc.CreateWebhook(ctx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
 		types.LocalDockerEnvironmentID, types.Actor{ID: "owner"}, authz.SudoPermissionSet())
@@ -289,12 +289,13 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 		Severity    eventInternal.EventSeverity
 		Description string
 	}
-	require.NoError(t, db.Table("events").Where("resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).Take(&event).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT severity, description FROM events WHERE resource_id = ? AND type = ?", wh.ID, eventInternal.EventTypeWebhookTrigger).
+		Scan(&event.Severity, &event.Description))
 	assert.Equal(t, eventInternal.EventSeverityError, event.Severity)
 	assert.Equal(t, ErrWebhookForbidden.Error(), event.Description)
 
-	env := &environmentInternal.Environment{ID: "remote", Enabled: true, AccessToken: new("original")}
-	require.NoError(t, db.Create(env).Error)
+	env, err := db.CreateEnvironment(ctx, database.CreateEnvironmentParams{ID: "remote", Enabled: true, AccessToken: new("original")})
+	require.NoError(t, err)
 	envCtx := context.WithValue(ctx, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex("original"))
 	envHook, _, err := svc.CreateWebhook(envCtx, types.Webhook{Name: "updates", TargetType: WebhookTargetTypeUpdater},
 		env.ID, types.Actor{ID: "environment:remote"}, authz.EnvironmentPermissionSet(env.ID))
@@ -302,9 +303,9 @@ func TestTriggerByToken_RechecksDirectActionPermission(t *testing.T) {
 	stored, err := getWebhook(ctx, svc.db.Queries, envHook.ID, env.ID)
 	require.NoError(t, err)
 	require.NoError(t, svc.authorizeExecution(ctx, stored, remoteWebhookTarget{}))
-	require.NoError(t, db.Model(env).Update("enabled", false).Error)
+	databaseTesting.Exec(t, db, "UPDATE environments SET enabled = FALSE WHERE id = ?", env.ID)
 	require.ErrorIs(t, svc.authorizeExecution(ctx, stored, remoteWebhookTarget{}), ErrWebhookForbidden)
-	require.NoError(t, db.Model(env).Updates(map[string]any{"enabled": true, "access_token": "rotated"}).Error)
+	databaseTesting.Exec(t, db, "UPDATE environments SET enabled = TRUE, access_token = 'rotated' WHERE id = ?", env.ID)
 	require.ErrorIs(t, svc.authorizeExecution(ctx, stored, remoteWebhookTarget{}), ErrWebhookForbidden)
 }
 

@@ -2,7 +2,6 @@
 	import type { Settings } from '@getarcaneapp/types';
 	import { Input } from '@getarcaneapp/ui/input';
 	import { Switch } from '@getarcaneapp/ui/switch';
-	import { createQuery } from '@tanstack/svelte-query';
 
 	import SelectWithLabel from '#lib/components/form/select-with-label.svelte';
 	import PruneModePicker from '#lib/components/prune/prune-mode-picker.svelte';
@@ -10,15 +9,9 @@
 	import SettingsRow from '#lib/components/settings/settings-row.svelte';
 	import SettingsSection from '#lib/components/settings/settings-section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { toolsImageVersionsQuery } from '#lib/query/container-registries.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
-	import {
-		arcaneImageRegistryOptions,
-		arcaneToolsImage,
-		arcaneUpdateCheckImage,
-		arcaneUpdateCheckRegistryOptions
-	} from '#lib/utils/registry.js';
+	import { arcaneUpdateCheckImage, arcaneUpdateCheckRegistryOptions } from '#lib/utils/registry.js';
 
+	import HelperImageRows from './helper-image-rows.svelte';
 	import type { DockerTabProps } from './tab-props';
 
 	let { formInputs = $bindable(), environmentId, mixed }: DockerTabProps = $props();
@@ -70,19 +63,6 @@
 		{ value: 'never', label: m.common_never(), description: m.deploy_pull_policy_never() }
 	];
 
-	const registryOptions = arcaneImageRegistryOptions();
-	const toolsVersions = createQuery(() => ({
-		...toolsImageVersionsQuery(environmentId, formInputs.toolsImageRegistry.value),
-		enabled: !!environmentId && !!formInputs.toolsImageVersion && !mixed('toolsImageRegistry')
-	}));
-	const toolsVersionOptions = $derived.by(() => {
-		const versions = toolsVersions.data?.versions ?? [];
-		const selected = formInputs.toolsImageVersion.value;
-		const options = versions.map((version) => ({ value: version, label: version }));
-		if (selected && selected !== 'latest' && !versions.includes(selected))
-			options.push({ value: selected, label: selected });
-		return [{ value: 'latest', label: m.images_tag_latest(), badge: toolsVersions.data?.latest }, ...options];
-	});
 	const updateCheckRegistryOptions = arcaneUpdateCheckRegistryOptions();
 	const updateCheckImage = $derived(
 		arcaneUpdateCheckImage(formInputs.updateCheckRegistry.value, environmentId === '0')
@@ -182,77 +162,27 @@
 			{/snippet}
 		</SettingsRow>
 
-		<SettingsRow
-			for="toolsImageRegistry"
-			label={m.tools_image_registry_label()}
-			info={m.tools_image_registry_description()}
-			mixed={mixed('toolsImageRegistry')}
-		>
-			{#snippet children({ describedBy })}
-				<SelectWithLabel
-					id="toolsImageRegistry"
-					name="toolsImageRegistry"
-					hideLabel
-					bind:value={formInputs.toolsImageRegistry.value}
-					label={m.tools_image_registry_label()}
-					options={registryOptions}
-					onValueChange={(v) => (formInputs.toolsImageRegistry.value = v as 'ghcr.io' | 'docker.io')}
-					placeholder={mixed('toolsImageRegistry') ? m.mixed() : undefined}
-					aria-describedby={describedBy}
-				/>
-			{/snippet}
-		</SettingsRow>
+		<HelperImageRows
+			bind:formInputs
+			{environmentId}
+			{mixed}
+			image="tools"
+			registryLabel={m.tools_image_registry_label()}
+			registryDescription={m.tools_image_registry_description()}
+			versionLabel={m.tools_image_version()}
+			alwaysPullLabel={m.always_pull_tools_image()}
+		/>
 
-		{#if formInputs.toolsImageVersion && formInputs.toolsImageAlwaysPull}
-			<SettingsRow
-				for="toolsImageVersion"
-				label={m.tools_image_version()}
-				info={m.tools_image_version_description()}
-				mixed={mixed('toolsImageVersion')}
-			>
-				{#snippet children({ describedBy })}
-					<SelectWithLabel
-						id="toolsImageVersion"
-						name="toolsImageVersion"
-						hideLabel
-						bind:value={formInputs.toolsImageVersion.value}
-						label={m.tools_image_version()}
-						options={toolsVersionOptions}
-						placeholder={mixed('toolsImageVersion') ? m.mixed() : undefined}
-						aria-describedby={describedBy}
-					/>
-				{/snippet}
-				{#snippet helpText()}
-					{#if !mixed('toolsImageRegistry') && !mixed('toolsImageVersion')}
-						<span class="font-mono">
-							{arcaneToolsImage(formInputs.toolsImageRegistry.value, formInputs.toolsImageVersion.value)}
-						</span>
-					{/if}
-					{#if toolsVersions.isError}
-						<span role="alert" class="block text-destructive">{extractApiErrorMessage(toolsVersions.error)}</span>
-					{:else if toolsVersions.isLoading}
-						<span class="block">{m.image_update_querying_registry()}</span>
-					{/if}
-				{/snippet}
-			</SettingsRow>
-
-			<SettingsRow
-				for="toolsImageAlwaysPull"
-				label={m.always_pull_tools_image()}
-				description={m.always_pull_tools_image_description()}
-				layout="switch"
-				mixed={mixed('toolsImageAlwaysPull')}
-			>
-				{#snippet children({ describedBy })}
-					<Switch
-						id="toolsImageAlwaysPull"
-						bind:checked={formInputs.toolsImageAlwaysPull.value}
-						aria-describedby={describedBy}
-						data-mixed={!!mixed('toolsImageAlwaysPull') || undefined}
-					/>
-				{/snippet}
-			</SettingsRow>
-		{/if}
+		<HelperImageRows
+			bind:formInputs
+			{environmentId}
+			{mixed}
+			image="rustic"
+			registryLabel={m.rustic_image_registry_label()}
+			registryDescription={m.rustic_image_registry_description()}
+			versionLabel={m.rustic_image_version()}
+			alwaysPullLabel={m.always_pull_rustic_image()}
+		/>
 
 		<SettingsRow
 			for="updateCheckRegistry"
@@ -368,6 +298,24 @@
 					bind:untilValue={formInputs.pruneImageUntil.value}
 				/>
 			</SettingsRow>
+			{#if formInputs.pruneInternalImages}
+				<SettingsRow
+					for="prune-internal-images"
+					label={m.prune_internal_images()}
+					description={m.prune_internal_images_description()}
+					layout="switch"
+					mixed={mixed('pruneInternalImages')}
+				>
+					{#snippet children({ describedBy })}
+						<Switch
+							id="prune-internal-images"
+							bind:checked={formInputs.pruneInternalImages.value}
+							aria-describedby={describedBy}
+							data-mixed={!!mixed('pruneInternalImages') || undefined}
+						/>
+					{/snippet}
+				</SettingsRow>
+			{/if}
 			<SettingsRow
 				label={m.resource_volumes_cap()}
 				info={m.scheduled_prune_volumes_description()}

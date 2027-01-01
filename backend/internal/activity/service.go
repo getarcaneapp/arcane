@@ -3,26 +3,25 @@ package activity
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"log/slog"
 	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"uuid"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/activity/children/pubsub"
 	"getarcane.dev/arcane/v3/internal/activity/children/slots"
-	"getarcane.dev/arcane/v3/internal/activity/children/sweeps"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/database"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -41,7 +40,6 @@ type (
 		db      *database.DB
 		pubsub  *pubsub.Service
 		slots   *slots.Service
-		sweeps  *sweeps.Service
 		running map[string]context.CancelCauseFunc
 
 		publishLocks [64]sync.Mutex
@@ -59,7 +57,11 @@ const (
 	defaultActivityHistoryLimit  = 1000
 	defaultActivityMessages      = 500
 	cancelledMessage             = "Cancelled by user"
-	deleteActivitiesBatchSize    = 500
+	maxMessageLength             = 8192
+
+	staleImageUpdateCheckAge    = 6 * time.Hour
+	abandonedActivityGrace      = 2 * time.Minute
+	abandonedActivitySweepLimit = 500
 
 	remoteActivityPageCeiling = 100
 )
@@ -72,6 +74,14 @@ var (
 		types.ActivityStatusFailed,
 		types.ActivityStatusCancelled,
 	}
+
+	backupActions = []string{
+		"create_volume_backup",
+		"create_system_backup",
+		"run_system_volume_backups",
+		"scheduled_volume_backup",
+		"scheduled_system_backup",
+	}
 )
 
 func NewActivityService(db *database.DB, settingsService *settingsInternal.SettingsService) *ActivityService {
@@ -81,7 +91,6 @@ func NewActivityService(db *database.DB, settingsService *settingsInternal.Setti
 		db:      db,
 		pubsub:  pubsub.NewService(changes),
 		slots:   slots.NewService(settingsService),
-		sweeps:  sweeps.NewService(db),
 		running: map[string]context.CancelCauseFunc{},
 	}
 }
@@ -121,18 +130,16 @@ func (s *ActivityService) RequestCancel(activityID string) bool {
 
 func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRequest) (*types.Activity, error) {
 	if req.ID != "" {
-		var existing Activity
-		err := s.db.WithContext(ctx).Where("id = ?", req.ID).Limit(1).Find(&existing).Error
-		if err != nil {
-			return nil, fmt.Errorf("failed to load activity: %w", err)
+		existing, err := s.db.GetActivity(ctx, req.ID)
+		if err == nil {
+			return new(activityToDTO(existing)), nil
 		}
-		if existing.ID != "" {
-			dto := activityToDTO(&existing)
-			return &dto, nil
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("failed to load activity: %w", err)
 		}
 	}
 
-	now := time.Now()
+	now := time.Now().UTC()
 	environmentID := cmp.Or(strings.TrimSpace(req.EnvironmentID), "0")
 
 	// Queue-opted activities take a concurrency slot up front when one is
@@ -151,45 +158,49 @@ func (s *ActivityService) StartActivity(ctx context.Context, req StartActivityRe
 	}
 
 	startedBy := activity.RecordedActor(ctx, kit.FromPtr(req.StartedBy))
-	model := &Activity{
-		ID:                   req.ID,
+	model := database.Activity{ //exhaustruct:enforce
+		ID:                   cmp.Or(req.ID, uuid.New().String()),
+		CreatedAt:            now,
+		UpdatedAt:            &now,
 		EnvironmentID:        environmentID,
-		BatchID:              kit.Ternary(req.BatchID != nil, kit.PointerToOption(req.BatchID).ToPointer(), kit.NonZeroPtr(activity.ActivityBatchIDFromContext(ctx))),
-		Type:                 cmp.Or(req.Type, types.ActivityTypeAutoUpdate),
-		Status:               status,
-		ResourceType:         kit.PointerToOption(req.ResourceType).ToPointer(),
-		ResourceID:           kit.PointerToOption(req.ResourceID).ToPointer(),
-		ResourceName:         kit.PointerToOption(req.ResourceName).ToPointer(),
+		Type:                 string(cmp.Or(req.Type, types.ActivityTypeAutoUpdate)),
+		Status:               string(status),
+		ResourceType:         req.ResourceType,
+		ResourceID:           req.ResourceID,
+		ResourceName:         req.ResourceName,
+		Progress:             clampProgressPtr(req.Progress),
+		Step:                 new(storedText(req.Step)),
+		LatestMessage:        new(storedText(req.LatestMessage)),
 		StartedByUserID:      kit.NonZeroPtr(strings.TrimSpace(startedBy.ID)),
 		StartedByUsername:    kit.NonZeroPtr(strings.TrimSpace(startedBy.Username)),
 		StartedByDisplayName: kit.NonZeroPtr(strings.TrimSpace(kit.FromPtr(startedBy.DisplayName))),
-		Progress:             clampProgressPtr(req.Progress),
-		Step:                 strings.TrimSpace(req.Step),
-		LatestMessage:        strings.TrimSpace(req.LatestMessage),
 		StartedAt:            now,
+		EndedAt:              nil,
+		DurationMs:           nil,
+		Error:                nil,
 		Metadata:             database.JSONFromMap(req.Metadata),
-		CreatedAt:            now,
+		BatchID:              cmp.Or(req.BatchID, kit.NonZeroPtr(activity.ActivityBatchIDFromContext(ctx))),
 	}
 
-	create := s.db.WithContext(ctx)
-	if req.ID != "" {
-		create = create.Clauses(clause.OnConflict{DoNothing: true})
-	}
-	created := create.Create(model)
-	if created.Error != nil || created.RowsAffected == 0 {
+	created, err := s.db.CreateActivity(ctx, database.CreateActivityParams(model))
+	if err != nil || created == 0 {
 		if slotRelease != nil {
 			slotRelease()
 		}
-		if created.Error != nil {
-			return nil, fmt.Errorf("failed to create activity: %w", created.Error)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create activity: %w", err)
 		}
 		// A concurrent start with the same ID created it first.
-		var existing Activity
-		if err := s.db.WithContext(ctx).First(&existing, "id = ?", req.ID).Error; err != nil {
+		var existing database.Activity
+		err = s.db.InTx(ctx, func(tx *database.Queries) error {
+			var loadErr error
+			existing, loadErr = tx.GetActivity(ctx, model.ID)
+			return loadErr
+		})
+		if err != nil {
 			return nil, fmt.Errorf("failed to load activity: %w", err)
 		}
-		dto := activityToDTO(&existing)
-		return &dto, nil
+		return new(activityToDTO(existing)), nil
 	}
 	if slotRelease != nil {
 		s.slots.Register(model.ID, slotRelease)
@@ -250,31 +261,6 @@ func (s *ActivityService) UpdateActivity(ctx context.Context, activityID string,
 		return nil, errors.New("activity id is required")
 	}
 
-	updates := map[string]any{
-		"updated_at": time.Now(),
-	}
-	if req.Status != "" {
-		updates["status"] = req.Status
-	}
-	if req.ResourceName != nil {
-		updates["resource_name"] = strings.TrimSpace(*req.ResourceName)
-	}
-	if req.Progress != nil {
-		updates["progress"] = *clampProgressPtr(req.Progress)
-	}
-	if req.Step != nil {
-		updates["step"] = strings.TrimSpace(*req.Step)
-	}
-	if req.LatestMessage != nil {
-		updates["latest_message"] = strings.TrimSpace(*req.LatestMessage)
-	}
-	if req.Error != nil {
-		updates["error"] = strings.TrimSpace(*req.Error)
-	}
-	if req.Metadata != nil {
-		updates["metadata"] = database.JSONFromMap(req.Metadata)
-	}
-
 	// Hold the per-activity publish lock across commit and publish so this
 	// snapshot cannot be overtaken on the stream by a concurrent append batch
 	// that committed earlier but would publish later.
@@ -282,21 +268,28 @@ func (s *ActivityService) UpdateActivity(ctx context.Context, activityID string,
 	lock.Lock()
 	defer lock.Unlock()
 
-	var model Activity
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&model).Clauses(clause.Returning{}).Where("id = ?", activityID).Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to update activity: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return errors.New("activity not found")
-		}
-		return nil
-	}); err != nil {
-		return nil, err
+	updated, err := s.db.UpdateActivity(ctx, database.UpdateActivityParams{ //exhaustruct:enforce
+		Status:         kit.NonZeroPtr(string(req.Status)),
+		ResourceName:   kit.Ternary(req.ResourceName == nil, nil, new(storedText(kit.FromPtr(req.ResourceName)))),
+		Progress:       clampProgressPtr(req.Progress),
+		Step:           kit.Ternary(req.Step == nil, nil, new(storedText(kit.FromPtr(req.Step)))),
+		LatestMessage:  kit.Ternary(req.LatestMessage == nil, nil, new(storedText(kit.FromPtr(req.LatestMessage)))),
+		Error:          kit.Ternary(req.Error == nil, nil, new(storedText(kit.FromPtr(req.Error)))),
+		Metadata:       database.JSONFromMap(req.Metadata),
+		EndedAt:        nil,
+		DurationMs:     nil,
+		UpdatedAt:      new(time.Now().UTC()),
+		ID:             activityID,
+		OnlyUnfinished: false,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("activity not found")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to update activity: %w", err)
 	}
 
-	dto := activityToDTO(&model)
+	dto := activityToDTO(updated)
 	s.pubsub.PublishActivity(dto)
 	return &dto, nil
 }
@@ -315,7 +308,7 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 		return nil, errors.New("activity id is required")
 	}
 
-	messages, updates := buildAppendBatch(activityID, reqs)
+	messages, update := buildAppendBatch(activityID, reqs)
 	if len(messages) == 0 {
 		return nil, nil
 	}
@@ -325,25 +318,22 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 	defer lock.Unlock()
 
 	// The Writer drain cannot replay a lost batch, so retry like CompleteActivity.
-	var current Activity
+	var current database.Activity
 	updatedActive := false
-	if err := s.retryWrite(ctx, activityID, "message batch", func(tx *gorm.DB) error {
-		result := tx.Model(&current).Clauses(clause.Returning{}).
-			Where("id = ? AND status NOT IN ?", activityID, terminalActivityStatuses).
-			Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to update activity latest message: %w", result.Error)
+	if err := s.retryWrite(ctx, activityID, "message batch", func(tx *database.Queries) error {
+		var err error
+		current, err = tx.UpdateActivityOutput(ctx, update)
+		updatedActive = err == nil
+		if errors.Is(err, sql.ErrNoRows) {
+			current, err = tx.GetActivity(ctx, activityID)
 		}
-		updatedActive = result.RowsAffected > 0
-		if !updatedActive {
-			if err := tx.First(&current, "id = ?", activityID).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return errors.New("activity not found")
-				}
-				return fmt.Errorf("failed to load activity: %w", err)
-			}
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("activity not found")
 		}
-		if err := tx.Create(&messages).Error; err != nil {
+		if err != nil {
+			return fmt.Errorf("failed to update activity latest message: %w", err)
+		}
+		if err = tx.InsertRows(ctx, (*database.Queries).CreateActivityMessage, messages); err != nil {
 			return fmt.Errorf("failed to append activity message: %w", err)
 		}
 		return nil
@@ -353,79 +343,73 @@ func (s *ActivityService) AppendMessages(ctx context.Context, activityID string,
 
 	out := make([]types.ActivityMessage, 0, len(messages))
 	for _, message := range messages {
-		dto := types.ActivityMessage{
-			ID:         message.ID,
-			ActivityID: message.ActivityID,
-			Level:      message.Level,
-			Message:    message.Message,
-			Payload:    database.JSONFromMap(message.Payload),
-			CreatedAt:  message.CreatedAt,
-		}
-		s.pubsub.PublishMessage(current.EnvironmentID, current.Type, dto)
+		dto := messageToDTO(database.ActivityMessage(message))
+		s.pubsub.PublishMessage(current.EnvironmentID, types.ActivityType(current.Type), dto)
 		out = append(out, dto)
 	}
 	if updatedActive {
-		s.pubsub.PublishActivity(activityToDTO(&current))
+		s.pubsub.PublishActivity(activityToDTO(current))
 	}
 	return out, nil
 }
 
-func buildAppendBatch(activityID string, reqs []AppendActivityMessageRequest) ([]*ActivityMessage, map[string]any) {
-	now := time.Now()
-	messages := make([]*ActivityMessage, 0, len(reqs))
+func messageToDTO(message database.ActivityMessage) types.ActivityMessage {
+	return types.ActivityMessage{ //exhaustruct:enforce
+		ID:         message.ID,
+		ActivityID: message.ActivityID,
+		Level:      types.ActivityMessageLevel(message.Level),
+		Message:    message.Message,
+		Payload:    database.JSONFromMap(message.Payload),
+		CreatedAt:  message.CreatedAt,
+	}
+}
+
+func buildAppendBatch(activityID string, reqs []AppendActivityMessageRequest) ([]database.CreateActivityMessageParams, database.UpdateActivityOutputParams) {
+	now := time.Now().UTC()
+	messages := make([]database.CreateActivityMessageParams, 0, len(reqs))
 	latestMessage := ""
 	var latestProgress *int
 	latestStep := ""
 	for _, req := range reqs {
-		messageText := strings.TrimSpace(req.Message)
+		messageText := storedText(req.Message)
 		if messageText == "" {
 			continue
 		}
-		if len(messageText) > 8192 {
-			messageText = messageText[:8192]
+		if len(messageText) > maxMessageLength {
+			messageText = strings.ToValidUTF8(messageText[:maxMessageLength], "")
 		}
 
-		level := cmp.Or(req.Level, types.ActivityMessageLevelInfo)
-
-		messages = append(messages, &ActivityMessage{
-			ActivityID: activityID,
-			Level:      level,
-			Message:    messageText,
-			Payload:    database.JSONFromMap(req.Payload),
+		messages = append(messages, database.CreateActivityMessageParams{ //exhaustruct:enforce
+			ID: uuid.New().String(),
 			// Spread inside the shared timestamp so the created_at sort
 			// used for retrieval keeps the original line order.
-			CreatedAt: now.Add(time.Duration(len(messages)) * time.Microsecond),
+			CreatedAt:  now.Add(time.Duration(len(messages)) * time.Microsecond),
+			UpdatedAt:  &now,
+			ActivityID: activityID,
+			Level:      string(cmp.Or(req.Level, types.ActivityMessageLevelInfo)),
+			Message:    messageText,
+			Payload:    database.JSONFromMap(req.Payload),
 		})
 
 		latestMessage = messageText
 		if req.Progress != nil {
 			latestProgress = req.Progress
 		}
-		if step := strings.TrimSpace(req.Step); step != "" {
-			latestStep = step
-		}
+		latestStep = cmp.Or(storedText(req.Step), latestStep)
 	}
-	if len(messages) == 0 {
-		return nil, nil
+	return messages, database.UpdateActivityOutputParams{ //exhaustruct:enforce
+		LatestMessage: &latestMessage,
+		Progress:      clampProgressPtr(latestProgress),
+		Step:          kit.NonZeroPtr(latestStep),
+		UpdatedAt:     &now,
+		ID:            activityID,
 	}
-
-	updates := map[string]any{
-		"latest_message": latestMessage,
-		"updated_at":     now,
-	}
-	if latestProgress != nil {
-		updates["progress"] = *clampProgressPtr(latestProgress)
-	}
-	if latestStep != "" {
-		updates["step"] = latestStep
-	}
-	return messages, updates
 }
 
-func (s *ActivityService) retryWrite(ctx context.Context, activityID, what string, write func(tx *gorm.DB) error) error {
+func (s *ActivityService) retryWrite(ctx context.Context, activityID, what string, write func(tx *database.Queries) error) error {
 	const attempts = 3
 	for attempt := 1; ; attempt++ {
-		err := s.db.WithContext(ctx).Transaction(write)
+		err := s.db.InTx(ctx, write)
 		if err == nil || attempt == attempts || !sqlite.IsRetryableWriteError(err) {
 			return err
 		}
@@ -463,21 +447,17 @@ func (s *ActivityService) CompleteActivity(ctx context.Context, activityID strin
 	// often triggered precisely because the work context was cancelled.
 	ctx = context.WithoutCancel(ctx)
 
-	now := time.Now()
-	var model Activity
+	now := time.Now().UTC()
+	var model database.Activity
 	// A lost terminal write leaves the activity stuck in running forever.
-	if err := s.retryWrite(ctx, activityID, "terminal status", func(tx *gorm.DB) error {
-		if err := tx.First(&model, "id = ?", activityID).Error; err != nil {
+	if err := s.retryWrite(ctx, activityID, "terminal status", func(tx *database.Queries) error {
+		existing, err := tx.GetActivity(ctx, activityID)
+		if err != nil {
 			return fmt.Errorf("failed to load activity: %w", err)
 		}
-
-		updates := completeActivityUpdates(model.StartedAt, status, finalMessage, errMessage, finalStep, now)
-		result := tx.Model(&model).Clauses(clause.Returning{}).Where("id = ?", activityID).Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to complete activity: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return fmt.Errorf("failed to load completed activity: %w", gorm.ErrRecordNotFound)
+		model, err = tx.UpdateActivity(ctx, finishedActivity(existing, status, finalMessage, errMessage, finalStep, now, false))
+		if err != nil {
+			return fmt.Errorf("failed to complete activity: %w", err)
 		}
 		return nil
 	}); err != nil {
@@ -502,20 +482,20 @@ func (s *ActivityService) CompleteActivity(ctx context.Context, activityID strin
 		}
 	}
 
-	dto := s.publishTerminalSnapshot(ctx, &model)
+	dto := s.publishTerminalSnapshot(ctx, model)
 	return &dto, nil
 }
 
-func (s *ActivityService) publishTerminalSnapshot(ctx context.Context, model *Activity) types.Activity {
+func (s *ActivityService) publishTerminalSnapshot(ctx context.Context, model database.Activity) types.Activity {
 	lock := s.publishLock(model.ID)
 	lock.Lock()
 	defer lock.Unlock()
 
-	var fresh Activity
-	if err := s.db.WithContext(ctx).First(&fresh, "id = ?", model.ID).Error; err != nil {
+	fresh, err := s.db.GetActivity(ctx, model.ID)
+	if err != nil {
 		slog.DebugContext(ctx, "failed to reload activity for terminal publish", "activityId", model.ID, "error", err)
 	} else {
-		*model = fresh
+		model = fresh
 	}
 	dto := activityToDTO(model)
 	s.pubsub.PublishActivity(dto)
@@ -529,22 +509,17 @@ func (s *ActivityService) CancelActivity(ctx context.Context, environmentID, act
 	}
 	environmentID = cmp.Or(strings.TrimSpace(environmentID), "0")
 
-	var model Activity
-	if err := s.db.WithContext(ctx).Where("id = ? AND environment_id = ?", activityID, environmentID).First(&model).Error; err != nil {
+	model, err := s.db.GetEnvironmentActivity(ctx, database.GetEnvironmentActivityParams{ID: activityID, EnvironmentID: environmentID})
+	if err != nil {
 		return nil, err
 	}
-	if model.Type == types.ActivityTypeJobRun {
+	if model.Type == string(types.ActivityTypeJobRun) || slices.Contains(terminalActivityStatuses, types.ActivityStatus(model.Status)) {
 		return nil, ErrActivityNotCancelable
-	}
-	switch model.Status {
-	case types.ActivityStatusSuccess, types.ActivityStatusFailed, types.ActivityStatusCancelled:
-		return nil, ErrActivityNotCancelable
-	case types.ActivityStatusQueued, types.ActivityStatusRunning:
 	}
 
 	requestedBy = cmp.Or(strings.TrimSpace(requestedBy), "a user")
 	writeCtx := activity.ActivityRuntimeContext(ctx, nil)
-	if _, err := s.AppendMessage(writeCtx, activityID, AppendActivityMessageRequest{
+	if _, err = s.AppendMessage(writeCtx, activityID, AppendActivityMessageRequest{
 		Level:   types.ActivityMessageLevelWarning,
 		Message: "Cancellation requested by " + requestedBy,
 	}); err != nil {
@@ -552,44 +527,35 @@ func (s *ActivityService) CancelActivity(ctx context.Context, environmentID, act
 	}
 
 	if s.RequestCancel(activityID) {
-		return new(activityToDTO(&model)), nil
+		return new(activityToDTO(model)), nil
 	}
 
 	// Untracked work (e.g. after a process restart, or a queued activity with no
 	// runner): finalize directly, but only if it is still active to avoid
 	// clobbering a concurrently-completing activity.
-	now := time.Now()
-	var finalized Activity
-	if err := s.db.WithContext(writeCtx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.First(&finalized, "id = ? AND environment_id = ?", activityID, environmentID).Error; err != nil {
-			return err
-		}
-		updates := completeActivityUpdates(finalized.StartedAt, types.ActivityStatusCancelled, cancelledMessage, nil, nil, now)
-		result := tx.Model(&Activity{}).
-			Where("id = ? AND status IN ?", activityID, []types.ActivityStatus{types.ActivityStatusQueued, types.ActivityStatusRunning}).
-			Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("failed to cancel activity: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return ErrActivityNotCancelable
-		}
-		if err := tx.First(&finalized, "id = ? AND environment_id = ?", activityID, environmentID).Error; err != nil {
-			return fmt.Errorf("failed to load cancelled activity: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return nil, err
+	finalized, err := s.db.UpdateActivity(writeCtx, finishedActivity(model, types.ActivityStatusCancelled, cancelledMessage, nil, nil, time.Now().UTC(), true))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrActivityNotCancelable
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to cancel activity: %w", err)
 	}
 
-	dto := s.publishTerminalSnapshot(writeCtx, &finalized)
+	dto := s.publishTerminalSnapshot(writeCtx, finalized)
 	return &dto, nil
 }
 
 func (s *ActivityService) FailStaleImageUpdateChecks(ctx context.Context) (int64, error) {
 	return s.finalizeSwept(ctx, "stale image update check",
-		func() ([]sweeps.Candidate, error) { return s.sweeps.StaleImageUpdateChecks(ctx) },
-		func(sweeps.Candidate) (types.ActivityStatus, string) {
+		database.ListUnfinishedActivitiesParams{ //exhaustruct:enforce
+			Status:        new(string(types.ActivityStatusRunning)),
+			Type:          new(string(types.ActivityTypeImageUpdateCheck)),
+			ExcludedType:  nil,
+			StartedBefore: new(time.Now().UTC().Add(-staleImageUpdateCheckAge)),
+			ExcludedIds:   nil,
+			PageSize:      math.MaxInt64,
+		},
+		func(database.ListUnfinishedActivitiesRow) (types.ActivityStatus, string) {
 			return types.ActivityStatusFailed, "Image update check failed because it was stale after Arcane restarted"
 		},
 		"Image update check failed",
@@ -599,11 +565,11 @@ func (s *ActivityService) FailStaleImageUpdateChecks(ctx context.Context) (int64
 func (s *ActivityService) finalizeSwept(
 	ctx context.Context,
 	label string,
-	find func() ([]sweeps.Candidate, error),
-	resolve func(sweeps.Candidate) (types.ActivityStatus, string),
+	params database.ListUnfinishedActivitiesParams,
+	resolve func(database.ListUnfinishedActivitiesRow) (types.ActivityStatus, string),
 	finalStep ...string,
 ) (int64, error) {
-	candidates, err := find()
+	candidates, err := s.db.ListUnfinishedActivities(ctx, params)
 	if err != nil {
 		return 0, fmt.Errorf("find %s activities: %w", label, err)
 	}
@@ -611,6 +577,9 @@ func (s *ActivityService) finalizeSwept(
 	var errs []error
 	for _, candidate := range candidates {
 		status, message := resolve(candidate)
+		if status == "" {
+			continue
+		}
 		errMessage := kit.Ternary(status == types.ActivityStatusFailed, new(message), nil)
 		if _, completeErr := s.CompleteActivity(ctx, candidate.ID, status, message, errMessage, finalStep...); completeErr != nil {
 			errs = append(errs, fmt.Errorf("finalize %s activity %s: %w", label, candidate.ID, completeErr))
@@ -622,60 +591,47 @@ func (s *ActivityService) finalizeSwept(
 }
 
 func (s *ActivityService) FailAbandonedActivities(ctx context.Context) (int64, error) {
-	activeStatuses := []types.ActivityStatus{types.ActivityStatusQueued, types.ActivityStatusRunning}
 	s.runningMu.Lock()
 	trackedIDs := slices.Collect(maps.Keys(s.running))
 	s.runningMu.Unlock()
-	candidates, findErr := s.sweeps.Abandoned(ctx, trackedIDs)
-	if findErr != nil {
-		return 0, fmt.Errorf("find abandoned activities: %w", findErr)
+	candidates, err := s.db.ListUnfinishedActivities(ctx, database.ListUnfinishedActivitiesParams{ //exhaustruct:enforce
+		Status:        nil,
+		Type:          nil,
+		ExcludedType:  new(string(types.ActivityTypeJobRun)),
+		StartedBefore: new(time.Now().UTC().Add(-abandonedActivityGrace)),
+		ExcludedIds:   trackedIDs,
+		PageSize:      abandonedActivitySweepLimit,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("find abandoned activities: %w", err)
 	}
+	now := time.Now().UTC()
+	durations := make(database.JSON, len(candidates))
 	// A worker may have Tracked its activity since the snapshot above.
 	s.runningMu.Lock()
-	candidates = slices.DeleteFunc(candidates, func(candidate sweeps.Candidate) bool {
-		_, tracked := s.running[candidate.ID]
-		return tracked
-	})
+	for _, candidate := range candidates {
+		if _, tracked := s.running[candidate.ID]; !tracked {
+			durations[candidate.ID] = now.Sub(candidate.StartedAt).Milliseconds()
+		}
+	}
 	s.runningMu.Unlock()
-	if len(candidates) == 0 {
+	if len(durations) == 0 {
 		return 0, nil
 	}
 
-	const message = "Activity was marked failed because its worker is no longer running"
-	now := time.Now()
-	ids := make([]string, 0, len(candidates))
-	var durationExpr strings.Builder
-	durationArgs := make([]any, 0, 2*len(candidates))
-	durationExpr.WriteString("CASE id")
-	for _, candidate := range candidates {
-		ids = append(ids, candidate.ID)
-		durationExpr.WriteString(" WHEN ? THEN ?")
-		durationArgs = append(durationArgs, candidate.ID, now.Sub(candidate.StartedAt).Milliseconds())
-	}
-	durationExpr.WriteString(" ELSE duration_ms END")
-	updates := completeActivityUpdates(now, types.ActivityStatusFailed, message, new(message), nil, now)
-	updates["duration_ms"] = gorm.Expr(durationExpr.String(), durationArgs...)
-
-	// Status-guarded so a worker completing concurrently wins; only rows this
-	// sweep failed carry its message, so the reload skips the race losers.
-	var finalized []Activity
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Activity{}).
-			Where("id IN ? AND status IN ?", ids, activeStatuses).
-			Updates(updates).Error; err != nil {
-			return fmt.Errorf("fail abandoned activities: %w", err)
-		}
-		if err := tx.Where("id IN ? AND status = ? AND error = ?", ids, types.ActivityStatusFailed, message).Find(&finalized).Error; err != nil {
-			return fmt.Errorf("load failed abandoned activities: %w", err)
-		}
-		return nil
-	}); err != nil {
+	// Status-guarded so a worker completing concurrently wins.
+	finalized, err := s.db.FailAbandonedActivities(ctx, database.FailAbandonedActivitiesParams{ //exhaustruct:enforce
+		Message:   new("Activity was marked failed because its worker is no longer running"),
+		EndedAt:   &now,
+		Durations: durations,
+	})
+	if err != nil {
 		return 0, fmt.Errorf("sweep abandoned activities: %w", err)
 	}
 
-	for i := range finalized {
-		s.slots.Release(finalized[i].ID)
-		s.publishTerminalSnapshot(ctx, &finalized[i])
+	for _, item := range finalized {
+		s.slots.Release(item.ID)
+		s.publishTerminalSnapshot(ctx, item)
 	}
 
 	return int64(len(finalized)), nil
@@ -683,8 +639,15 @@ func (s *ActivityService) FailAbandonedActivities(ctx context.Context) (int64, e
 
 func (s *ActivityService) ResolveOrphanedQueuedActivities(ctx context.Context, protectedIDs ...string) (int64, error) {
 	return s.finalizeSwept(ctx, "orphaned queued",
-		func() ([]sweeps.Candidate, error) { return s.sweeps.OrphanedQueued(ctx, protectedIDs) },
-		func(sweeps.Candidate) (types.ActivityStatus, string) {
+		database.ListUnfinishedActivitiesParams{ //exhaustruct:enforce
+			Status:        new(string(types.ActivityStatusQueued)),
+			Type:          nil,
+			ExcludedType:  new(string(types.ActivityTypeJobRun)),
+			StartedBefore: nil,
+			ExcludedIds:   protectedIDs,
+			PageSize:      math.MaxInt64,
+		},
+		func(database.ListUnfinishedActivitiesRow) (types.ActivityStatus, string) {
 			return types.ActivityStatusFailed, "Queued activity was interrupted by an Arcane restart"
 		},
 	)
@@ -699,18 +662,19 @@ func (s *ActivityService) PatchActivityMetadata(ctx context.Context, activityID 
 		return nil
 	}
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var record Activity
-		if err := tx.First(&record, "id = ?", activityID).Error; err != nil {
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		record, err := tx.GetActivityForUpdate(ctx, activityID)
+		if err != nil {
 			return fmt.Errorf("failed to load activity: %w", err)
 		}
-		merged := database.JSONFromMap(record.Metadata)
-		if merged == nil {
-			merged = database.JSON{}
-		}
+		merged := database.JSON{}
+		maps.Copy(merged, record.Metadata)
 		maps.Copy(merged, patch)
-		if err := tx.Model(&Activity{}).Where("id = ?", activityID).
-			Updates(map[string]any{"metadata": merged, "updated_at": time.Now()}).Error; err != nil {
+		if err = tx.SetActivityMetadata(ctx, database.SetActivityMetadataParams{ //exhaustruct:enforce
+			Metadata:  merged,
+			UpdatedAt: new(time.Now().UTC()),
+			ID:        activityID,
+		}); err != nil {
 			return fmt.Errorf("failed to patch activity metadata: %w", err)
 		}
 		return nil
@@ -719,8 +683,15 @@ func (s *ActivityService) PatchActivityMetadata(ctx context.Context, activityID 
 
 func (s *ActivityService) ResolveStaleAutoUpdateActivities(ctx context.Context, protectedIDs ...string) (int64, error) {
 	return s.finalizeSwept(ctx, "stale auto-update",
-		func() ([]sweeps.Candidate, error) { return s.sweeps.StaleAutoUpdates(ctx, protectedIDs) },
-		func(candidate sweeps.Candidate) (types.ActivityStatus, string) {
+		database.ListUnfinishedActivitiesParams{ //exhaustruct:enforce
+			Status:        new(string(types.ActivityStatusRunning)),
+			Type:          new(string(types.ActivityTypeAutoUpdate)),
+			ExcludedType:  nil,
+			StartedBefore: nil,
+			ExcludedIds:   protectedIDs,
+			PageSize:      math.MaxInt64,
+		},
+		func(candidate database.ListUnfinishedActivitiesRow) (types.ActivityStatus, string) {
 			if selfUpdate, _ := candidate.Metadata["selfUpdateTriggered"].(bool); selfUpdate {
 				return types.ActivityStatusSuccess, "Auto-update completed — Arcane restarted with the updated image"
 			}
@@ -729,69 +700,101 @@ func (s *ActivityService) ResolveStaleAutoUpdateActivities(ctx context.Context, 
 	)
 }
 
-func completeActivityUpdates(startedAt time.Time, status types.ActivityStatus, finalMessage string, errMessage *string, finalStep []string, now time.Time) map[string]any {
-	updates := map[string]any{
-		"status":      status,
-		"ended_at":    now,
-		"duration_ms": now.Sub(startedAt).Milliseconds(),
-		"updated_at":  now,
+func finishedActivity(
+	model database.Activity,
+	status types.ActivityStatus,
+	finalMessage string,
+	errMessage *string,
+	finalStep []string,
+	now time.Time,
+	onlyUnfinished bool,
+) database.UpdateActivityParams {
+	return database.UpdateActivityParams{ //exhaustruct:enforce
+		Status:         new(string(status)),
+		ResourceName:   nil,
+		Progress:       kit.Ternary(status == types.ActivityStatusSuccess, new(100), nil),
+		Step:           kit.NonZeroPtr(storedText(cmp.Or(finalStep...))),
+		LatestMessage:  kit.NonZeroPtr(storedText(finalMessage)),
+		Error:          kit.NonZeroPtr(storedText(kit.FromPtr(errMessage))),
+		Metadata:       nil,
+		EndedAt:        &now,
+		DurationMs:     new(now.Sub(model.StartedAt).Milliseconds()),
+		UpdatedAt:      &now,
+		ID:             model.ID,
+		OnlyUnfinished: onlyUnfinished,
 	}
-	if trimmed := strings.TrimSpace(finalMessage); trimmed != "" {
-		updates["latest_message"] = trimmed
-	}
-	if len(finalStep) > 0 {
-		if step := strings.TrimSpace(finalStep[0]); step != "" {
-			updates["step"] = step
-		}
-	}
-	if trimmed := strings.TrimSpace(kit.FromPtr(errMessage)); trimmed != "" {
-		updates["error"] = trimmed
-	}
-	if status == types.ActivityStatusSuccess {
-		updates["progress"] = 100
-	}
-	return updates
 }
 
 func (s *ActivityService) ListActivitiesPaginated(ctx context.Context, environmentID string, params pagination.QueryParams) ([]types.Activity, pagination.Response, error) {
 	environmentID = cmp.Or(strings.TrimSpace(environmentID), "0")
 
-	var activities []Activity
-	q := s.db.WithContext(ctx).Model(&Activity{}).Where("environment_id = ?", environmentID)
-	q = scopeJobActivityVisibility(ctx, q, environmentID, authz.PermActivitiesList)
+	hiddenType := hiddenActivityType(ctx, environmentID, authz.PermActivitiesList)
 
+	// Matches the Activity Center's own search fields.
+	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(term)
-		searchPattern := "%" + escaped + "%"
-		// Matches the Activity Center's own search fields.
-		q = q.Where(
-			"type LIKE ? ESCAPE '\\' OR COALESCE(resource_name, '') LIKE ? ESCAPE '\\' OR "+
-				"COALESCE(latest_message, '') LIKE ? ESCAPE '\\' OR COALESCE(error, '') LIKE ? ESCAPE '\\'",
-			searchPattern, searchPattern, searchPattern, searchPattern,
-		)
+		search = new("%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(term) + "%")
+	}
+	statuses := pagination.FilterValues(params.Filters["status"])
+	activityTypes := pagination.FilterValues(params.Filters["type"])
+	resourceTypes := pagination.FilterValues(params.Filters["resourceType"])
+
+	totalItems := kit.FromPtr(params.KnownTotal)
+	var err error
+	if params.NeedsCount() {
+		totalItems, err = s.db.CountActivities(ctx, database.CountActivitiesParams{ //exhaustruct:enforce
+			EnvironmentID: environmentID,
+			HiddenType:    hiddenType,
+			Search:        search,
+			Statuses:      statuses,
+			Types:         activityTypes,
+			ResourceTypes: resourceTypes,
+		})
+		if err != nil {
+			return nil, pagination.Response{}, fmt.Errorf("failed to paginate activities: %w", err)
+		}
 	}
 
-	q = pagination.ApplyFilter(q, "status", params.Filters["status"])
-	q = pagination.ApplyFilter(q, "type", params.Filters["type"])
-	q = pagination.ApplyFilter(q, "resource_type", params.Filters["resourceType"])
-
+	offset, limit := params.OffsetLimit()
+	pageSize := kit.Ternary(limit < 0, math.MaxInt64, int64(limit))
+	var activities []database.Activity
 	if params.Sort == "" {
 		// Active rows sort by created_at (immutable) and terminal rows by ended_at
 		// (set once), so a row's position only changes on the active->terminal
 		// transition instead of on every progress update.
-		q = q.Order("CASE WHEN status IN ('queued', 'running') THEN 0 ELSE 1 END ASC").
-			Order("COALESCE(ended_at, created_at) DESC").
-			Order("id DESC")
+		activities, err = s.db.ListRecentActivities(ctx, database.ListRecentActivitiesParams{ //exhaustruct:enforce
+			EnvironmentID: environmentID,
+			HiddenType:    hiddenType,
+			Search:        search,
+			Statuses:      statuses,
+			Types:         activityTypes,
+			ResourceTypes: resourceTypes,
+			PageSize:      pageSize,
+			PageStart:     int64(offset),
+		})
+	} else {
+		sortName := strings.ToLower(params.Sort[:1]) + params.Sort[1:]
+		activities, err = s.db.ListActivities(ctx, database.ListActivitiesParams{ //exhaustruct:enforce
+			EnvironmentID: environmentID,
+			HiddenType:    hiddenType,
+			Search:        search,
+			Statuses:      statuses,
+			Types:         activityTypes,
+			ResourceTypes: resourceTypes,
+			SortDesc:      kit.Ternary(params.Order == pagination.SortDesc, sortName, ""),
+			SortAsc:       kit.Ternary(params.Order == pagination.SortDesc, "", sortName),
+			PageSize:      pageSize,
+			PageStart:     int64(offset),
+		})
 	}
-
-	paginationResp, err := pagination.PaginateAndSortDB(params, q, &activities)
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate activities: %w", err)
 	}
+	activities, paginationResp := pagination.Page(params.Params, activities, totalItems)
 
 	out := make([]types.Activity, 0, len(activities))
-	for i := range activities {
-		out = append(out, activityToDTO(&activities[i]))
+	for _, item := range activities {
+		out = append(out, activityToDTO(item))
 	}
 	return out, paginationResp, nil
 }
@@ -801,36 +804,23 @@ func (s *ActivityService) GetActivityDetail(ctx context.Context, environmentID, 
 		limit = defaultActivityMessages
 	}
 
-	var model Activity
-	if err := s.db.WithContext(ctx).
-		Where("id = ? AND environment_id = ?", activityID, environmentID).
-		First(&model).Error; err != nil {
+	model, err := s.db.GetEnvironmentActivity(ctx, database.GetEnvironmentActivityParams{ID: activityID, EnvironmentID: environmentID})
+	if err != nil {
 		return nil, fmt.Errorf("failed to load activity: %w", err)
 	}
 
-	var messages []ActivityMessage
-	if err := s.db.WithContext(ctx).
-		Where("activity_id = ?", activityID).
-		Order("created_at DESC").
-		Limit(limit).
-		Find(&messages).Error; err != nil {
+	messages, err := s.db.ListActivityMessages(ctx, database.ListActivityMessagesParams{ActivityID: activityID, PageSize: int64(limit)})
+	if err != nil {
 		return nil, fmt.Errorf("failed to load activity messages: %w", err)
 	}
 
 	outMessages := make([]types.ActivityMessage, 0, len(messages))
 	for _, message := range slices.Backward(messages) {
-		outMessages = append(outMessages, types.ActivityMessage{
-			ID:         message.ID,
-			ActivityID: message.ActivityID,
-			Level:      message.Level,
-			Message:    message.Message,
-			Payload:    database.JSONFromMap(message.Payload),
-			CreatedAt:  message.CreatedAt,
-		})
+		outMessages = append(outMessages, messageToDTO(message))
 	}
 
-	return &types.ActivityDetail{
-		Activity: activityToDTO(&model),
+	return &types.ActivityDetail{ //exhaustruct:enforce
+		Activity: activityToDTO(model),
 		Messages: outMessages,
 	}, nil
 }
@@ -844,46 +834,21 @@ func (s *ActivityService) PruneHistory(ctx context.Context, retentionDays, maxEn
 	}
 
 	var deleted int64
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
 		if retentionDays > 0 {
-			cutoff := time.Now().Add(-time.Duration(retentionDays) * 24 * time.Hour)
-			var ids []string
-			if err := tx.Model(&Activity{}).
-				Where("status IN ? AND COALESCE(ended_at, updated_at, created_at) < ?", terminalActivityStatuses, cutoff).
-				Pluck("id", &ids).Error; err != nil {
-				return fmt.Errorf("failed to find activities older than retention window: %w", err)
-			}
-			count, err := deleteActivitiesByID(tx, ids)
+			count, err := tx.DeleteActivitiesBefore(ctx, new(time.Now().UTC().Add(-time.Duration(retentionDays)*24*time.Hour)))
 			if err != nil {
-				return err
+				return fmt.Errorf("failed to delete activities older than retention window: %w", err)
 			}
 			deleted += count
 		}
-
 		if maxEntries > 0 {
-			var ids []string
-			if err := tx.Raw(`
-				SELECT ranked.id
-				FROM (
-					SELECT id,
-						ROW_NUMBER() OVER (
-							PARTITION BY environment_id
-							ORDER BY COALESCE(ended_at, updated_at, created_at) DESC, started_at DESC
-						) AS activity_rank
-					FROM activities
-					WHERE status IN ?
-				) ranked
-				WHERE ranked.activity_rank > ?
-			`, terminalActivityStatuses, maxEntries).Scan(&ids).Error; err != nil {
-				return fmt.Errorf("failed to find excess activities: %w", err)
-			}
-			count, err := deleteActivitiesByID(tx, ids)
+			count, err := tx.DeleteExcessActivities(ctx, int64(maxEntries))
 			if err != nil {
-				return err
+				return fmt.Errorf("failed to delete excess activities: %w", err)
 			}
 			deleted += count
 		}
-
 		return nil
 	}); err != nil {
 		return 0, err
@@ -895,23 +860,13 @@ func (s *ActivityService) PruneHistory(ctx context.Context, retentionDays, maxEn
 func (s *ActivityService) DeleteHistory(ctx context.Context, environmentID string) (int64, error) {
 	environmentID = cmp.Or(strings.TrimSpace(environmentID), "0")
 
-	var deleted int64
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var ids []string
-		query := tx.Model(&Activity{}).Where("environment_id = ? AND status IN ?", environmentID, terminalActivityStatuses)
-		if err := scopeJobActivityVisibility(ctx, query, environmentID, authz.PermActivitiesDelete).Pluck("id", &ids).Error; err != nil {
-			return fmt.Errorf("failed to find activity history: %w", err)
-		}
-		count, err := deleteActivitiesByID(tx, ids)
-		if err != nil {
-			return err
-		}
-		deleted = count
-		return nil
-	}); err != nil {
-		return 0, err
+	deleted, err := s.db.DeleteActivityHistory(ctx, database.DeleteActivityHistoryParams{ //exhaustruct:enforce
+		EnvironmentID: environmentID,
+		HiddenType:    hiddenActivityType(ctx, environmentID, authz.PermActivitiesDelete),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to delete activity history: %w", err)
 	}
-
 	return deleted, nil
 }
 
@@ -921,23 +876,20 @@ func (s *ActivityService) publishLock(activityID string) *sync.Mutex {
 	return &s.publishLocks[h.Sum32()%uint32(len(s.publishLocks))]
 }
 
-func activityToDTO(model *Activity) types.Activity {
-	if model == nil {
-		return types.Activity{}
-	}
+func activityToDTO(model database.Activity) types.Activity {
 	return types.Activity{
 		ID:                  model.ID,
 		EnvironmentID:       model.EnvironmentID,
 		SourceEnvironmentID: model.EnvironmentID,
 		BatchID:             kit.PointerToOption(model.BatchID).ToPointer(),
-		Type:                model.Type,
-		Status:              model.Status,
+		Type:                types.ActivityType(model.Type),
+		Status:              types.ActivityStatus(model.Status),
 		ResourceType:        kit.PointerToOption(model.ResourceType).ToPointer(),
 		ResourceID:          kit.PointerToOption(model.ResourceID).ToPointer(),
 		ResourceName:        kit.PointerToOption(model.ResourceName).ToPointer(),
 		Progress:            clampProgressPtr(model.Progress),
-		Step:                model.Step,
-		LatestMessage:       model.LatestMessage,
+		Step:                kit.FromPtr(model.Step),
+		LatestMessage:       kit.FromPtr(model.LatestMessage),
 		StartedBy: func() *types.ActivityStartedBy {
 			username := strings.TrimSpace(kit.FromPtr(model.StartedByUsername))
 			if username == "" {
@@ -966,41 +918,27 @@ func clampProgressPtr(value *int) *int {
 	return new(min(max(*value, 0), 100))
 }
 
-func deleteActivitiesByID(tx *gorm.DB, activityIDs []string) (int64, error) {
-	if len(activityIDs) == 0 {
-		return 0, nil
-	}
-
-	var totalDeleted int64
-	for i := 0; i < len(activityIDs); i += deleteActivitiesBatchSize {
-		end := min(i+deleteActivitiesBatchSize, len(activityIDs))
-		batch := activityIDs[i:end]
-
-		if err := tx.Where("activity_id IN ?", batch).Delete(&ActivityMessage{}).Error; err != nil {
-			return totalDeleted, fmt.Errorf("failed to delete activity messages: %w", err)
-		}
-		result := tx.Where("id IN ?", batch).Delete(&Activity{})
-		if result.Error != nil {
-			return totalDeleted, fmt.Errorf("failed to delete activities: %w", result.Error)
-		}
-		totalDeleted += result.RowsAffected
-	}
-
-	return totalDeleted, nil
+func storedText(value string) string {
+	return strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(value, "\x00", ""), "\uFFFD"))
 }
 
 func (s *ActivityService) FailInterruptedBackups(ctx context.Context, protectedIDs ...string) error {
 	_, err := s.finalizeSwept(ctx, "interrupted backup",
-		func() ([]sweeps.Candidate, error) {
-			pending, err := s.sweeps.InterruptedBackups(ctx, protectedIDs)
-			s.runningMu.Lock()
-			defer s.runningMu.Unlock()
-			return slices.DeleteFunc(pending, func(candidate sweeps.Candidate) bool {
-				_, tracked := s.running[candidate.ID]
-				return tracked
-			}), err
+		database.ListUnfinishedActivitiesParams{ //exhaustruct:enforce
+			Status:        nil,
+			Type:          nil,
+			ExcludedType:  nil,
+			StartedBefore: nil,
+			ExcludedIds:   protectedIDs,
+			PageSize:      math.MaxInt64,
 		},
-		func(sweeps.Candidate) (types.ActivityStatus, string) {
+		func(candidate database.ListUnfinishedActivitiesRow) (types.ActivityStatus, string) {
+			s.runningMu.Lock()
+			_, tracked := s.running[candidate.ID]
+			s.runningMu.Unlock()
+			if action, _ := candidate.Metadata["action"].(string); tracked || !slices.Contains(backupActions, action) {
+				return "", ""
+			}
 			return types.ActivityStatusFailed, "Backup interrupted by Arcane restart"
 		},
 	)
@@ -1016,17 +954,12 @@ func (s *ActivityService) SyncJobRun(ctx context.Context, run types.SchedulerRun
 	defer lock.Unlock()
 	model := jobActivity(run, name)
 	changed := false
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing Activity
-		err := tx.First(&existing, "id = ?", run.ActivityID).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			changed = true
-			return tx.Create(&model).Error
-		}
-		if err != nil {
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		existing, err := tx.GetActivityForUpdate(ctx, run.ActivityID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if existing.Type != types.ActivityTypeJobRun {
+		if err == nil && existing.Type != string(types.ActivityTypeJobRun) {
 			return errors.New("job activity identity belongs to another operation")
 		}
 		if stamp, ok := existing.Metadata["runUpdatedAt"].(string); ok {
@@ -1039,13 +972,12 @@ func (s *ActivityService) SyncJobRun(ctx context.Context, run types.SchedulerRun
 				model = existing
 			}
 		}
+		saved, err := tx.SaveJobActivity(ctx, database.SaveJobActivityParams(model))
+		if err == nil && saved == 0 {
+			return errors.New("job activity identity belongs to another operation")
+		}
 		changed = true
-		return tx.Table("activities").Where("id = ?", run.ActivityID).Updates(map[string]any{
-			"environment_id": model.EnvironmentID,
-			"status":         model.Status, "step": model.Step, "latest_message": model.LatestMessage,
-			"ended_at": model.EndedAt, "duration_ms": model.DurationMs, "error": model.Error,
-			"metadata": model.Metadata, "updated_at": model.UpdatedAt,
-		}).Error
+		return err
 	}); err != nil {
 		return fmt.Errorf("synchronize job activity: %w", err)
 	}
@@ -1053,13 +985,20 @@ func (s *ActivityService) SyncJobRun(ctx context.Context, run types.SchedulerRun
 		// Ordinary activities cannot reopen. Job summaries can, after an explicit
 		// retry; the publish lock and durable timestamp reject stale snapshots.
 		s.pubsub.Reopen(model.ID)
-		s.pubsub.PublishActivity(activityToDTO(&model))
+		s.pubsub.PublishActivity(activityToDTO(model))
 	}
 	return nil
 }
 
 func (s *ActivityService) ResolveOrphanedJobRuns(ctx context.Context, finished map[string]types.SchedulerRun, protectedIDs ...string) (int64, error) {
-	candidates, err := s.sweeps.OrphanedJobRuns(ctx, protectedIDs)
+	candidates, err := s.db.ListUnfinishedActivities(ctx, database.ListUnfinishedActivitiesParams{ //exhaustruct:enforce
+		Status:        nil,
+		Type:          new(string(types.ActivityTypeJobRun)),
+		ExcludedType:  nil,
+		StartedBefore: nil,
+		ExcludedIds:   protectedIDs,
+		PageSize:      math.MaxInt64,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("find orphaned job run activities: %w", err)
 	}
@@ -1082,12 +1021,16 @@ func (s *ActivityService) resolveOrphanedJobRun(ctx context.Context, activityID 
 	lock := s.publishLock(activityID)
 	lock.Lock()
 	defer lock.Unlock()
-	var model Activity
-	var affected int64
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing Activity
-		if err := tx.First(&existing, "id = ?", activityID).Error; err != nil {
+	var model database.Activity
+	unfinished := false
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		existing, err := tx.GetActivityForUpdate(ctx, activityID)
+		if err != nil {
 			return err
+		}
+		unfinished = !slices.Contains(terminalActivityStatuses, types.ActivityStatus(existing.Status))
+		if !unfinished {
+			return nil
 		}
 		run, found := finished[activityID]
 		if !found {
@@ -1111,32 +1054,18 @@ func (s *ActivityService) resolveOrphanedJobRun(ctx context.Context, activityID 
 			}
 		}
 		model = jobActivity(run, kit.FromPtr(existing.ResourceName))
-		result := tx.Table("activities").
-			Where("id = ? AND status IN ?", activityID, []types.ActivityStatus{types.ActivityStatusQueued, types.ActivityStatusRunning}).
-			Updates(map[string]any{
-				"environment_id": model.EnvironmentID,
-				"status":         model.Status,
-				"step":           model.Step,
-				"latest_message": model.LatestMessage,
-				"ended_at":       model.EndedAt,
-				"duration_ms":    model.DurationMs,
-				"error":          model.Error,
-				"metadata":       model.Metadata,
-				"updated_at":     model.UpdatedAt,
-			})
-		affected = result.RowsAffected
-		return result.Error
+		_, err = tx.SaveJobActivity(ctx, database.SaveJobActivityParams(model))
+		return err
 	}); err != nil {
 		return false, err
 	}
-	if affected == 0 {
-		return false, nil
+	if unfinished {
+		s.pubsub.PublishActivity(activityToDTO(model))
 	}
-	s.pubsub.PublishActivity(activityToDTO(&model))
-	return true, nil
+	return unfinished, nil
 }
 
-func jobActivity(run types.SchedulerRun, name string) Activity {
+func jobActivity(run types.SchedulerRun, name string) database.Activity {
 	status := types.ActivityStatusQueued
 	switch run.Status {
 	case types.RunStatusRunning:
@@ -1149,27 +1078,30 @@ func jobActivity(run types.SchedulerRun, name string) Activity {
 		status = types.ActivityStatusCancelled
 	case types.RunStatusQueued, types.RunStatusWaiting, types.RunStatusRetrying:
 	}
-	message := cmp.Or(run.Outcome.Message, name+": "+string(run.Status))
+	message := storedText(cmp.Or(run.Outcome.Message, name+": "+string(run.Status)))
+	createdAt, updatedAt := run.CreatedAt.UTC(), run.UpdatedAt.UTC()
 	terminal := slices.Contains(terminalActivityStatuses, status)
-	return Activity{
-		ID:                run.ActivityID,
-		CreatedAt:         run.CreatedAt,
-		UpdatedAt:         new(run.UpdatedAt),
-		EnvironmentID:     run.EnvironmentID,
-		BatchID:           new(run.ID),
-		Type:              types.ActivityTypeJobRun,
-		Status:            status,
-		ResourceType:      new("job"),
-		ResourceID:        new(run.JobID),
-		ResourceName:      new(name),
-		StartedByUserID:   kit.NonZeroPtr(run.RequestedBy),
-		StartedByUsername: kit.NonZeroPtr(run.RequestedBy),
-		StartedAt:         run.CreatedAt,
-		Step:              string(run.Status),
-		LatestMessage:     message,
-		EndedAt:           kit.Ternary(terminal, new(run.UpdatedAt), nil),
-		DurationMs:        kit.Ternary(terminal, new(max(int64(0), run.UpdatedAt.Sub(run.CreatedAt).Milliseconds())), nil),
-		Error:             kit.Ternary(status == types.ActivityStatusFailed, new(message), nil),
+	return database.Activity{ //exhaustruct:enforce
+		ID:                   run.ActivityID,
+		CreatedAt:            createdAt,
+		UpdatedAt:            &updatedAt,
+		EnvironmentID:        run.EnvironmentID,
+		BatchID:              new(run.ID),
+		Type:                 string(types.ActivityTypeJobRun),
+		Status:               string(status),
+		ResourceType:         new("job"),
+		ResourceID:           new(run.JobID),
+		ResourceName:         new(name),
+		Progress:             nil,
+		StartedByUserID:      kit.NonZeroPtr(run.RequestedBy),
+		StartedByUsername:    kit.NonZeroPtr(run.RequestedBy),
+		StartedByDisplayName: nil,
+		StartedAt:            createdAt,
+		Step:                 new(string(run.Status)),
+		LatestMessage:        &message,
+		EndedAt:              kit.Ternary(terminal, &updatedAt, nil),
+		DurationMs:           kit.Ternary(terminal, new(max(int64(0), updatedAt.Sub(createdAt).Milliseconds())), nil),
+		Error:                kit.Ternary(status == types.ActivityStatusFailed, &message, nil),
 		Metadata: database.JSON{
 			"jobId":            run.JobID,
 			"runId":            run.ID,
@@ -1177,7 +1109,7 @@ func jobActivity(run types.SchedulerRun, name string) Activity {
 			"jobStatus":        string(run.Status),
 			"trigger":          run.Trigger,
 			"attemptCount":     run.AttemptCount,
-			"runUpdatedAt":     run.UpdatedAt.Format(time.RFC3339Nano),
+			"runUpdatedAt":     updatedAt.Format(time.RFC3339Nano),
 			"domainActivityId": run.Outcome.ActivityID,
 		},
 	}
@@ -1283,17 +1215,15 @@ func (s *ActivityService) AggregateActivities(ctx context.Context, params pagina
 		SortBindings: []pagination.SortBinding[types.Activity]{{
 			Key: kit.Ternary(params.Sort == "environment", "", params.Sort),
 			Fn: func(a, b types.Activity) int {
-				return compareActivities(a, b, pagination.QueryParams{SortParams: pagination.SortParams{Sort: kit.Ternary(params.Sort == "environment", "", params.Sort)}})
+				return compareActivities(a, b, pagination.QueryParams{Sort: kit.Ternary(params.Sort == "environment", "", params.Sort)})
 			},
 		}},
 	}, pages, pagination.QueryParams{
 		SearchQuery: params.SearchQuery,
-		SortParams: pagination.SortParams{
-			Sort:  params.Sort,
-			Order: kit.Ternary(params.Sort == "", pagination.SortAsc, params.Order),
-		},
-		Params:  pagination.Params{Limit: -1},
-		Filters: params.Filters,
+		Sort:        params.Sort,
+		Order:       kit.Ternary(params.Sort == "", pagination.SortAsc, params.Order),
+		Limit:       -1,
+		Filters:     params.Filters,
 	})
 	page := pagination.BuildResponse(resp.TotalItems, resp.GrandTotalItems, params)
 

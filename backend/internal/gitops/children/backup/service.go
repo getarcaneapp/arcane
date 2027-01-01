@@ -18,9 +18,6 @@ import (
 	"time"
 	"unicode"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
-
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 
@@ -59,11 +56,26 @@ type (
 		saved       []string
 	}
 
-	backupCreateConfig struct {
-		project     *projectInternal.Project
-		directory   string
-		composeFile string
-		paths       []string
+	CreateConfig struct {
+		ProjectPath string
+		Directory   string
+		ComposePath string
+		Paths       []string
+	}
+
+	UpdateConfig struct {
+		RepositoryID  string
+		Branch        string
+		Paths         []string
+		Moved         bool
+		ResetSnapshot bool
+	}
+
+	Destination struct {
+		SyncID       string
+		RepositoryID string
+		Branch       string
+		Directory    string
 	}
 
 	backupSnapshot struct {
@@ -148,6 +160,7 @@ const (
 	BackupModeExecutable         = ":x"
 	BackupModeRegular            = ":-"
 	backupBranchCheckTimeout     = 30 * time.Second
+	repositoryRoot               = "."
 )
 
 func New(p Params) *Service {
@@ -161,32 +174,15 @@ func New(p Params) *Service {
 	}
 }
 
-func (s *Service) ApplyCreate(ctx context.Context, tx *gorm.DB, req types.GitOpsSync, submitted map[string]bool, syncRecord *projectInternal.GitOpsSync) error {
-	backupConfig, err := s.prepareBackupCreate(ctx, tx, req)
-	if err != nil {
-		return err
-	}
-	if backupConfig.project != nil {
-		syncRecord.ProjectID = &backupConfig.project.ID
-		syncRecord.ProjectName = backupConfig.project.Name
-	}
-	syncRecord.TargetType = "project"
-	syncRecord.BackupDirectory = backupConfig.directory
-	syncRecord.ComposePath = path.Join(backupConfig.directory, backupConfig.composeFile)
-	syncRecord.BackupPaths = database.StringSlice(backupConfig.paths)
-	syncRecord.CommitMessage = strings.TrimSpace(req.CommitMessage)
-	syncRecord.BackupOnSave = kit.Ternary(submitted["backupOnSave"], req.BackupOnSave, true)
-	syncRecord.AutoSync = kit.Ternary(submitted["autoSync"], req.AutoSync, true)
-	syncRecord.SyncInterval = kit.Ternary(submitted["syncInterval"], req.SyncInterval, DefaultBackupIntervalMinutes)
-	return nil
-}
-
-func (s *Service) prepareBackupCreate(ctx context.Context, tx *gorm.DB, req types.GitOpsSync) (*backupCreateConfig, error) {
+func (s *Service) PrepareCreate(ctx context.Context, req types.GitOpsSync) (CreateConfig, error) {
 	projectID := strings.TrimSpace(kit.FromPtr(req.ProjectID))
 	if projectID == "" && (req.Mode != types.GitOpsSyncModeBidirectional || len(req.BackupPaths) > 0) {
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: errors.New("a project is required for a backup sync and to choose backup paths")})
+		return CreateConfig{}, common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: errors.New("a project is required for a backup sync and to choose backup paths")})
 	}
-	directory, err := kit.NormalizeRelativePath(req.BackupDirectory)
+	directory, err := repositoryRoot, error(nil)
+	if requested := strings.TrimSpace(req.BackupDirectory); requested != repositoryRoot && requested != "/" {
+		directory, err = kit.NormalizeRelativePath(requested)
+	}
 	if err == nil && slices.Contains(strings.Split(directory, "/"), ".git") {
 		err = errors.New("backup directory must not contain a .git segment")
 	}
@@ -194,94 +190,76 @@ func (s *Service) prepareBackupCreate(ctx context.Context, tx *gorm.DB, req type
 		err = errors.New("backup directory must not start with a drive letter")
 	}
 	if err != nil {
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "backupDirectory", Err: err})
-	}
-	if ensureBackupDestinationFreeErr := ensureBackupDestinationFree(tx, "", req.RepositoryID, req.Branch, directory); ensureBackupDestinationFreeErr != nil {
-		return nil, ensureBackupDestinationFreeErr
+		return CreateConfig{}, common.Classify(common.ErrValidation, &types.FieldError{Field: "backupDirectory", Err: err})
 	}
 	if projectID == "" {
-		return &backupCreateConfig{
-			directory:   directory,
-			composeFile: path.Base(cmp.Or(strings.TrimSpace(req.ComposePath), projects.DefaultComposeFileName)),
+		return CreateConfig{
+			Directory:   directory,
+			ComposePath: path.Join(directory, path.Base(cmp.Or(strings.TrimSpace(req.ComposePath), projects.DefaultComposeFileName))),
 		}, nil
 	}
-	project, err := projectInternal.LockProjectForSync(tx, projectID)
+	project, found, err := s.projectService.FindProjectByID(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return CreateConfig{}, fmt.Errorf("failed to get project %s: %w", projectID, err)
 	}
-	if strings.TrimSpace(kit.FromPtr(project.GitOpsManagedBy)) != "" {
-		return nil, common.Classify(common.ErrConflict, errors.New("project is deployed from Git; disconnect that sync before backing it up"))
+	if !found {
+		return CreateConfig{}, common.ErrProjectNotFound
 	}
-	var existing int64
-	if countBackupsErr := tx.Model(&projectInternal.GitOpsSync{}).
-		Where("mode IN ? AND project_id = ?", projectInternal.GitOpsPushModes, project.ID).
-		Count(&existing).Error; countBackupsErr != nil {
-		return nil, fmt.Errorf("failed to check existing backups: %w", countBackupsErr)
-	}
-	if existing > 0 {
-		return nil, common.Classify(common.ErrConflict, errors.New("project already has a Git backup; disconnect it first"))
-	}
-
-	if ensureProjectPathUnderRootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project); ensureProjectPathUnderRootErr != nil {
-		return nil, ensureProjectPathUnderRootErr
+	if rootErr := s.projectService.EnsureProjectPathUnderRoot(ctx, project); rootErr != nil {
+		return CreateConfig{}, rootErr
 	}
 	composeFile, _, err := s.backupComposeFiles(ctx, project)
 	if err != nil {
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: err})
+		return CreateConfig{}, common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: err})
 	}
 	paths, err := normalizeBackupPaths(ctx, backupPathRules{projectPath: project.Path, mode: req.Mode}, req.BackupPaths)
 	if err != nil {
-		return nil, common.Classify(common.ErrValidation, &types.FieldError{Field: "backupPaths", Err: err})
+		return CreateConfig{}, common.Classify(common.ErrValidation, &types.FieldError{Field: "backupPaths", Err: err})
 	}
-	return &backupCreateConfig{
-		project:     project,
-		directory:   directory,
-		paths:       paths,
-		composeFile: composeFile,
+	return CreateConfig{
+		ProjectPath: project.Path,
+		Directory:   directory,
+		ComposePath: path.Join(directory, composeFile),
+		Paths:       paths,
 	}, nil
 }
 
-func (s *Service) ApplyModeUpdates(ctx context.Context, current *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool, updates map[string]any) error {
+func (s *Service) PrepareUpdate(ctx context.Context, current *projectInternal.GitOpsSync, req types.GitOpsSync, submitted map[string]bool) (UpdateConfig, error) {
 	if !slices.Contains(projectInternal.GitOpsPushModes, current.Mode) {
-		return nil
+		return UpdateConfig{}, nil
 	}
 	repositoryID := kit.Ternary(submitted["repositoryId"], req.RepositoryID, current.RepositoryID)
 	branch := kit.Ternary(submitted["branch"], req.Branch, current.Branch)
-	if repositoryID != current.RepositoryID || branch != current.Branch {
-		if err := ensureBackupDestinationFree(s.db.WithContext(ctx), current.ID, repositoryID, branch, current.BackupDirectory); err != nil {
-			return err
-		}
+	moved := repositoryID != current.RepositoryID || branch != current.Branch
+	resetSnapshot := false
+	if moved {
 		contains, err := s.branchContainsLastSync(ctx, current, repositoryID, branch)
 		if err != nil {
-			return err
+			return UpdateConfig{}, err
 		}
-		if !contains {
-			updates["last_backup_snapshot"] = nil
-		}
-		updates["backup_conflict"] = false
-		updates["backup_failure_reason"] = nil
+		resetSnapshot = !contains
 	}
+	var paths []string
 	if submitted["backupPaths"] {
 		project, found, err := s.projectService.FindProjectByID(ctx, kit.FromPtr(current.ProjectID))
 		if err != nil {
-			return fmt.Errorf("failed to get project %s: %w", kit.FromPtr(current.ProjectID), err)
+			return UpdateConfig{}, fmt.Errorf("failed to get project %s: %w", kit.FromPtr(current.ProjectID), err)
 		}
 		if !found {
-			return common.ErrProjectNotFound
+			return UpdateConfig{}, common.ErrProjectNotFound
 		}
-		paths, err := normalizeBackupPaths(ctx, backupPathRules{projectPath: project.Path, mode: current.Mode, saved: current.BackupPaths}, req.BackupPaths)
+		paths, err = normalizeBackupPaths(ctx, backupPathRules{projectPath: project.Path, mode: current.Mode, saved: current.BackupPaths}, req.BackupPaths)
 		if err != nil {
-			return common.Classify(common.ErrValidation, &types.FieldError{Field: "backupPaths", Err: err})
+			return UpdateConfig{}, common.Classify(common.ErrValidation, &types.FieldError{Field: "backupPaths", Err: err})
 		}
-		updates["backup_paths"] = database.StringSlice(paths)
 	}
-	if submitted["backupOnSave"] {
-		updates["backup_on_save"] = req.BackupOnSave
-	}
-	if submitted["commitMessage"] {
-		updates["commit_message"] = strings.TrimSpace(req.CommitMessage)
-	}
-	return nil
+	return UpdateConfig{ //exhaustruct:enforce
+		RepositoryID:  repositoryID,
+		Branch:        branch,
+		Moved:         moved,
+		ResetSnapshot: resetSnapshot,
+		Paths:         paths,
+	}, nil
 }
 
 // A new branch that already holds the last synced commit keeps the snapshot, so its newer commits pull instead of conflicting.
@@ -290,20 +268,21 @@ func (s *Service) branchContainsLastSync(ctx context.Context, current *projectIn
 	if current.Mode != types.GitOpsSyncModeBidirectional || repositoryID != current.RepositoryID || lastCommit == "" || kit.FromPtr(current.LastBackupSnapshot) == "" {
 		return false, nil
 	}
-	if current.Repository == nil {
-		return false, common.Classify(common.ErrNotFound, errors.New("repository not found"))
+	repository, err := s.repoService.GetRepositoryByID(ctx, repositoryID)
+	if err != nil {
+		return false, err
 	}
 
 	checkCtx, cancel := context.WithTimeout(ctx, backupBranchCheckTimeout)
 	defer cancel()
 
-	authConfig, err := s.repoService.GetAuthConfig(checkCtx, current.Repository)
+	authConfig, err := s.repoService.GetAuthConfig(checkCtx, repository)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load repository credentials for branch history check", "syncId", current.ID, "branch", branch, "error", err)
 		return false, fmt.Errorf("failed to load repository credentials to verify branch %q history: %w", branch, err)
 	}
 
-	remoteHead, exists, err := s.repoService.RemoteBranchHead(checkCtx, current.Repository.URL, branch, authConfig)
+	remoteHead, exists, err := s.repoService.RemoteBranchHead(checkCtx, repository.URL, branch, authConfig)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to inspect target branch before switching branch", "syncId", current.ID, "branch", branch, "error", err)
 		return false, classifyBranchCheckError(checkCtx, branch, err)
@@ -315,7 +294,7 @@ func (s *Service) branchContainsLastSync(ctx context.Context, current *projectIn
 		return true, nil
 	}
 
-	checkout, err := s.repoService.CheckoutForWrite(checkCtx, current.Repository.URL, branch, authConfig, 0)
+	checkout, err := s.repoService.CheckoutForWrite(checkCtx, repository.URL, branch, authConfig, 0)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to clone target branch for history check", "syncId", current.ID, "branch", branch, "error", err)
 		return false, classifyBranchCheckError(checkCtx, branch, err)
@@ -341,7 +320,7 @@ func classifyBranchCheckError(ctx context.Context, branch string, err error) err
 	}
 }
 
-func (s *Service) loadBackupProject(ctx context.Context, localSync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*projectInternal.Project, error) {
+func (s *Service) loadBackupProject(ctx context.Context, localSync *projectInternal.GitOpsSync, actor types.Actor, result *types.GitOpsSyncResult) (*database.Project, error) {
 	if localSync.Repository == nil {
 		return nil, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureRepository, "Repository not found", errors.New("repository not found"), false)
 	}
@@ -376,9 +355,12 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 		return PerformResult{Result: result}, s.failBackup(ctx, localSync, result, actor, types.GitOpsBackupFailureAuth, "Failed to load commit identity", err, false)
 	}
 
-	startedAt := time.Now()
-	markBackupRunningErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).
-		Where("id = ?", localSync.ID).Update("last_sync_status", BackupStatusRunning).Error
+	startedAt := time.Now().UTC()
+	markBackupRunningErr := s.db.SetGitOpsSyncStatus(ctx, database.SetGitOpsSyncStatusParams{ //exhaustruct:enforce
+		LastSyncStatus: new(BackupStatusRunning),
+		UpdatedAt:      &startedAt,
+		ID:             localSync.ID,
+	})
 	if markBackupRunningErr != nil {
 		slog.ErrorContext(ctx, "Failed to mark git backup running", "error", markBackupRunningErr, "syncId", localSync.ID)
 	}
@@ -387,7 +369,7 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 	if baseline == nil {
 		baseline = localSync.BackupSnapshot()
 	}
-	snapshot, err := s.snapshotLiveProject(ctx, localSync, project, slices.Collect(maps.Keys(baseline)))
+	snapshot, err := s.snapshotLiveProject(ctx, localSync, project.ID, slices.Collect(maps.Keys(baseline)))
 	if err != nil {
 		return PerformResult{Result: result}, s.failBackup(ctx, localSync, result, actor, backupFailureReason(err), "Failed to snapshot project files", err, false)
 	}
@@ -429,22 +411,36 @@ func (s *Service) Perform(ctx context.Context, localSync *projectInternal.GitOps
 	)
 }
 
-func (s *Service) snapshotLiveProject(ctx context.Context, localSync *projectInternal.GitOpsSync, project *projectInternal.Project, tracked []string) (*backupSnapshot, error) {
-	unlock, err := s.projectService.LockProject(ctx, "snapshot project for git push", project.ID)
+func (s *Service) lockLiveProject(ctx context.Context, projectID string) (*database.Project, func(), error) {
+	unlock, err := s.projectService.LockProject(ctx, "read project for git push", projectID)
 	for errors.Is(err, common.ErrProjectLocked) {
-		unlock, err = s.projectService.LockProject(ctx, "snapshot project for git push", project.ID)
+		unlock, err = s.projectService.LockProject(ctx, "read project for git push", projectID)
 	}
+	if err != nil {
+		return nil, nil, err
+	}
+	project, found, err := s.projectService.FindProjectByID(ctx, projectID)
+	switch {
+	case err != nil:
+		err = fmt.Errorf("failed to get project %s: %w", projectID, err)
+	case !found:
+		err = common.ErrProjectNotFound
+	default:
+		err = s.projectService.EnsureProjectPathUnderRoot(ctx, project)
+	}
+	if err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	return project, unlock, nil
+}
+
+func (s *Service) snapshotLiveProject(ctx context.Context, localSync *projectInternal.GitOpsSync, projectID string, tracked []string) (*backupSnapshot, error) {
+	project, unlock, err := s.lockLiveProject(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
-	_, found, err := s.projectService.FindProjectByID(ctx, project.ID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get project %s: %w", project.ID, err)
-	}
-	if !found {
-		return nil, common.ErrProjectNotFound
-	}
 	return s.buildBackupSnapshot(ctx, localSync, project, tracked)
 }
 
@@ -468,6 +464,11 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (plan *PullPlan, er
 		}
 	}()
 
+	project, unlock, err := s.lockLiveProject(ctx, project.ID)
+	if err != nil {
+		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, backupFailureReason(err), "Failed to load project", err, false)
+	}
+	defer unlock()
 	selection, overrides, err := s.backupSelection(ctx, req.Sync, project)
 	if err != nil {
 		return nil, s.failBackup(ctx, req.Sync, req.Result, req.Actor, backupFailureReason(err), "Failed to snapshot project files", err, false)
@@ -664,7 +665,7 @@ func (
 ) commitBackup(
 	ctx context.Context,
 	localSync *projectInternal.GitOpsSync,
-	project *projectInternal.Project,
+	project *database.Project,
 	actor types.Actor,
 	result *types.GitOpsSyncResult,
 	authConfig git.AuthConfig,
@@ -828,7 +829,6 @@ func (
 }
 
 func (s *Service) recordBackupSuccess(ctx context.Context, localSync *projectInternal.GitOpsSync, snapshot *backupSnapshot, record backupRecord) error {
-	now := time.Now()
 	paths := make([]string, 0, len(snapshot.files))
 	for _, file := range snapshot.files {
 		paths = append(paths, file.Path)
@@ -837,28 +837,20 @@ func (s *Service) recordBackupSuccess(ctx context.Context, localSync *projectInt
 	if err != nil {
 		return fmt.Errorf("failed to encode backup snapshot: %w", err)
 	}
-	updates := map[string]any{
-		"last_sync_status":      "success",
-		"last_sync_at":          now,
-		"last_sync_error":       nil,
-		"last_backup_snapshot":  string(hashes),
-		"backup_conflict":       false,
-		"backup_failure_reason": nil,
-		"synced_files":          projectInternal.EncodeSyncedFiles(paths),
-	}
-	if record.commit != "" {
-		updates["last_sync_commit"] = record.commit
-	}
-	if record.committed || localSync.LastBackupAt == nil {
-		updates["last_backup_at"] = now
-	}
-	if recordBackupSuccessErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", localSync.ID).Updates(updates).Error; recordBackupSuccessErr != nil {
-		slog.ErrorContext(ctx, "Failed to record git backup success", "error", recordBackupSuccessErr, "syncId", localSync.ID)
-	}
-	if clearBackupPendingErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).
-		Where("id = ? AND (backup_pending_since IS NULL OR backup_pending_since <= ?)", localSync.ID, record.startedAt).
-		Updates(map[string]any{"backup_pending": false, "backup_pending_since": nil}).Error; clearBackupPendingErr != nil {
-		slog.ErrorContext(ctx, "Failed to clear git backup pending flag", "error", clearBackupPendingErr, "syncId", localSync.ID)
+	now := time.Now().UTC()
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err = s.db.RecordGitBackup(writeCtx, database.RecordGitBackupParams{ //exhaustruct:enforce
+		FinishedAt:         &now,
+		LastBackupSnapshot: new(string(hashes)),
+		SyncedFiles:        projectInternal.EncodeSyncedFiles(paths),
+		LastSyncCommit:     kit.NonZeroPtr(record.commit),
+		Committed:          record.committed,
+		StartedAt:          &record.startedAt,
+		UpdatedAt:          &now,
+		ID:                 localSync.ID,
+	}); err != nil {
+		return fmt.Errorf("failed to save backup result: %w", err)
 	}
 	return nil
 }
@@ -880,7 +872,12 @@ func (s *Service) RecordPull(ctx context.Context, req RecordPullRequest) error {
 		return s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureSnapshot, "Failed to record pulled files", fmt.Errorf("failed to encode backup snapshot: %w", err), false)
 	}
 	// Update the in-memory baseline too, so a retry recognizes files already pulled.
-	if updateErr := s.db.WithContext(ctx).Model(req.Sync).Omit(clause.Associations).Update("last_backup_snapshot", string(encoded)).Error; updateErr != nil {
+	req.Sync.LastBackupSnapshot = new(string(encoded))
+	if updateErr := s.db.SetGitBackupSnapshot(ctx, database.SetGitBackupSnapshotParams{ //exhaustruct:enforce
+		LastBackupSnapshot: req.Sync.LastBackupSnapshot,
+		UpdatedAt:          new(time.Now().UTC()),
+		ID:                 req.Sync.ID,
+	}); updateErr != nil {
 		return s.failBackup(ctx, req.Sync, req.Result, req.Actor, types.GitOpsBackupFailureSnapshot, "Failed to record pulled files", updateErr, false)
 	}
 	return nil
@@ -901,16 +898,18 @@ func (
 	result.Message = message
 	result.Error = new(errMsg)
 	status := kit.Ternary(needsAttention, BackupStatusConflict, "failed")
-	updates := map[string]any{
-		"last_sync_at":          time.Now(),
-		"last_sync_status":      status,
-		"last_sync_error":       errMsg,
-		"backup_conflict":       needsAttention,
-		"backup_failure_reason": reason,
-	}
+	now := time.Now().UTC()
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := s.db.WithContext(writeCtx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", localSync.ID).Updates(updates).Error; err != nil {
+	if err := s.db.RecordGitBackupFailure(writeCtx, database.RecordGitBackupFailureParams{ //exhaustruct:enforce
+		LastSyncAt:          &now,
+		LastSyncStatus:      &status,
+		LastSyncError:       &errMsg,
+		BackupConflict:      needsAttention,
+		BackupFailureReason: &reason,
+		UpdatedAt:           &now,
+		ID:                  localSync.ID,
+	}); err != nil {
 		slog.ErrorContext(ctx, "Failed to record git backup failure", "error", err, "syncId", localSync.ID)
 	}
 	s.logError(writeCtx, localSync, actor, errMsg)
@@ -924,6 +923,16 @@ func (s *Service) Preview(previewCtx context.Context, syncRecord *projectInterna
 	if syncRecord.ProjectID == nil {
 		return nil, common.Classify(common.ErrNotFound, errors.New("backup sync has no project"))
 	}
+	authConfig, err := s.repoService.GetAuthConfig(previewCtx, syncRecord.Repository)
+	if err != nil {
+		return nil, err
+	}
+	checkout, err := s.repoService.CheckoutForWrite(previewCtx, syncRecord.Repository.URL, syncRecord.Branch, authConfig, 1)
+	if err != nil {
+		return nil, fmt.Errorf("failed to clone repository: %w", err)
+	}
+	defer s.repoService.DiscardCheckout(previewCtx, checkout)
+
 	project, found, err := s.projectService.FindProjectByID(previewCtx, *syncRecord.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project %s: %w", *syncRecord.ProjectID, err)
@@ -934,15 +943,6 @@ func (s *Service) Preview(previewCtx context.Context, syncRecord *projectInterna
 	if ensureProjectPathUnderRootErr := s.projectService.EnsureProjectPathUnderRoot(previewCtx, project); ensureProjectPathUnderRootErr != nil {
 		return nil, ensureProjectPathUnderRootErr
 	}
-	authConfig, err := s.repoService.GetAuthConfig(previewCtx, syncRecord.Repository)
-	if err != nil {
-		return nil, err
-	}
-	checkout, err := s.repoService.CheckoutForWrite(previewCtx, syncRecord.Repository.URL, syncRecord.Branch, authConfig, 1)
-	if err != nil {
-		return nil, fmt.Errorf("failed to clone repository: %w", err)
-	}
-	defer s.repoService.DiscardCheckout(previewCtx, checkout)
 
 	baseline := syncRecord.BackupSnapshot()
 	var remote map[string]projects.SyncFile
@@ -999,7 +999,7 @@ func (s *Service) Preview(previewCtx context.Context, syncRecord *projectInterna
 	}, nil
 }
 
-func (s *Service) backupComposeFiles(ctx context.Context, project *projectInternal.Project) (string, []string, error) {
+func (s *Service) backupComposeFiles(ctx context.Context, project *database.Project) (string, []string, error) {
 	composePath, err := s.projectService.ResolveProjectComposeFile(ctx, project)
 	if err != nil {
 		return "", nil, err
@@ -1016,7 +1016,7 @@ func (s *Service) backupComposeFiles(ctx context.Context, project *projectIntern
 	return primary, overrides, nil
 }
 
-func (s *Service) backupSelection(ctx context.Context, localSync *projectInternal.GitOpsSync, project *projectInternal.Project) ([]string, []string, error) {
+func (s *Service) backupSelection(ctx context.Context, localSync *projectInternal.GitOpsSync, project *database.Project) ([]string, []string, error) {
 	primary, overrides, err := s.backupComposeFiles(ctx, project)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", err.Error(), git.ErrSelectionInvalid)
@@ -1039,7 +1039,7 @@ func (s *Service) backupSelection(ctx context.Context, localSync *projectInterna
 	return paths, overrides, nil
 }
 
-func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInternal.GitOpsSync, project *projectInternal.Project, tracked []string) (*backupSnapshot, error) {
+func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInternal.GitOpsSync, project *database.Project, tracked []string) (*backupSnapshot, error) {
 	selection, _, err := s.backupSelection(ctx, localSync, project)
 	if err != nil {
 		return nil, err
@@ -1103,11 +1103,12 @@ func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInt
 
 func analyzeBackup(ctx context.Context, repoPath, directory string, snapshot *backupSnapshot, baseline map[string]string, adopt bool) (backupAnalysis, error) {
 	analysis := backupAnalysis{conflicts: []types.GitOpsBackupFileChange{}}
-	entries, err := acfs.Root{Path: repoPath}.List(ctx, "/"+directory)
+	entries, err := acfs.Root{Path: repoPath}.List(ctx, path.Join("/", directory))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return analysis, fmt.Errorf("failed to inspect remote backup directory: %w", err)
 	}
-	occupied := err == nil && len(entries) > 0
+	// Every checkout has .git at the repository root, so it does not count as an unrelated file.
+	occupied := slices.ContainsFunc(entries, func(entry acfs.Entry) bool { return entry.Name != ".git" })
 	remote := make(map[string]string)
 	if occupied {
 		executable, executableErr := git.ExecutableFiles(repoPath)
@@ -1348,19 +1349,22 @@ func backupFailureReason(err error) string {
 	return types.GitOpsBackupFailureRepository
 }
 
-func ensureBackupDestinationFree(tx *gorm.DB, excludeSyncID, repositoryID, branch, directory string) error {
-	var others []projectInternal.GitOpsSync
-	q := tx.Select("id", "backup_directory").
-		Where("mode IN ? AND repository_id = ? AND branch = ?", projectInternal.GitOpsPushModes, repositoryID, branch)
-	if excludeSyncID != "" {
-		q = q.Where("id <> ?", excludeSyncID)
+func ReserveDestination(ctx context.Context, tx *database.Queries, destination Destination) error {
+	if _, err := tx.LockGitRepositories(ctx, database.IDs{destination.RepositoryID}); err != nil {
+		return fmt.Errorf("failed to lock backup repository: %w", err)
 	}
-	if err := q.Find(&others).Error; err != nil {
+	others, err := tx.ListGitBackupDirectories(ctx, database.ListGitBackupDirectoriesParams{ //exhaustruct:enforce
+		RepositoryID: destination.RepositoryID,
+		Branch:       destination.Branch,
+		ExcludedID:   destination.SyncID,
+	})
+	if err != nil {
 		return fmt.Errorf("failed to check backup destinations: %w", err)
 	}
+	directory := destination.Directory
 	for _, other := range others {
-		if other.BackupDirectory == directory || strings.HasPrefix(other.BackupDirectory, directory+"/") || strings.HasPrefix(directory, other.BackupDirectory+"/") {
-			return common.Classify(common.ErrConflict, fmt.Errorf("backup directory %q overlaps with an existing backup at %q on this branch", directory, other.BackupDirectory))
+		if other == repositoryRoot || directory == repositoryRoot || other == directory || strings.HasPrefix(other, directory+"/") || strings.HasPrefix(directory, other+"/") {
+			return common.Classify(common.ErrConflict, fmt.Errorf("backup directory %q overlaps with an existing backup at %q on this branch", directory, other))
 		}
 	}
 	return nil

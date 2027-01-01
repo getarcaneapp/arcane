@@ -32,6 +32,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/types/v3"
 )
@@ -104,7 +105,7 @@ func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(
 	})
 	now := time.Now().UTC()
 
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.ImageUpdate{
 		{
 			ID:             "sha256:nginx-latest",
 			Repository:     "docker.io/library/nginx",
@@ -125,8 +126,9 @@ func TestImageService_GetUpdateInfoByImageRefs_MatchesCanonicalAndFamiliarRepos(
 		},
 	}
 
-	for i := range records {
-		require.NoError(t, db.Create(&records[i]).Error)
+	for _, record := range records {
+		_, createErr := db.CreateImageUpdate(t.Context(), database.CreateImageUpdateParams(record))
+		require.NoError(t, createErr)
 	}
 
 	updates, err := svc.GetUpdateInfoByImageRefs(t.Context(), []string{
@@ -257,6 +259,63 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 	assert.Empty(t, authHeaders[1])
 }
 
+func TestPruneImagesRemovesImageReferencedByAnotherRepository(t *testing.T) {
+	db := setupImageProjectTestDB(t)
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsInternal.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
+
+	var requested []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, ref, _ := strings.Cut(r.URL.Path, "/images/")
+		switch {
+		case ref == "json":
+			_, _ = io.WriteString(w, `[{"Id":"sha256:app","RepoTags":["app:1"],"RepoDigests":["app@sha256:abc","mirror.example.com/app@sha256:abc"],"Size":100,"SharedSize":-1},`+
+				`{"Id":"sha256:tools","RepoTags":["ghcr.io/getarcaneapp/tools:latest"]}]`)
+			return
+		case r.Method != http.MethodDelete:
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		requested = append(requested, ref)
+		switch ref {
+		case "app:1":
+			_, _ = io.WriteString(w, `[{"Untagged":"app:1"},{"Untagged":"app@sha256:abc"}]`)
+		case "mirror.example.com/app@sha256:abc":
+			_, _ = io.WriteString(w, `[{"Untagged":"mirror.example.com/app@sha256:abc"},{"Deleted":"sha256:app"}]`)
+		case "sha256:app":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"message":"image is referenced in multiple repositories"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"No such image"}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	dockerService := newImageTestDockerService(t, server)
+	imageSvc := NewImageService(ImageServiceParams{
+		DB:                   db,
+		DockerService:        dockerService,
+		EventService:         eventInternal.NewEventService(db, &config.Config{}, nil),
+		SettingsService:      settingsService,
+		ImageUpdateService:   imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{DB: db, DockerService: dockerService}),
+		VulnerabilityService: vulnerabilityInternal.NewVulnerabilityService(vulnerabilityInternal.VulnerabilityServiceParams{DB: db, Config: &config.Config{}, DockerService: dockerService}),
+	})
+
+	report, err := imageSvc.PruneImages(t.Context(), types.PruneImagesOptions{Mode: types.PruneImageModeAll})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sha256:app", "app:1", "app@sha256:abc", "mirror.example.com/app@sha256:abc"}, requested)
+	assert.Contains(t, report.ImagesDeleted, mobyImage.DeleteResponse{Deleted: "sha256:app"})
+	assert.EqualValues(t, 100, report.SpaceReclaimed)
+}
+
 func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
 	t.Helper()
 
@@ -312,7 +371,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		"com.getarcaneapp.arcane.updater.constraint": "4.x",
 	}
 	firstTarget, secondTarget := "3.2.0", "4.0.0"
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.ImageUpdate{
 		{
 			ID:             "shared-image",
 			Repository:     "docker.io/library/example",
@@ -354,7 +413,10 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 			CheckTime:      now.Add(2 * time.Second),
 		},
 	}
-	require.NoError(t, db.Create(&records).Error)
+	for _, record := range records {
+		_, createErr := db.CreateImageUpdate(t.Context(), database.CreateImageUpdateParams(record))
+		require.NoError(t, createErr)
+	}
 	scoped, err := svc.GetUpdateInfoByContainers(
 		t.Context(),
 		[]mobyContainer.Summary{
@@ -375,23 +437,23 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 	require.Len(t, scoped, 2)
 	require.Equal(t, firstTarget, scoped["first"].LatestVersion)
 	require.Equal(t, secondTarget, scoped["second"].LatestVersion)
-	byImage, err := svc.GetUpdateInfoByImageIDs(t.Context(), []string{"shared-image"})
+	byImage, err := svc.GetUpdateInfoByContainers(t.Context(), []mobyContainer.Summary{{ID: "digest", Image: "other:latest", ImageID: "shared-image"}})
 	require.NoError(t, err)
-	require.False(t, byImage["shared-image"].HasUpdate)
-	require.Equal(t, "digest", byImage["shared-image"].UpdateType)
+	require.False(t, byImage["digest"].HasUpdate)
+	require.Equal(t, "digest", byImage["digest"].UpdateType)
 	byRef, err := svc.GetUpdateInfoByImageRefs(t.Context(), []string{"example:3.1.0"})
 	require.NoError(t, err)
 	require.False(t, byRef["example:3.1.0"].HasUpdate)
 	require.Empty(t, byRef["example:3.1.0"].LatestVersion)
 	require.Equal(t, firstTarget, buildUpdateMap(records[:2])["shared-image"].UpdateInfo().LatestVersion)
-	failed := imageupdateInternal.ImageUpdateRecord{
+	failed := database.ImageUpdate{
 		ImageID:     "shared-image",
 		ContainerID: "first",
 		UpdateType:  imageupdateInternal.UpdateTypeTag,
 		LastError:   new("tag listing failed"),
 	}
-	require.Equal(t, "tag listing failed", buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{records[0], failed})["shared-image"].UpdateInfo().Error)
-	for _, ordered := range [][]imageupdateInternal.ImageUpdateRecord{records, {records[2], records[1], records[0]}} {
+	require.Equal(t, "tag listing failed", buildUpdateMap([]database.ImageUpdate{records[0], failed})["shared-image"].UpdateInfo().Error)
+	for _, ordered := range [][]database.ImageUpdate{records, {records[2], records[1], records[0]}} {
 		aggregate := buildUpdateMap(ordered)["shared-image"]
 		require.True(t, aggregate.HasUpdate)
 		require.Empty(t, aggregate.CurrentVersion)
@@ -401,8 +463,8 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		require.Equal(t, records[2].CheckTime, aggregate.CheckTime)
 	}
 	for _, tt := range []struct {
+		imageLevel  database.ImageUpdate
 		name        string
-		imageLevel  imageupdateInternal.ImageUpdateRecord
 		wantBlocked bool
 	}{
 		{
@@ -412,7 +474,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 		{
 			name: "unblocked when the image-level update is pending",
-			imageLevel: imageupdateInternal.ImageUpdateRecord{
+			imageLevel: database.ImageUpdate{
 				ID:         "shared-image",
 				HasUpdate:  true,
 				UpdateType: "digest",
@@ -421,7 +483,7 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			aggregate := buildUpdateMap([]imageupdateInternal.ImageUpdateRecord{
+			aggregate := buildUpdateMap([]database.ImageUpdate{
 				tt.imageLevel,
 				{
 					ID:            "container::first",
@@ -492,18 +554,16 @@ func TestImageServiceContainerTagUpdatesStayScoped(t *testing.T) {
 
 	// A digest check recorded under another local tag of the running image
 	// applies to every digest-policy container using that image ID.
-	require.NoError(
-		t,
-		db.Create(&imageupdateInternal.ImageUpdateRecord{
-			ID:             "moving-image",
-			Repository:     "docker.io/library/app",
-			Tag:            "stable",
-			CurrentVersion: "stable",
-			HasUpdate:      true,
-			UpdateType:     "digest",
-			CheckTime:      now,
-		}).Error,
-	)
+	_, err = db.CreateImageUpdate(t.Context(), database.CreateImageUpdateParams{
+		ID:             "moving-image",
+		Repository:     "docker.io/library/app",
+		Tag:            "stable",
+		CurrentVersion: "stable",
+		HasUpdate:      true,
+		UpdateType:     "digest",
+		CheckTime:      now,
+	})
+	require.NoError(t, err)
 	digestContainers := []mobyContainer.Summary{
 		{
 			ID:      "moving",

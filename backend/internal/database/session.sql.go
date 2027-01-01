@@ -18,7 +18,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 type CreateSessionParams struct {
 	ID                    string
 	UserID                string
-	RefreshTokenHash      string
+	RefreshTokenHash      string `json:"-"`
 	UserAgent             *string
 	IpAddress             *string
 	CreatedAt             time.Time
@@ -99,7 +99,7 @@ SELECT disabled, password_hash FROM users WHERE id = $1 FOR UPDATE
 
 type GetLoginUserForUpdateRow struct {
 	Disabled     bool
-	PasswordHash string
+	PasswordHash string `json:"-"`
 }
 
 func (q *Queries) GetLoginUserForUpdate(ctx context.Context, id string) (GetLoginUserForUpdateRow, error) {
@@ -187,13 +187,13 @@ WHERE id = $6 AND refresh_token_hash = $7 AND revoked_at IS NULL
 `
 
 type RotateSessionParams struct {
-	RefreshTokenHash        string
+	RefreshTokenHash        string `json:"-"`
 	LastUsedAt              time.Time
 	UpdatedAt               *time.Time
 	UserAgent               *string
 	IpAddress               *string
 	ID                      string
-	CheckedRefreshTokenHash string
+	CheckedRefreshTokenHash string `json:"-"`
 }
 
 func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (int64, error) {

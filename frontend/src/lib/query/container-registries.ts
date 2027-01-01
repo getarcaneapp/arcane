@@ -3,6 +3,7 @@ import { queryOptions } from '@tanstack/svelte-query';
 import { queryKeys } from '#lib/query/query-keys.js';
 import { containerRegistryService } from '#lib/services/container-registry-service.js';
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { HelperImage } from '#lib/utils/registry.js';
 
 export function containerRegistryListQuery(requestOptions: SearchPaginationSortRequest) {
 	return queryOptions({
@@ -11,10 +12,10 @@ export function containerRegistryListQuery(requestOptions: SearchPaginationSortR
 	});
 }
 
-export function toolsImageVersionsQuery(environmentId: string, registry: string) {
+export function helperImageVersionsQuery(environmentId: string, image: HelperImage, registry: string) {
 	return queryOptions({
-		queryKey: queryKeys.containerRegistries.toolsVersions(environmentId, registry),
-		queryFn: () => containerRegistryService.getToolsImageVersions(environmentId, registry),
+		queryKey: queryKeys.containerRegistries.helperImageVersions(environmentId, image, registry),
+		queryFn: () => containerRegistryService.getHelperImageVersions(environmentId, image, registry),
 		staleTime: 300_000,
 		retry: false
 	});

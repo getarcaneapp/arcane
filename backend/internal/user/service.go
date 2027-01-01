@@ -288,7 +288,7 @@ func (s *UserService) createUserInTx(ctx context.Context, tx *database.Queries, 
 	localUser.CreatedAt = cmp.Or(localUser.CreatedAt, now)
 	localUser.UpdatedAt = new(now.UTC())
 	localUser.TimeFormat = cmp.Or(localUser.TimeFormat, types.TimeFormatAuto)
-	if err := s.ClaimUsername(ctx, tx, localUser.Username, ""); err != nil {
+	if err := s.claimUsername(ctx, tx, localUser.Username, ""); err != nil {
 		return err
 	}
 	if localUser.OidcSubjectID == nil {
@@ -401,7 +401,7 @@ func (s *UserService) lockTarget(ctx context.Context, tx *database.Queries, acto
 
 func (s *UserService) UpdateProvisionedUser(ctx context.Context, id string, prepare func(*database.User) (database.User, error)) (*database.User, error) {
 	var wasDisabled bool
-	updated, err := s.updateUserInTx(ctx, id, nil, ScimProvisioning, true, func(current *database.User) (*database.User, error) {
+	updated, err := s.updateUserInTx(ctx, id, nil, ScimProvisioning, func(current *database.User) (*database.User, error) {
 		if targetErr := checkProvisioningTarget(current); targetErr != nil {
 			return nil, targetErr
 		}
@@ -434,7 +434,7 @@ func checkProvisioningTarget(target *database.User) error {
 
 // UpdateUser applies submitted profile fields and merges preferences against the locked DB row.
 func (s *UserService) UpdateUser(ctx context.Context, userID string, patch ProfileUpdate, actorPerms *authz.PermissionSet) (*database.User, error) {
-	return s.updateUserInTx(ctx, userID, actorPerms, localWrite, patch.Username != "", func(current *database.User) (*database.User, error) {
+	return s.updateUserInTx(ctx, userID, actorPerms, localWrite, func(current *database.User) (*database.User, error) {
 		preferences := types.UserPreferences(current.Preferences)
 		if patch.Preferences != nil {
 			preferences = mergeUserPreferences(preferences, *patch.Preferences)
@@ -459,12 +459,11 @@ func (s *UserService) updateUserInTx(
 	userID string,
 	actorPerms *authz.PermissionSet,
 	source WriteSource,
-	lockGlobalAdmins bool,
 	prepare func(current *database.User) (*database.User, error),
 ) (*database.User, error) {
 	var updated database.User
 	err := s.db.InTx(ctx, func(tx *database.Queries) error {
-		if lockGlobalAdmins {
+		if source == ScimProvisioning {
 			if err := s.roleService.LockGlobalAdminGuard(ctx, tx); err != nil {
 				return err
 			}
@@ -551,7 +550,7 @@ func (s *UserService) validateProfileChange(ctx context.Context, tx *database.Qu
 		return nil, ErrLdapManaged
 	}
 	if desired.Username != current.Username {
-		if err := s.ClaimUsername(ctx, tx, desired.Username, current.ID); err != nil {
+		if err := s.claimUsername(ctx, tx, desired.Username, current.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -572,7 +571,7 @@ func (s *UserService) validateProfileChange(ctx context.Context, tx *database.Qu
 }
 
 func (s *UserService) saveError(err error, action string) error {
-	if database.IsDuplicateKeyError(s.db.DB, err) {
+	if database.IsDuplicateKeyError(err) {
 		switch {
 		case strings.Contains(err.Error(), "username"):
 			return ErrUsernameTaken
@@ -601,8 +600,8 @@ func normalizeOptionalEmail(email *string) (*string, error) {
 	return &trimmedEmail, nil
 }
 
-func (s *UserService) ClaimUsername(ctx context.Context, tx *database.Queries, username, userID string) error {
-	if s.db.Name() == "postgres" {
+func (s *UserService) claimUsername(ctx context.Context, tx *database.Queries, username, userID string) error {
+	if s.db.Provider == "postgres" {
 		if err := tx.LockUsername(ctx, username); err != nil {
 			return fmt.Errorf("failed to lock username: %w", err)
 		}
@@ -619,7 +618,7 @@ func (s *UserService) ensureEmailAvailable(ctx context.Context, tx *database.Que
 		return nil
 	}
 	// The email index is not unique, so serialize concurrent claims of the same address until commit.
-	if s.db.Name() == "postgres" {
+	if s.db.Provider == "postgres" {
 		if err := tx.LockUserEmail(ctx, *email); err != nil {
 			return fmt.Errorf("failed to lock email: %w", err)
 		}

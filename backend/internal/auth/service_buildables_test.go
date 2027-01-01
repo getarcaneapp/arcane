@@ -31,10 +31,8 @@ func TestGetAutoLoginConfig_DisabledWhenLocalAuthDisabled(t *testing.T) {
 
 	s := newTestAuthService(t)
 	s.config = &config.Config{
-		BuildablesConfig: config.BuildablesConfig{
-			AutoLoginUsername: "autologinuser",
-			AutoLoginPassword: "autologinpass",
-		},
+		AutoLoginUsername: "autologinuser",
+		AutoLoginPassword: "autologinpass",
 	}
 	s.settingsService = settingsSvc
 

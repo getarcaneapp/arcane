@@ -5,8 +5,7 @@
 	import * as DropdownMenu from '@getarcaneapp/ui/dropdown-menu';
 
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
-	import { EditIcon, LogoutIcon, SettingsIcon, UserIcon } from '#lib/icons/index.js';
+	import { LogoutIcon, SettingsIcon, UserIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 
@@ -15,7 +14,6 @@
 		isCollapsed,
 		autoLoginEnabled = false
 	}: { user: User; isCollapsed: boolean; autoLoginEnabled?: boolean } = $props();
-	const sidebar = useSidebar();
 
 	const displayLabel = $derived(user.displayName || user.username);
 
@@ -98,11 +96,6 @@
 				<DropdownMenu.Item href={resolve('/(app)/account?tab=preferences')}>
 					<SettingsIcon class="size-4 shrink-0 text-muted-foreground" />
 					<span>{m.account_preferences()}</span>
-				</DropdownMenu.Item>
-
-				<DropdownMenu.Item onSelect={() => (sidebar.editing = true)}>
-					<EditIcon class="size-4 shrink-0 text-muted-foreground" />
-					<span>{m.customize_sidebar()}</span>
 				</DropdownMenu.Item>
 
 				{#if !autoLoginEnabled}

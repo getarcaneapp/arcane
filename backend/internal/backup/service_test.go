@@ -114,10 +114,10 @@ func TestExpiredUnmanagedRunIDs(t *testing.T) {
 	now := time.Now()
 	day := 24 * time.Hour
 	insert := func(id, trigger, status string, createdAt time.Time, orphanedAt *time.Time) {
-		require.NoError(t, db.Exec(
+		databaseTesting.Exec(t, db,
 			"INSERT INTO volume_backups (id, volume_name, size, created_at, trigger, status, orphaned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			id, "app-data", 0, createdAt, trigger, status, orphanedAt,
-		).Error)
+		)
 	}
 	insert("safety-old", types.VolumeBackupTriggerSafety, types.VolumeBackupStatusSucceeded, now.Add(-8*day), nil)
 	insert("safety-new", types.VolumeBackupTriggerSafety, types.VolumeBackupStatusSucceeded, now.Add(-day), nil)
@@ -127,9 +127,9 @@ func TestExpiredUnmanagedRunIDs(t *testing.T) {
 	insert("managed-again", types.VolumeBackupTriggerManual, types.VolumeBackupStatusSucceeded, now.Add(-10*day), new(now.Add(-8*day)))
 	sweep := types.UnmanagedBackupSweep{Now: now, Retention: 7 * day}
 	orphanedAt := func(id string) *time.Time {
-		var row struct{ OrphanedAt *time.Time }
-		require.NoError(t, db.Table("volume_backups").Select("orphaned_at").Where("id = ?", id).Scan(&row).Error)
-		return row.OrphanedAt
+		var at *time.Time
+		require.NoError(t, db.Writer.QueryRowContext(t.Context(), "SELECT orphaned_at FROM volume_backups WHERE id = ?", id).Scan(&at))
+		return at
 	}
 
 	expired, err := ExpiredUnmanagedRunIDs(t.Context(), db, "volume_backups", []string{"orphan-new", "orphan-stale"}, sweep)

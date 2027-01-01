@@ -16,7 +16,7 @@ import (
 
 func TestPlanTargetsPreservesRecordedTagAndLimitsDeployment(t *testing.T) {
 	scans := []Target{{ImageName: "nginx:latest", ImageID: "new"}, {ImageName: "redis:7", ImageID: "other"}}
-	history := []ImagePatchRecord{
+	history := []database.ImagePatch{
 		{OriginalRef: "nginx:latest", OriginalImageID: "old", PatchedRef: "nginx:hardened"},
 		{OriginalRef: "nginx:latest", OriginalImageID: "older", PatchedRef: "nginx:removed"},
 	}
@@ -27,7 +27,7 @@ func TestPlanTargetsPreservesRecordedTagAndLimitsDeployment(t *testing.T) {
 	}
 	planned := planTargets(scans, history, local, "docker.io/library/nginx:latest", true, true)
 	require.Equal(t, []Target{
-		{ImageName: "nginx:latest", ImageID: "new", Previous: new(history[0].ToDto()), Refresh: true, Deploy: true},
+		{ImageName: "nginx:latest", ImageID: "new", Previous: new(patchToDTO(history[0])), Refresh: true, Deploy: true},
 		{ImageName: "redis:7", ImageID: "other"},
 	}, planned)
 	require.Len(t, planTargets(nil, history, local, "", true, false), 1)
@@ -80,8 +80,8 @@ func setupPatchTestDB(t *testing.T) *database.DB {
 func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
 	db := setupPatchTestDB(t)
 	svc := &Service{db: db}
-	old := time.Now().Add(-40 * 24 * time.Hour)
-	recent := time.Now().Add(-time.Hour)
+	old := time.Now().UTC().Add(-40 * 24 * time.Hour)
+	recent := time.Now().UTC().Add(-time.Hour)
 	for _, record := range []struct {
 		createdAt               time.Time
 		id, imageID, patchedRef string
@@ -151,20 +151,26 @@ func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
 			createdAt:  old.Add(-time.Hour),
 		},
 	} {
-		require.NoError(t, db.Create(&ImagePatchRecord{
-			BaseModel:       database.BaseModel{ID: record.id, CreatedAt: record.createdAt, UpdatedAt: &record.createdAt},
+		_, err := db.CreateImagePatch(t.Context(), database.CreateImagePatchParams{
+			ID:              record.id,
 			EnvironmentID:   "0",
 			OriginalImageID: record.imageID,
 			PatchedRef:      record.patchedRef,
-			Status:          string(record.status),
-		}).Error)
+			CreatedAt:       record.createdAt,
+		})
+		require.NoError(t, err)
+		require.NoError(t, db.FinishImagePatch(t.Context(), database.FinishImagePatchParams{ID: record.id, Status: string(record.status), UpdatedAt: &record.createdAt}))
 	}
 
 	deleted, err := svc.PruneHistory(t.Context(), 30)
 	require.NoError(t, err)
 
+	records, err := db.ListImagePatches(t.Context(), database.ListImagePatchesParams{EnvironmentID: "0", PageSize: 100})
+	require.NoError(t, err)
 	var remaining []string
-	require.NoError(t, db.Model(&ImagePatchRecord{}).Order("id").Pluck("id", &remaining).Error)
+	for _, record := range records {
+		remaining = append(remaining, record.ID)
+	}
 	assert.Equal(t, int64(2), deleted)
 	// b-old-completed stays as the latest completed record for b:patched, which PatchedRefs needs.
 	// c-old-completed stays as c's latest completed record, which Targets needs, though d reused its patched ref.
@@ -177,24 +183,18 @@ func TestPruneHistoryKeepsLatestAndUnfinishedRecords(t *testing.T) {
 func TestRecoverInterruptedPatchesFailsLeftoverPatchingRecords(t *testing.T) {
 	db := setupPatchTestDB(t)
 	svc := &Service{db: db}
-	for _, record := range []ImagePatchRecord{
-		{
-			BaseModel: database.BaseModel{ID: "stuck"},
-			Status:    string(types.PatchStatusPatching),
-		},
-		{
-			BaseModel: database.BaseModel{ID: "done"},
-			Status:    string(types.PatchStatusCompleted),
-		},
-	} {
-		require.NoError(t, db.Create(&record).Error)
+	for _, id := range []string{"stuck", "done"} {
+		_, err := db.CreateImagePatch(t.Context(), database.CreateImagePatchParams{ID: id})
+		require.NoError(t, err)
 	}
+	require.NoError(t, db.FinishImagePatch(t.Context(), database.FinishImagePatchParams{ID: "done", Status: string(types.PatchStatusCompleted)}))
 
 	require.NoError(t, svc.RecoverInterruptedPatches(t.Context()))
 
-	var stuck, done ImagePatchRecord
-	require.NoError(t, db.First(&stuck, "id = ?", "stuck").Error)
-	require.NoError(t, db.First(&done, "id = ?", "done").Error)
+	stuck, err := db.GetImagePatch(t.Context(), "stuck")
+	require.NoError(t, err)
+	done, err := db.GetImagePatch(t.Context(), "done")
+	require.NoError(t, err)
 	assert.Equal(t, string(types.PatchStatusFailed), stuck.Status)
 	assert.Equal(t, errPatchInterrupted.Error(), kit.FromPtr(stuck.Error))
 	assert.Equal(t, string(types.PatchStatusCompleted), done.Status)

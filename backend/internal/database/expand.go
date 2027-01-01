@@ -15,14 +15,16 @@ import (
 
 type IDs []string
 
+const maxQueryParameters = 32766
+
 var (
 	optionalFilter = regexp.MustCompile(` \(CAST\(\$(\d+) AS \w+\) IS NULL OR `)
-	sortTerm       = regexp.MustCompile(`^CASE CAST\(\$(\d+) AS TEXT\)((?: WHEN '\w+' THEN [a-z][\w.]*)+) END( DESC)?,\s*`)
+	sortTerm       = regexp.MustCompile(`^CASE CAST\(\$(\d+) AS TEXT\)((?: WHEN '\w+' THEN [a-z][\w.]*)+) END((?: COLLATE "C")?(?: DESC)?),\s*`)
 	sortColumn     = regexp.MustCompile(`WHEN '(\w+)' THEN ([\w.]+)`)
 	pageRange      = regexp.MustCompile(`LIMIT CAST\(\$(\d+) AS BIGINT\) OFFSET CAST\(\$(\d+) AS BIGINT\)`)
 	branchList     = regexp.MustCompile(`FROM \(\s*(SELECT \w+(?:, \w+)* FROM \w+ WHERE [\w.]+) IN \(SELECT key FROM json_each\(\$(\d+)\)\)\s*\) AS `)
 	idList         = regexp.MustCompile(` IN \(SELECT key FROM json_each\(\$(\d+)\)\)`)
-	patternList    = regexp.MustCompile(` OR EXISTS \(SELECT 1 FROM json_each\(\$(\d+)\) WHERE ([\w.]+) LIKE key\)\)`)
+	patternList    = regexp.MustCompile(`( OR |\()EXISTS \(SELECT 1 FROM json_each\(\$(\d+)\) WHERE (LOWER\([\w.]+\)|[\w.]+) LIKE key( ESCAPE '\\')?\)\)`)
 )
 
 func (v IDs) Value() (driver.Value, error) {
@@ -45,7 +47,7 @@ func expandQuery(provider, query string, args []any) (string, []any) {
 		}
 	}
 	if provider == dbProviderSQLite {
-		query = strings.TrimSuffix(query, "FOR UPDATE\n")
+		query = strings.ReplaceAll(strings.TrimSuffix(query, "FOR UPDATE\n"), ` COLLATE "C"`, "")
 	} else {
 		query = strings.ReplaceAll(query, "casefold(", "LOWER(")
 	}
@@ -57,8 +59,8 @@ func expandQuery(provider, query string, args []any) (string, []any) {
 	}
 
 	expanded, expandedArgs := expandLists(expandPage(expandSort(expandFilters(query, args), args), args), args)
-	expanded, expandedArgs, ok := renumber(expanded, expandedArgs)
-	if !ok {
+	expanded, expandedArgs, ok := renumber(provider, expanded, expandedArgs)
+	if !ok || len(expandedArgs) > maxQueryParameters {
 		return query, args
 	}
 	return expanded, expandedArgs
@@ -207,20 +209,20 @@ func expandLists(query string, args []any) (string, []any) {
 	})
 	expanded = patternList.ReplaceAllStringFunc(expanded, func(match string) string {
 		groups := patternList.FindStringSubmatch(match)
-		arg, _ := argument(args, groups[1])
+		arg, _ := argument(args, groups[2])
 		patterns, known := arg.(IDs)
 		switch {
-		case !known:
+		case !known || len(patterns) == 0 && groups[1] == "(":
 			return match
 		case len(patterns) == 0:
 			return ")"
 		}
-		return " OR (" + strings.Join(bind(groups[2]+" LIKE ", patterns), " OR ") + "))"
+		return groups[1] + "(" + strings.Join(bind(groups[3]+" LIKE ", patterns), groups[4]+" OR ") + groups[4] + "))"
 	})
 	return expanded, args
 }
 
-func renumber(query string, args []any) (string, []any, bool) {
+func renumber(provider, query string, args []any) (string, []any, bool) {
 	var out strings.Builder
 	used := make([]any, 0, len(args))
 	numbers := make([]int, len(args)+1)
@@ -252,6 +254,12 @@ func renumber(query string, args []any) (string, []any, bool) {
 		number, err := strconv.Atoi(query[i+1 : end])
 		if err != nil || number < 1 || number > len(args) {
 			return "", nil, false
+		}
+		if provider == dbProviderSQLite {
+			used = append(used, args[number-1])
+			out.WriteString(query[:i] + "?")
+			query = query[end:]
+			continue
 		}
 		if numbers[number] == 0 {
 			used = append(used, args[number-1])

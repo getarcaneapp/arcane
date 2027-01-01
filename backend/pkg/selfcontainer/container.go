@@ -27,17 +27,20 @@ const (
 	HiddenResourceLabel   = "com.getarcaneapp.arcane.hidden"
 	LabelArcaneUpgrader   = "com.getarcaneapp.arcane.upgrader"
 	UpgraderAlias         = "arcane-upgrader"
+	TrivyAlias            = "arcane-trivy"
 	// UpgradeImageIDEnv identifies the image the manager already pulled for self-upgrade.
 	UpgradeImageIDEnv = "ARCANE_UPGRADE_IMAGE_ID"
 )
 
-func UpgraderNetworking(networkMode mobyContainer.NetworkMode) *mobyNetwork.NetworkingConfig {
+// HelperNetworking gives a helper container a stable alias on its user-defined
+// network, so a socket proxy can allow it by hostname.
+func HelperNetworking(networkMode mobyContainer.NetworkMode, alias string) *mobyNetwork.NetworkingConfig {
 	if networkMode == "" || !networkMode.IsUserDefined() {
 		return nil
 	}
 	return &mobyNetwork.NetworkingConfig{
 		EndpointsConfig: map[string]*mobyNetwork.EndpointSettings{
-			string(networkMode): {Aliases: []string{UpgraderAlias}},
+			string(networkMode): {Aliases: []string{alias}},
 		},
 	}
 }

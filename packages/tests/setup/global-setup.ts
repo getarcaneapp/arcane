@@ -36,13 +36,6 @@ function ensureProjectsDirIsContainerWritable(projectsDir: string) {
 	);
 }
 
-function rusticImage() {
-	const source = fs.readFileSync(path.resolve(__dirname, '../../../backend/pkg/rustic/image.go'), 'utf8');
-	const image = /DefaultImage\s*=\s*"([^"]+)"/.exec(source)?.[1];
-	if (!image) throw new Error('rustic.DefaultImage not found in backend/pkg/rustic/image.go');
-	return image;
-}
-
 async function globalSetup() {
 	console.log('\nStarting global setup...');
 
@@ -59,14 +52,16 @@ async function globalSetup() {
 			'public.ecr.aws/docker/library/alpine:3.20',
 			'public.ecr.aws/nginx/nginx:stable-alpine',
 			'ghcr.io/getarcaneapp/tools:latest',
-			rusticImage()
+			'getarcaneapp/rustic:latest'
 		]) {
 			try {
 				execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' });
 			} catch {
+				const source = image === 'ghcr.io/getarcaneapp/tools:latest' ? 'getarcaneapp/tools:latest' : image;
 				for (let attempt = 1; ; attempt++) {
 					try {
-						execFileSync('docker', ['pull', image], { stdio: 'inherit' });
+						execFileSync('docker', ['pull', source], { stdio: 'inherit' });
+						if (source !== image) execFileSync('docker', ['tag', source, image], { stdio: 'inherit' });
 						break;
 					} catch (error) {
 						if (attempt === 5) throw error;

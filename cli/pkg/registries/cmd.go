@@ -62,6 +62,7 @@ func Command() *cobra.Command {
 	cmd.AddCommand(newRepositoriesCmd())
 	cmd.AddCommand(newTagsCmd())
 	cmd.AddCommand(newToolsCmd())
+	cmd.AddCommand(newRusticCmd())
 	return cmd
 }
 

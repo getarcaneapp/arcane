@@ -34,7 +34,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 type CreateWebhookParams struct {
 	ID              string
 	Name            string
-	TokenHash       string
+	TokenHash       string `json:"-"`
 	TokenPrefix     string
 	TargetType      string
 	ActionType      string
@@ -83,7 +83,7 @@ type DeleteWebhookParams struct {
 
 type DeleteWebhookRow struct {
 	Name      string
-	TokenHash string
+	TokenHash string `json:"-"`
 }
 
 func (q *Queries) DeleteWebhook(ctx context.Context, arg DeleteWebhookParams) (DeleteWebhookRow, error) {
@@ -152,40 +152,6 @@ func (q *Queries) GetWebhookByTokenHash(ctx context.Context, tokenHash string) (
 		&i.ApiKeyID,
 	)
 	return i, err
-}
-
-const listWebhookProjects = `-- name: ListWebhookProjects :many
-SELECT id, name FROM projects
-WHERE (CAST($1 AS JSON) IS NULL OR id IN (SELECT key FROM json_each($1)))
-ORDER BY id
-`
-
-type ListWebhookProjectsRow struct {
-	ID   string
-	Name string
-}
-
-func (q *Queries) ListWebhookProjects(ctx context.Context, ids IDs) ([]ListWebhookProjectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listWebhookProjects, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListWebhookProjectsRow
-	for rows.Next() {
-		var i ListWebhookProjectsRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listWebhookSyncs = `-- name: ListWebhookSyncs :many

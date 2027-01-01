@@ -394,7 +394,7 @@
 	});
 	const selectedProject = $derived(projects.find((project) => project.id === selectedProjectId));
 	const suggestedBackupDirectory = $derived.by(() => {
-		if (!selectedProject) return inputs.composePath.value.split('/').slice(0, -1).join('/');
+		if (!selectedProject) return inputs.composePath.value.split('/').slice(0, -1).join('/') || '.';
 		// Display names can hold slashes, backslashes, colons or dots that the backend rejects in a repository path.
 		const environmentFolder = environmentStore.available
 			.find((env) => env.id === environmentId)
@@ -404,7 +404,7 @@
 	});
 	const effectiveBackupDirectory = $derived(inputs.backupDirectory.value.trim() || suggestedBackupDirectory);
 	const hookBrowseRoot = $derived.by(() => {
-		if (isBidirectionalMode) return effectiveBackupDirectory;
+		if (isBidirectionalMode) return ['.', '/'].includes(effectiveBackupDirectory) ? '' : effectiveBackupDirectory;
 		if (isDiscoverMode) return inputs.discoverPath.value.trim();
 		const composePath = inputs.composePath.value;
 		return composePath.includes('/') ? composePath.slice(0, composePath.lastIndexOf('/')) : '';

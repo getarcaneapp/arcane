@@ -3,6 +3,7 @@ package imageupdate
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,8 +21,6 @@ import (
 	"github.com/italypaleale/francis/builtin/workflow"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyImage "github.com/moby/moby/api/types/image"
@@ -50,6 +49,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/registry"
+	"getarcane.dev/arcane/v3/pkg/swarm"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/types/v3"
 )
@@ -140,12 +140,17 @@ type (
 		IsLocalBuild      bool
 	}
 
-	// monitoringEligibility records whether any consumer still permits update checks; only the update-check label counts.
-	monitoringEligibility struct {
-		// Present but false when every consumer of the image ID or reference opted out.
-		byImageID   map[string]bool
+	// imageUsage records whether any consumer still permits update checks; only the update-check label counts.
+	imageUsage struct {
+		// Present but false when every consumer of the reference or image ID opted out.
 		byRef       map[string]bool
+		byImageID   map[string]bool
 		byContainer map[string]bool
+		configured  map[string]string
+		pinnedIDs   map[string]bool
+		unused      map[string]bool
+		containers  []mobyContainer.Summary
+		incomplete  bool
 	}
 
 	ImageUpdateServiceParams struct {
@@ -165,8 +170,8 @@ type (
 const (
 	imageCheckConcurrency        = 24
 	imageCheckAttempts           = 3
-	staleDigestRecordDeleteChunk = 500
-	notificationUpdateBatchSize  = 200 // Four parameters per record stay below SQLite's 999-variable limit.
+	imageUpdateSaveAttempts      = 3
+	shortImageIDLength           = 12
 	releaseLinkConcurrency       = 8
 	releaseLinkCacheCapacity     = 512
 	releaseLinkCacheTTL          = 10 * time.Minute
@@ -179,6 +184,7 @@ const (
 var (
 	// errCheckInterrupted fails the images of a manual check that a restart interrupted.
 	errCheckInterrupted       = errors.New("image check was interrupted by a restart; run it again")
+	errImageUpdateCreated     = errors.New("image update was created by another check")
 	imageCheckRetryBackoff    = 30 * time.Second
 	imageCheckRetryBackoffMax = 2 * time.Minute
 )
@@ -242,29 +248,18 @@ func (s *ImageUpdateService) Stop(ctx context.Context) error {
 }
 
 func (s *ImageUpdateService) composeBuildImageRefs(ctx context.Context) (map[string]struct{}, error) {
-	var projectRows []struct {
-		BuildImageRefsJSON *string `gorm:"column:build_image_refs_json"`
-		ID                 string
-	}
-	if err := s.db.WithContext(ctx).
-		Table("projects").
-		Select("id", "build_image_refs_json").
-		Where("build_image_refs_json IS NOT NULL AND build_image_refs_json <> ''").
-		Find(&projectRows).Error; err != nil {
+	projectRefs, err := s.db.ListProjectBuildImageRefs(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("load project build image references: %w", err)
 	}
 
 	// Copacetic-patched tags exist only locally, so treat them as local builds; patch history never fails a check.
-	var patchedRefs []string
-	if err := s.db.WithContext(ctx).
-		Table("image_patches").
-		Where("status = ?", "completed").
-		Distinct().
-		Pluck("patched_ref", &patchedRefs).Error; err != nil {
+	patchedRefs, err := s.db.ListPatchedImageRefs(ctx)
+	if err != nil {
 		slog.DebugContext(ctx, "failed to load patched image references", "error", err)
 	}
-	for _, row := range projectRows {
-		patchedRefs = append(patchedRefs, imageref.ParseImageRefsJSON(kit.FromPtr(row.BuildImageRefsJSON))...)
+	for _, raw := range projectRefs {
+		patchedRefs = append(patchedRefs, imageref.ParseImageRefsJSON(raw)...)
 	}
 
 	buildRefs := make(map[string]struct{}, len(patchedRefs))
@@ -429,7 +424,7 @@ func (s *ImageUpdateService) CheckImageUpdate(ctx context.Context, imageRef stri
 	}()
 	ctx = s.activityService.Track(ctx, activityID)
 	activity.AwaitHandlerActivitySlot(ctx, s.activityService, activityID, "0")
-	if cleanupErr := s.CleanupOrphanedRecords(ctx); cleanupErr != nil {
+	if cleanupErr := s.CleanupOrphanedRecords(ctx, false); cleanupErr != nil {
 		slog.WarnContext(ctx, "failed to cleanup orphaned image update records before check", "error", cleanupErr.Error())
 	}
 
@@ -685,6 +680,20 @@ func (s *ImageUpdateService) getImageRefsByID(ctx context.Context, imageID strin
 		// A container's tag policy can belong to any alias, not just Docker's first tag.
 		tagged, pinned := imageref.SplitRepositoryReferences(inspect.RepoTags, nil)
 		tagged = slices.DeleteFunc(tagged, func(tag string) bool { return tag == "" || tag == "<none>:<none>" })
+		if len(tagged) > 1 {
+			usage, usageErr := s.loadImageUsage(ctx)
+			if usageErr != nil {
+				slog.WarnContext(ctx, "failed to load image usage; checking every tag of the image", "imageId", imageID, "error", usageErr)
+			}
+			_, startedByID := usage.byImageID[inspect.ID]
+			used := slices.DeleteFunc(slices.Clone(tagged), func(tag string) bool {
+				_, inUse := usage.byRef[refs.NormalizeImageUpdateRef(tag)]
+				return !inUse
+			})
+			if len(used) > 0 && !startedByID && !usage.incomplete {
+				return used, nil
+			}
+		}
 		if len(tagged) > 0 {
 			return tagged, nil
 		}
@@ -715,90 +724,166 @@ func (s *ImageUpdateService) getImageRefsByID(ctx context.Context, imageID strin
 	return nil, common.Classify(common.ErrNotFound, fmt.Errorf("image not found: no local image or running container found for %s", imageID))
 }
 
-func (s *ImageUpdateService) getAllImageRefs(ctx context.Context, limit int) ([]string, error) {
+func startedByImageID(configured, imageID string) bool {
+	return configured == "" || refs.IsImageIDLikeReference(configured) ||
+		len(configured) >= shortImageIDLength && strings.HasPrefix(strings.TrimPrefix(imageID, "sha256:"), configured)
+}
+
+func (s *ImageUpdateService) configuredImages(ctx context.Context, containers []mobyContainer.Summary) map[string]string {
+	configured := make(map[string]string, len(containers))
+	for _, summary := range containers {
+		configured[summary.ID] = strings.TrimSpace(summary.Image)
+		if !refs.IsImageIDLikeReference(summary.Image) {
+			continue
+		}
+		configured[summary.ID], _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			return imageref.ConfiguredImage(ctx, dockerClient, summary), nil
+		})
+	}
+	return configured
+}
+
+func (s *ImageUpdateService) loadImageUsage(ctx context.Context) (imageUsage, error) {
+	containers, err := s.dockerService.ListContainers(ctx, false)
+	if err != nil {
+		return imageUsage{}, fmt.Errorf("list containers for update-check eligibility: %w", err)
+	}
+	projectRefs, projectsErr := s.db.ListProjectImageRefs(ctx, nil)
+	buildRefs, buildsErr := s.db.ListProjectBuildImageRefs(ctx)
+	configuredImages := s.configuredImages(ctx, containers)
+	services, servicesErr := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ServiceListResult, error) {
+		listed, listErr := dockerClient.ServiceList(ctx, mobyClient.ServiceListOptions{})
+		if listErr == nil || errdefs.IsNotFound(listErr) {
+			return listed, nil
+		}
+		if info, infoErr := dockerClient.Info(ctx, mobyClient.InfoOptions{}); infoErr == nil && !info.Info.Swarm.ControlAvailable {
+			return listed, nil
+		}
+		return listed, listErr
+	})
+	usageErr := errors.Join(projectsErr, buildsErr, servicesErr)
+	if usageErr != nil {
+		slog.WarnContext(ctx, "failed to load projects or Swarm services; image names without a known user stay monitored", "error", usageErr)
+	}
+
+	usage := imageUsage{
+		byRef:       map[string]bool{},
+		byImageID:   map[string]bool{},
+		byContainer: make(map[string]bool, len(containers)),
+		configured:  configuredImages,
+		pinnedIDs:   map[string]bool{},
+		unused:      map[string]bool{},
+		containers:  containers,
+		incomplete:  usageErr != nil,
+	}
+	for _, summary := range containers {
+		eligible := !imageref.IsUpdateCheckDisabled(summary.Labels)
+		usage.byContainer[summary.ID] = eligible
+		configured := usage.configured[summary.ID]
+		pinned := refs.IsDigestPinnedReference(configured)
+		name := refs.NormalizeImageUpdateRef(configured)
+		if pinned {
+			usage.pinnedIDs[summary.ImageID] = true
+			name = refs.NormalizeImageUpdateRef(swarm.TagOnlyImage(configured))
+		}
+		switch {
+		case startedByImageID(configured, summary.ImageID), name == "" && !pinned:
+			usage.byImageID[summary.ImageID] = usage.byImageID[summary.ImageID] || eligible
+		case name != "":
+			usage.byRef[name] = usage.byRef[name] || eligible
+		}
+	}
+	pinnedDigests := map[string]bool{}
+	for _, service := range services.Items {
+		spec := kit.FromPtr(service.Spec.TaskTemplate.ContainerSpec)
+		_, pinned, _ := strings.Cut(spec.Image, "@")
+		pinnedDigests[pinned] = true
+		if name := refs.NormalizeImageUpdateRef(swarm.TagOnlyImage(spec.Image)); name != "" {
+			usage.byRef[name] = usage.byRef[name] || !imageref.IsUpdateCheckDisabled(spec.Labels)
+		}
+	}
+	for _, raw := range slices.Concat(projectRefs, buildRefs) {
+		for _, imageRef := range imageref.ParseImageRefsJSON(raw) {
+			_, pinned, _ := strings.Cut(imageRef, "@")
+			pinnedDigests[pinned] = true
+			name := refs.NormalizeImageUpdateRef(swarm.TagOnlyImage(imageRef))
+			if _, used := usage.byRef[name]; !used && name != "" {
+				usage.byRef[name] = true
+			}
+		}
+	}
+	if !s.settingsService.GetBoolSetting(ctx, "checkUnusedImages") {
+		return usage, nil
+	}
+	images, err := s.dockerService.ListImages(ctx)
+	if err != nil {
+		return imageUsage{}, fmt.Errorf("list images for update-check eligibility: %w", err)
+	}
+	for _, image := range images {
+		usage.unused[image.ID] = !slices.ContainsFunc(containers, func(summary mobyContainer.Summary) bool {
+			return summary.ImageID == image.ID
+		}) && !slices.ContainsFunc(image.RepoTags, func(repoTag string) bool {
+			_, used := usage.byRef[refs.NormalizeImageUpdateRef(repoTag)]
+			return used
+		}) && !slices.ContainsFunc(image.RepoDigests, func(repoDigest string) bool {
+			_, pinned, _ := strings.Cut(repoDigest, "@")
+			return pinnedDigests[pinned]
+		})
+	}
+	return usage, nil
+}
+
+func (u imageUsage) imageEligible(imageID, normalizedRef string) bool {
+	eligibleByID, usedByID := u.byImageID[imageID]
+	eligibleRef, usedByRef := u.byRef[normalizedRef]
+	return eligibleByID || eligibleRef || u.unused[imageID] || u.incomplete && !usedByID && !usedByRef
+}
+
+func (u imageUsage) imageUsed(imageID, normalizedRef string) bool {
+	_, usedByID := u.byImageID[imageID]
+	_, usedByRef := u.byRef[normalizedRef]
+	return usedByID || usedByRef || u.unused[imageID] || u.incomplete
+}
+
+func (s *ImageUpdateService) monitoredImageRefs(ctx context.Context, usage imageUsage) ([]string, error) {
 	images, err := s.dockerService.ListImages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list Docker images: %w", err)
 	}
 
-	containers, err := s.dockerService.ListContainers(ctx, false)
-	if err != nil {
-		slog.WarnContext(ctx, "failed to list Docker containers; continuing without update-check opt-out filtering", "error", err.Error())
-	}
-	return filterImageSummariesByContainerOptOut(images, containers, limit), nil
-}
-
-func newMonitoringEligibility(containers []mobyContainer.Summary) monitoringEligibility {
-	eligibility := monitoringEligibility{
-		byImageID:   map[string]bool{},
-		byRef:       map[string]bool{},
-		byContainer: map[string]bool{},
-	}
-	for _, summary := range containers {
-		eligible := !imageref.IsUpdateCheckDisabled(summary.Labels)
-		eligibility.byContainer[summary.ID] = eligible
-		if imageID := strings.TrimSpace(summary.ImageID); imageID != "" {
-			eligibility.byImageID[imageID] = eligibility.byImageID[imageID] || eligible
-		}
-		if normalizedRef := refs.NormalizeImageUpdateRef(summary.Image); normalizedRef != "" {
-			eligibility.byRef[normalizedRef] = eligibility.byRef[normalizedRef] || eligible
-		}
-	}
-	return eligibility
-}
-
-// imageEligible: unused images are eligible; used ones need a consumer that has not opted out.
-func (e monitoringEligibility) imageEligible(imageID, normalizedRef string) bool {
-	eligibleByID, usedByID := e.byImageID[strings.TrimSpace(imageID)]
-	eligibleRef, usedByRef := e.byRef[normalizedRef]
-	return (!usedByID && !usedByRef) || eligibleByID || eligibleRef
-}
-
-func filterImageSummariesByContainerOptOut(images []mobyImage.Summary, containers []mobyContainer.Summary, limit int) []string {
-	eligibility := newMonitoringEligibility(containers)
-
 	seen := make(map[string]struct{})
-	filtered := make([]string, 0)
+	monitored := make([]string, 0)
 
 	// Equivalent spellings share one candidate; digest-pinned refs dedupe on their own spelling.
-	addCandidate := func(imageRef, imageID string) bool {
-		imageRef = strings.TrimSpace(imageRef)
-		if imageRef == "" || imageRef == "<none>:<none>" || refs.IsImageIDLikeReference(imageRef) {
-			return false
-		}
+	addCandidate := func(imageRef string) {
 		key := cmp.Or(refs.NormalizeImageUpdateRef(imageRef), imageRef)
-		if _, exists := seen[key]; exists {
-			return false
+		if _, exists := seen[key]; !exists {
+			seen[key] = struct{}{}
+			monitored = append(monitored, imageRef)
 		}
-
-		if !eligibility.imageEligible(imageID, key) {
-			return false
-		}
-
-		seen[key] = struct{}{}
-		filtered = append(filtered, imageRef)
-		return limit > 0 && len(filtered) >= limit
 	}
 
+	checkedImages := make(map[string]bool)
 	for _, summary := range images {
 		for _, imageRef := range summary.RepoTags {
-			if refs.IsDigestPinnedReference(imageRef) {
+			if imageRef == "<none>:<none>" || refs.IsDigestPinnedReference(imageRef) || !usage.imageEligible(summary.ID, refs.NormalizeImageUpdateRef(imageRef)) {
 				continue
 			}
-			if addCandidate(imageRef, summary.ID) {
-				return filtered
-			}
+			checkedImages[summary.ID] = true
+			addCandidate(imageRef)
 		}
 	}
 
 	// Containers may run images whose tag is gone locally.
-	for _, summary := range containers {
-		if addCandidate(summary.Image, summary.ImageID) {
-			return filtered
+	for _, summary := range usage.containers {
+		configured := usage.configured[summary.ID]
+		if !usage.byContainer[summary.ID] || startedByImageID(configured, summary.ImageID) ||
+			refs.IsDigestPinnedReference(configured) && checkedImages[summary.ImageID] {
+			continue
 		}
+		addCandidate(configured)
 	}
-
-	return filtered
+	return monitored, nil
 }
 
 func (s *ImageUpdateService) inspectLocalImageSnapshot(ctx context.Context, imageRef string, composeBuildRefs map[string]struct{}) (*localImageSnapshot, error) {
@@ -909,8 +994,12 @@ func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID s
 			if inspectErr != nil {
 				return fmt.Errorf("failed to inspect image: %w", inspectErr)
 			}
+			tagged, _ := imageref.SplitRepositoryReferences(dockerImage.RepoTags, nil)
+			if slices.ContainsFunc(tagged, func(tag string) bool { return tag != "" && tag != "<none>:<none>" }) {
+				return nil
+			}
 			repo, tag := extractRepoAndTagFromImage(dockerImage.InspectResponse, s.parseImageReference(imageRef))
-			return s.savePreparedUpdateResult(ctx, imageID, repo, tag, result)
+			return s.saveUpdateResult(ctx, dockerImage.ID, repo, tag, result)
 		}()
 		if saveErr != nil {
 			slog.WarnContext(ctx, "Failed to save update result by ID", "imageId", imageID, "error", saveErr.Error())
@@ -971,7 +1060,7 @@ func (s *ImageUpdateService) saveUpdateResultWithSnapshot(ctx context.Context, i
 			"tag", parts.Tag,
 			"syntheticId", syntheticID)
 		// Persist registry results under a ref-scoped record so pruned images keep their update status.
-		return s.savePreparedUpdateResult(ctx, syntheticID, repository, parts.Tag, result)
+		return s.saveUpdateResult(ctx, syntheticID, repository, parts.Tag, result)
 	}
 
 	checked := refs.NormalizeImageUpdateRef(imageRef)
@@ -982,30 +1071,31 @@ func (s *ImageUpdateService) saveUpdateResultWithSnapshot(ctx context.Context, i
 		}
 	}
 	tagID := fmt.Sprintf("tag::%s::%s@%s", local.ImageID, strings.ToLower(strings.TrimSpace(repository)), strings.TrimSpace(parts.Tag))
-	if transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var stored ImageUpdateRecord
-		if findErr := tx.Where("id = ?", local.ImageID).Limit(1).Find(&stored).Error; findErr != nil {
-			return findErr
+	return s.inSaveTx(ctx, func(tx *database.Queries) error {
+		stored, lockErr := lockImageUpdates(ctx, tx, local.ImageID, tagID)
+		if lockErr != nil {
+			return lockErr
 		}
-		primaryRepo, primaryTag := local.Repository, local.Tag
-		if slices.Contains(realTags, refs.NormalizeImageUpdateRef(stored.Repository+":"+stored.Tag)) {
-			primaryRepo, primaryTag = stored.Repository, stored.Tag
+		primary := database.ImageUpdate{ID: local.ImageID, Repository: local.Repository, Tag: local.Tag}
+		if row, found := stored[local.ImageID]; found && slices.Contains(realTags, refs.NormalizeImageUpdateRef(row.Repository+":"+row.Tag)) {
+			primary = database.ImageUpdate{ID: local.ImageID, Repository: row.Repository, Tag: row.Tag}
 		}
-		if !slices.Contains(realTags, checked) || refs.NormalizeImageUpdateRef(primaryRepo+":"+primaryTag) == checked {
-			if saveErr := savePreparedUpdateResultWithTx(tx, local.ImageID, primaryRepo, primaryTag, result); saveErr != nil {
-				return saveErr
-			}
-			return tx.Where("id = ?", tagID).Delete(&ImageUpdateRecord{}).Error
+		if slices.Contains(realTags, checked) && refs.NormalizeImageUpdateRef(primary.Repository+":"+primary.Tag) != checked {
+			return storeUpdateResult(ctx, tx, stored, database.ImageUpdate{
+				ID:         tagID,
+				Repository: repository,
+				Tag:        parts.Tag,
+				ImageID:    local.ImageID,
+			}, result)
 		}
-		if saveErr := savePreparedUpdateResultWithTx(tx, tagID, repository, parts.Tag, result); saveErr != nil {
+		if saveErr := storeUpdateResult(ctx, tx, stored, primary, result); saveErr != nil {
 			return saveErr
 		}
-		return tx.Model(&ImageUpdateRecord{}).Where("id = ?", tagID).Update("image_id", local.ImageID).Error
-	}); transactionErr != nil {
-		return transactionErr
-	}
-	s.publishImageUpdateChange(ctx)
-	return nil
+		if _, found := stored[tagID]; !found {
+			return nil
+		}
+		return tx.DeleteImageUpdate(ctx, tagID)
+	})
 }
 
 // extractRepoAndTagFromImage reads the image's first usable tag; an untagged image uses fallback's tag when set.
@@ -1036,89 +1126,125 @@ func extractRepoAndTagFromImage(dockerImage mobyImage.InspectResponse, fallback 
 	return "<none>", untagged
 }
 
-func buildImageUpdateRecord(imageID, repo, tag string, result *types.ImageUpdateResponse, notificationSent bool, latestSeenAt *time.Time, carried, blocked *ImageUpdateRecord) *ImageUpdateRecord {
-	sameCarriedDigest := carried != nil && (result.LatestDigest == "" || kit.FromPtr(carried.LatestDigest) == result.LatestDigest)
-	return &ImageUpdateRecord{ //exhaustruct:enforce
-		BaseModel: database.BaseModel{
-			ID:        "",
-			CreatedAt: time.Time{},
-			UpdatedAt: nil,
-		},
-		ProjectID:    "",
-		ServiceName:  "",
-		PolicyKey:    "",
-		ContainerID:  "",
-		ImageID:      "",
-		CheckTime:    result.CheckTime,
-		LatestSeenAt: latestSeenAt,
-		LatestVersion: cmp.Or(
-			kit.NonZeroPtr(result.LatestVersion),
-			kit.Ternary(sameCarriedDigest, kit.FromPtr(carried).LatestVersion, nil),
-		),
-		CurrentDigest:    kit.NonZeroPtr(result.CurrentDigest),
-		LatestDigest:     cmp.Or(kit.NonZeroPtr(result.LatestDigest), kit.FromPtr(carried).LatestDigest),
-		CurrentCreated:   cmp.Or(result.CurrentCreated, kit.FromPtr(carried).CurrentCreated),
-		LatestCreated:    cmp.Or(result.LatestCreated, kit.Ternary(sameCarriedDigest, kit.FromPtr(carried).LatestCreated, nil)),
-		LastError:        kit.NonZeroPtr(result.Error),
-		BlockedReason:    kit.FromPtr(blocked).BlockedReason,
-		BlockedPolicy:    kit.FromPtr(blocked).BlockedPolicy,
-		AuthMethod:       kit.NonZeroPtr(result.AuthMethod),
-		AuthUsername:     kit.NonZeroPtr(result.AuthUsername),
-		AuthRegistry:     kit.NonZeroPtr(result.AuthRegistry),
-		ID:               imageID,
-		Repository:       repo,
-		Tag:              tag,
-		UpdateType:       result.UpdateType,
-		CurrentVersion:   cmp.Or(result.CurrentVersion, kit.FromPtr(carried).CurrentVersion, tag),
-		ResponseTimeMs:   result.ResponseTimeMs,
-		HasUpdate:        result.HasUpdate || strings.TrimSpace(result.Error) != "" && kit.FromPtr(carried).HasUpdate,
-		UsedCredential:   result.UsedCredential,
-		NotificationSent: notificationSent,
+func lockImageUpdates(ctx context.Context, tx *database.Queries, ids ...string) (map[string]database.ImageUpdate, error) {
+	rows, err := tx.LockImageUpdates(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	stored := make(map[string]database.ImageUpdate, len(rows))
+	for _, row := range rows {
+		stored[row.ID] = row
+	}
+	return stored, nil
+}
+
+func (s *ImageUpdateService) inSaveTx(ctx context.Context, save func(*database.Queries) error) error {
+	for attempt := 1; ; attempt++ {
+		err := s.db.InTx(ctx, save)
+		if errors.Is(err, errImageUpdateCreated) && attempt < imageUpdateSaveAttempts {
+			continue
+		}
+		if err == nil {
+			s.publishImageUpdateChange(ctx)
+		}
+		return err
 	}
 }
 
-func savePreparedUpdateResultWithTx(tx *gorm.DB, imageID, repo, tag string, result *types.ImageUpdateResponse) error {
-	var existingRecord ImageUpdateRecord
-	hasExisting := tx.Where("id = ?", imageID).First(&existingRecord).Error == nil
+func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[string]database.ImageUpdate, target database.ImageUpdate, result *types.ImageUpdateResponse) error {
+	existing := stored[target.ID]
+	name := refs.NormalizeImageUpdateRef(target.Repository + ":" + target.Tag)
+	if refs.NormalizeImageUpdateRef(existing.Repository+":"+existing.Tag) != name {
+		for _, row := range stored {
+			if refs.NormalizeImageUpdateRef(row.Repository+":"+row.Tag) == name {
+				existing = row
+			}
+		}
+	}
+	hasExisting := existing.ID != ""
 
 	// A registry rate limit is transient, so keep the previous good result.
-	if hasExisting &&
+	if existing.ID == target.ID &&
 		strings.TrimSpace(result.Error) != "" &&
 		registry.IsRateLimitErrorString(result.Error) &&
-		strings.TrimSpace(kit.FromPtr(existingRecord.LastError)) == "" {
-		slog.DebugContext(tx.Statement.Context, "Preserving previous image update result; check hit a registry rate limit",
-			"imageId", imageID, "repository", repo, "tag", tag, "error", result.Error)
+		strings.TrimSpace(kit.FromPtr(existing.LastError)) == "" {
+		slog.DebugContext(ctx, "Preserving previous image update result; check hit a registry rate limit",
+			"imageId", target.ID, "repository", target.Repository, "tag", target.Tag, "error", result.Error)
 		return nil
 	}
 
-	sameDigest := hasExisting && result.LatestDigest != "" && kit.FromPtr(existingRecord.LatestDigest) == result.LatestDigest
-	sameLatest := kit.FromPtr(existingRecord.LatestDigest) == result.LatestDigest &&
-		(result.UpdateType == UpdateTypeDigest || kit.FromPtr(existingRecord.LatestVersion) == result.LatestVersion)
+	sameDigest := hasExisting && result.LatestDigest != "" && kit.FromPtr(existing.LatestDigest) == result.LatestDigest
+	sameLatest := kit.FromPtr(existing.LatestDigest) == result.LatestDigest &&
+		(result.UpdateType == UpdateTypeDigest || kit.FromPtr(existing.LatestVersion) == result.LatestVersion)
 	// A failed check keeps its pending target so transient errors do not restart the auto-update delay.
-	failed := !result.HasUpdate && strings.TrimSpace(result.Error) != "" && existingRecord.LatestSeenAt != nil
+	failed := !result.HasUpdate && strings.TrimSpace(result.Error) != "" && existing.LatestSeenAt != nil
+	carried := kit.Ternary(failed || sameDigest, existing, database.ImageUpdate{})
+	blocked := kit.Ternary(hasExisting && (failed || result.HasUpdate && sameLatest), existing, database.ImageUpdate{})
+	sameCarriedDigest := carried.ID != "" && (result.LatestDigest == "" || kit.FromPtr(carried.LatestDigest) == result.LatestDigest)
+	now := time.Now().UTC()
 
 	// Reset notification_sent only when the update state changed; latest_seen_at keeps the first-seen time.
-	record := buildImageUpdateRecord(imageID, repo, tag, result,
-		existingRecord.NotificationSent &&
-			(failed || hasExisting &&
-				existingRecord.HasUpdate == result.HasUpdate &&
-				(!result.HasUpdate || sameLatest)),
-		func() *time.Time {
+	record := database.ImageUpdate{ //exhaustruct:enforce
+		ID:         target.ID,
+		Repository: target.Repository,
+		Tag:        target.Tag,
+		HasUpdate:  result.HasUpdate || strings.TrimSpace(result.Error) != "" && carried.HasUpdate,
+		UpdateType: result.UpdateType,
+		CurrentVersion: cmp.Or(
+			result.CurrentVersion,
+			carried.CurrentVersion,
+			target.Tag,
+		),
+		LatestVersion: cmp.Or(
+			kit.NonZeroPtr(result.LatestVersion),
+			kit.Ternary(sameCarriedDigest, carried.LatestVersion, nil),
+		),
+		CurrentDigest:  kit.NonZeroPtr(result.CurrentDigest),
+		LatestDigest:   cmp.Or(kit.NonZeroPtr(result.LatestDigest), carried.LatestDigest),
+		CheckTime:      result.CheckTime.UTC(),
+		ResponseTimeMs: result.ResponseTimeMs,
+		LastError:      kit.NonZeroPtr(result.Error),
+		CreatedAt:      kit.Ternary(hasExisting, existing.CreatedAt, now),
+		UpdatedAt:      &now,
+		AuthMethod:     kit.NonZeroPtr(result.AuthMethod),
+		AuthUsername:   kit.NonZeroPtr(result.AuthUsername),
+		AuthRegistry:   kit.NonZeroPtr(result.AuthRegistry),
+		UsedCredential: result.UsedCredential,
+		NotificationSent: existing.NotificationSent &&
+			(failed || existing.HasUpdate == result.HasUpdate && (!result.HasUpdate || sameLatest)),
+		ContainerID: target.ContainerID,
+		ImageID:     target.ImageID,
+		ProjectID:   "",
+		ServiceName: "",
+		PolicyKey:   target.PolicyKey,
+		LatestSeenAt: func() *time.Time {
 			switch {
 			case failed:
-				return existingRecord.LatestSeenAt
+				return existing.LatestSeenAt
 			case !result.HasUpdate:
 				return nil
 			case sameLatest:
-				return cmp.Or(existingRecord.LatestSeenAt, new(result.CheckTime))
+				return cmp.Or(existing.LatestSeenAt, new(result.CheckTime.UTC()))
 			}
-			return new(result.CheckTime)
+			return new(result.CheckTime.UTC())
 		}(),
-		kit.Ternary(failed || sameDigest, &existingRecord, nil),
-		kit.Ternary(hasExisting && (failed || result.HasUpdate && sameLatest), &existingRecord, nil),
-	)
-	if err := tx.Save(record).Error; err != nil {
-		return err
+		CurrentCreated: cmp.Or(result.CurrentCreated, carried.CurrentCreated),
+		LatestCreated:  cmp.Or(result.LatestCreated, kit.Ternary(sameCarriedDigest, carried.LatestCreated, nil)),
+		BlockedReason:  blocked.BlockedReason,
+		BlockedPolicy:  blocked.BlockedPolicy,
+	}
+	if _, found := stored[target.ID]; found {
+		if err := tx.SaveImageUpdate(ctx, database.SaveImageUpdateParams(record)); err != nil {
+			return err
+		}
+	} else {
+		created, err := tx.CreateImageUpdate(ctx, database.CreateImageUpdateParams(record))
+		if err != nil {
+			return err
+		}
+		if created == 0 {
+			return errImageUpdateCreated
+		}
 	}
 	*result = types.ImageUpdateResponse{ //exhaustruct:enforce
 		ImageUpdate:      result.ImageUpdate,
@@ -1147,14 +1273,14 @@ func savePreparedUpdateResultWithTx(tx *gorm.DB, imageID, repo, tag string, resu
 	return nil
 }
 
-func (s *ImageUpdateService) savePreparedUpdateResult(ctx context.Context, imageID, repo, tag string, result *types.ImageUpdateResponse) error {
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return savePreparedUpdateResultWithTx(tx, imageID, repo, tag, result)
-	}); err != nil {
-		return err
-	}
-	s.publishImageUpdateChange(ctx)
-	return nil
+func (s *ImageUpdateService) saveUpdateResult(ctx context.Context, id, repo, tag string, result *types.ImageUpdateResponse) error {
+	return s.inSaveTx(ctx, func(tx *database.Queries) error {
+		stored, err := lockImageUpdates(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return storeUpdateResult(ctx, tx, stored, database.ImageUpdate{ID: id, Repository: repo, Tag: tag}, result)
+	})
 }
 
 func (s *ImageUpdateService) RecordSourceUpdate(ctx context.Context, imageRef string, image mobyClient.ImageInspectResult, check buildInternal.SourceCheck) {
@@ -1183,18 +1309,17 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 
 	checkTime := time.Now().UTC()
 	_, tag, repositoryCandidates, hasLookup := imageref.ParseUpdateLookup(imageRef)
+	repositories := slices.Collect(maps.Keys(repositoryCandidates))
 	// projectChecks are the digest previews this pull satisfies; previews without a digest result wait for the next check.
-	projectChecks, confirmedDigest, err := func() ([]ImageUpdateRecord, string, error) {
+	projectChecks, confirmedDigest, err := func() ([]database.ImageUpdate, string, error) {
 		if len(repositoryCandidates) == 0 || len(snapshot.RepositoryDigests) == 0 {
 			return nil, "", nil
 		}
-		var records []ImageUpdateRecord
-		if findErr := s.db.WithContext(ctx).
-			Where("project_id <> '' AND update_type = ? AND tag = ? AND repository IN ?", UpdateTypeDigest, tag, slices.Collect(maps.Keys(repositoryCandidates))).
-			Where("last_error IS NULL OR last_error = ''").Find(&records).Error; findErr != nil {
+		records, findErr := s.db.ListProjectDigestChecks(ctx, database.ListProjectDigestChecksParams{Tag: tag, Repositories: repositories})
+		if findErr != nil {
 			return nil, "", fmt.Errorf("load project update checks after pull: %w", findErr)
 		}
-		digestMismatch := func(record ImageUpdateRecord) bool {
+		digestMismatch := func(record database.ImageUpdate) bool {
 			return kit.FromPtr(record.LatestDigest) != "" && !slices.Contains(snapshot.RepositoryDigests, kit.FromPtr(record.LatestDigest))
 		}
 		if !slices.ContainsFunc(records, digestMismatch) {
@@ -1215,18 +1340,19 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	if transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if hasLookup && len(repositoryCandidates) > 0 {
+	return s.inSaveTx(ctx, func(tx *database.Queries) error {
+		stored, lockErr := lockImageUpdates(ctx, tx, snapshot.ImageID)
+		if lockErr != nil {
+			return fmt.Errorf("lock pulled image update state: %w", lockErr)
+		}
+		if hasLookup && len(repositories) > 0 {
 			// Only clear synthetic ref:: records; clearing sha256 records marks old-image containers up to date (#2453).
-			if clearStaleUpdatesErr := tx.Model(&ImageUpdateRecord{}).
-				Where("id LIKE 'ref::%' AND tag = ? AND repository IN ?", tag, slices.Collect(maps.Keys(repositoryCandidates))).
-				Updates(map[string]any{
-					"has_update":     false,
-					"latest_seen_at": nil,
-					"blocked_reason": nil,
-					"blocked_policy": nil,
-				}).Error; clearStaleUpdatesErr != nil {
-				return fmt.Errorf("clear stale image updates: %w", clearStaleUpdatesErr)
+			if clearErr := tx.ClearPulledImageUpdates(ctx, database.ClearPulledImageUpdatesParams{
+				Tag:          tag,
+				Repositories: repositories,
+				UpdatedAt:    &checkTime,
+			}); clearErr != nil {
+				return fmt.Errorf("clear stale image updates: %w", clearErr)
 			}
 		}
 		for _, record := range projectChecks {
@@ -1237,36 +1363,24 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 				cmp.Or(confirmedDigest, snapshot.RepositoryDigests[0]),
 			)
 			// Preserve any preview replaced while the registry lookup was in flight.
-			if refreshProjectChecksErr := tx.Model(&ImageUpdateRecord{}).
-				Where(map[string]any{
-					"id":             record.ID,
-					"check_time":     record.CheckTime,
-					"policy_key":     record.PolicyKey,
-					"latest_digest":  record.LatestDigest,
-					"latest_version": record.LatestVersion,
-					"current_digest": record.CurrentDigest,
-					"last_error":     record.LastError,
-					"has_update":     record.HasUpdate,
-				}).
-				Updates(map[string]any{
-					"has_update":      false,
-					"latest_seen_at":  nil,
-					"blocked_reason":  nil,
-					"blocked_policy":  nil,
-					"update_type":     UpdateTypeDigest,
-					"current_version": cmp.Or(snapshot.Version, tag),
-					"latest_version":  cmp.Or(snapshot.Version, tag),
-					"current_digest":  pulledDigest,
-					"latest_digest":   pulledDigest,
-					"current_created": kit.NonZeroPtr(snapshot.Created),
-					"latest_created":  kit.NonZeroPtr(snapshot.Created),
-					"check_time":      checkTime,
-				}).Error; refreshProjectChecksErr != nil {
-				return fmt.Errorf("refresh project update checks: %w", refreshProjectChecksErr)
+			if refreshErr := tx.SetProjectCheckPulled(ctx, database.SetProjectCheckPulledParams{
+				ID:          record.ID,
+				CheckedTime: record.CheckTime,
+				Version:     cmp.Or(snapshot.Version, tag),
+				Digest:      &pulledDigest,
+				Created:     kit.NonZeroPtr(snapshot.Created),
+				CheckTime:   checkTime,
+				UpdatedAt:   &checkTime,
+			}); refreshErr != nil {
+				return fmt.Errorf("refresh project update checks: %w", refreshErr)
 			}
 		}
 
-		if savePreparedUpdateResultWithTxErr := savePreparedUpdateResultWithTx(tx, snapshot.ImageID, snapshot.Repository, snapshot.Tag, &types.ImageUpdateResponse{
+		if saveErr := storeUpdateResult(ctx, tx, stored, database.ImageUpdate{
+			ID:         snapshot.ImageID,
+			Repository: snapshot.Repository,
+			Tag:        snapshot.Tag,
+		}, &types.ImageUpdateResponse{
 			UpdateType:     UpdateTypeDigest,
 			CurrentVersion: cmp.Or(snapshot.Version, snapshot.Tag),
 			LatestVersion:  cmp.Or(snapshot.Version, snapshot.Tag),
@@ -1275,16 +1389,11 @@ func (s *ImageUpdateService) MarkImageRefUpToDateAfterPull(ctx context.Context, 
 			CurrentCreated: kit.NonZeroPtr(snapshot.Created),
 			LatestCreated:  kit.NonZeroPtr(snapshot.Created),
 			CheckTime:      checkTime,
-		}); savePreparedUpdateResultWithTxErr != nil {
-			return fmt.Errorf("save pulled image update state: %w", savePreparedUpdateResultWithTxErr)
+		}); saveErr != nil {
+			return fmt.Errorf("save pulled image update state: %w", saveErr)
 		}
-
 		return nil
-	}); transactionErr != nil {
-		return transactionErr
-	}
-	s.publishImageUpdateChange(ctx)
-	return nil
+	})
 }
 
 func (s *ImageUpdateService) MarkImageRefBlocked(ctx context.Context, imageRef string, block UpdateBlock) error {
@@ -1292,72 +1401,42 @@ func (s *ImageUpdateService) MarkImageRefBlocked(ctx context.Context, imageRef s
 	if !ok || len(repositoryCandidates) == 0 {
 		return fmt.Errorf("invalid image reference %q", imageRef)
 	}
-	if err := s.db.WithContext(ctx).Model(&ImageUpdateRecord{}).
-		Where("has_update = ? AND repository IN ?", true, slices.Collect(maps.Keys(repositoryCandidates))).
-		Where("(update_type = ? AND latest_version = ?) OR (update_type <> ? AND tag = ?)", UpdateTypeTag, tag, UpdateTypeTag, tag).
-		Where("latest_digest = ? OR latest_digest IS NULL OR latest_digest = ''", block.Digest).
-		Updates(map[string]any{
-			"blocked_reason": block.Reason,
-			"blocked_policy": block.Policy,
-		}).Error; err != nil {
+	if err := s.db.BlockImageUpdates(ctx, database.BlockImageUpdatesParams{
+		Repositories:  slices.Collect(maps.Keys(repositoryCandidates)),
+		Tag:           tag,
+		Digest:        &block.Digest,
+		BlockedReason: &block.Reason,
+		BlockedPolicy: &block.Policy,
+		UpdatedAt:     new(time.Now().UTC()),
+	}); err != nil {
 		return fmt.Errorf("mark image updates blocked: %w", err)
 	}
 	s.publishImageUpdateChange(ctx)
 	return nil
 }
 
-func (s *ImageUpdateService) StoredUpdateByImageID(ctx context.Context, imageID string) (*ImageUpdateRecord, bool, error) {
-	if strings.TrimSpace(imageID) == "" {
+func (s *ImageUpdateService) StoredUpdateByImageID(ctx context.Context, imageID string) (*database.ImageUpdate, bool, error) {
+	record, err := s.db.GetImageUpdate(ctx, strings.TrimSpace(imageID))
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
-
-	var record ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("id = ?", strings.TrimSpace(imageID)).First(&record).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, false, nil
-		}
+	if err != nil {
 		return nil, false, fmt.Errorf("get stored image update by image id: %w", err)
 	}
-
 	return &record, true, nil
 }
 
-func (s *ImageUpdateService) GetUnnotifiedUpdates(ctx context.Context) (map[string]*ImageUpdateRecord, error) {
-	var records []ImageUpdateRecord
-	if err := s.db.WithContext(ctx).
-		Where("has_update = ? AND notification_sent = ? AND project_id = ?", true, false, "").
-		Find(&records).Error; err != nil {
-		return nil, fmt.Errorf("failed to get unnotified updates: %w", err)
+func (s *ImageUpdateService) MarkUpdatesAsNotified(ctx context.Context, records []database.ImageUpdate) error {
+	ids := make(database.IDs, 0, len(records))
+	targets := make(database.IDs, 0, len(records))
+	for _, record := range records {
+		ids = append(ids, record.ID)
+		targets = append(targets, record.ID+" "+kit.FromPtr(record.LatestDigest)+kit.Ternary(record.IsDigestUpdate(), "", " "+kit.FromPtr(record.LatestVersion)))
 	}
-
-	result := make(map[string]*ImageUpdateRecord)
-	for i := range records {
-		result[records[i].ID] = &records[i]
-	}
-	return result, nil
-}
-
-func (s *ImageUpdateService) MarkUpdatesAsNotified(ctx context.Context, records []*ImageUpdateRecord) error {
-	if len(records) == 0 {
-		return nil
-	}
-
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for batch := range slices.Chunk(records, notificationUpdateBatchSize) {
-			matches := make([]clause.Expression, len(batch))
-			for i, record := range batch {
-				matches[i] = clause.And(
-					clause.Eq{Column: "id", Value: record.ID},
-					clause.Eq{Column: "check_time", Value: record.CheckTime},
-					clause.Eq{Column: "latest_digest", Value: record.LatestDigest},
-					clause.Eq{Column: "latest_version", Value: record.LatestVersion},
-				)
-			}
-			if err := tx.Model(&ImageUpdateRecord{}).Where(clause.Or(matches...)).Update("notification_sent", true).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+	return s.db.SetImageUpdatesNotified(ctx, database.SetImageUpdatesNotifiedParams{
+		Ids:       ids,
+		Targets:   targets,
+		UpdatedAt: new(time.Now().UTC()),
 	})
 }
 
@@ -1725,15 +1804,23 @@ func (s *ImageUpdateService) CheckImages(ctx context.Context, request types.Imag
 	return tags.AttachContainerUpdates(results, output.ContainerUpdates), nil
 }
 
-// MonitoredImageRefs keeps the refs whose containers still permit update checks.
+// MonitoredImageRefs keeps the refs in use whose consumers still permit update checks.
 func (s *ImageUpdateService) MonitoredImageRefs(ctx context.Context, imageRefs []string) ([]string, error) {
-	listed, err := s.dockerService.ListContainers(ctx, false)
+	usage, err := s.loadImageUsage(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list containers for update-check eligibility: %w", err)
+		return nil, err
 	}
-	eligibility := newMonitoringEligibility(listed)
+	monitored, err := s.monitoredImageRefs(ctx, usage)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool, len(monitored))
+	for _, imageRef := range monitored {
+		names[refs.NormalizeImageUpdateRef(imageRef)] = true
+	}
 	return slices.DeleteFunc(slices.Clone(imageRefs), func(imageRef string) bool {
-		return !eligibility.imageEligible("", refs.NormalizeImageUpdateRef(imageRef))
+		name := refs.NormalizeImageUpdateRef(imageRef)
+		return !names[name] && !usage.imageEligible("", name)
 	}), nil
 }
 
@@ -1781,7 +1868,12 @@ func (s *ImageUpdateService) discoverImages(ctx context.Context, t flow.Task) (a
 		if !request.All {
 			return request.ImageRefs, nil
 		}
-		return s.getAllImageRefs(ctx, 0)
+		usage, usageErr := s.loadImageUsage(ctx)
+		if usageErr != nil {
+			slog.WarnContext(ctx, "failed to load image usage; checking every local image", "error", usageErr)
+			usage = imageUsage{incomplete: true}
+		}
+		return s.monitoredImageRefs(ctx, usage)
 	}()
 	if err != nil {
 		return nil, common.Classify(common.ErrUnavailable, fmt.Errorf("list image references: %w", err))
@@ -1950,7 +2042,7 @@ func (s *ImageUpdateService) finalizeImageCheck(ctx context.Context, t flow.Task
 	}
 	targets = append(targets, tagged.Failures...)
 	if !request.Report || !t.Recovered() {
-		if cleanupErr := s.CleanupOrphanedRecords(ctx); cleanupErr != nil {
+		if cleanupErr := s.CleanupOrphanedRecords(ctx, request.All); cleanupErr != nil {
 			slog.WarnContext(ctx, "failed to cleanup orphaned image update records after check", "error", cleanupErr.Error())
 		}
 	}
@@ -2024,31 +2116,33 @@ func (s *ImageUpdateService) SendBatchUpdateNotifications(ctx context.Context) e
 	// Detach from the activity's cancellation; ActivityRuntimeContext would be a no-op for app-lifecycle contexts.
 	ctx = context.WithoutCancel(ctx)
 
-	notifCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	unnotifiedUpdates, err := func() (map[string]*ImageUpdateRecord, error) {
-		records, recordsErr := s.GetUnnotifiedUpdates(notifCtx)
-		if recordsErr != nil || len(records) == 0 {
-			return records, recordsErr
+	unnotifiedUpdates, err := func() ([]database.ImageUpdate, error) {
+		loadCtx, cancelLoad := context.WithTimeout(ctx, 30*time.Second)
+		defer cancelLoad()
+		records, recordsErr := s.db.ListUnnotifiedImageUpdates(loadCtx)
+		if recordsErr != nil {
+			return nil, fmt.Errorf("failed to get unnotified updates: %w", recordsErr)
+		}
+		if len(records) == 0 {
+			return nil, nil
 		}
 		// Opted-out or vanished resources stay unnotified until monitoring returns or orphan cleanup removes them.
-		listed, listErr := s.dockerService.ListContainers(notifCtx, false)
-		if listErr != nil {
-			return records, fmt.Errorf("list containers for update-check eligibility: %w", listErr)
+		usage, usageErr := s.loadImageUsage(loadCtx)
+		if usageErr != nil {
+			return nil, usageErr
 		}
-		eligibility := newMonitoringEligibility(listed)
-		maps.DeleteFunc(records, func(id string, record *ImageUpdateRecord) bool {
+		return slices.DeleteFunc(records, func(record database.ImageUpdate) bool {
 			if kit.Ternary(record.ContainerID != "",
-				eligibility.byContainer[record.ContainerID],
-				eligibility.imageEligible(record.ID, refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag))) {
+				usage.byContainer[record.ContainerID],
+				usage.imageEligible(cmp.Or(record.ImageID, record.ID), refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag))) {
 				return false
 			}
-			slog.DebugContext(notifCtx, "Skipping update notification for resource opted out of update checks", "recordId", id)
+			slog.DebugContext(loadCtx, "Skipping update notification for resource opted out of update checks", "recordId", record.ID)
 			return true
-		})
-		return records, nil
+		}), nil
 	}()
+	notifCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	switch {
 	case err != nil:
 		slog.WarnContext(ctx, "Failed to get unnotified updates", "error", err.Error())
@@ -2092,7 +2186,7 @@ func (s *ImageUpdateService) SendBatchUpdateNotifications(ctx context.Context) e
 			slog.DebugContext(ctx, "No providers delivered image update notifications; leaving records unnotified", "count", len(unnotifiedUpdates))
 			return nil
 		}
-		if markErr := s.MarkUpdatesAsNotified(notifCtx, slices.Collect(maps.Values(unnotifiedUpdates))); markErr != nil {
+		if markErr := s.MarkUpdatesAsNotified(notifCtx, unnotifiedUpdates); markErr != nil {
 			slog.WarnContext(ctx, "Failed to mark updates as notified", "error", markErr.Error())
 		}
 	default:
@@ -2101,7 +2195,7 @@ func (s *ImageUpdateService) SendBatchUpdateNotifications(ctx context.Context) e
 	return nil
 }
 
-func (s *ImageUpdateService) resolveReleaseLinks(ctx context.Context, records map[string]*ImageUpdateRecord) map[string]string {
+func (s *ImageUpdateService) resolveReleaseLinks(ctx context.Context, records []database.ImageUpdate) map[string]string {
 	links := make(map[string]string, len(records))
 	var missingRefs []string
 	seen := make(map[string]struct{}, len(records))
@@ -2146,93 +2240,86 @@ func (s *ImageUpdateService) resolveReleaseLinks(ctx context.Context, records ma
 	return links
 }
 
-// DeleteRecordsForImages removes rows keyed by id or image_id for the given images.
-func (s *ImageUpdateService) DeleteRecordsForImages(ctx context.Context, imageIDs []string) error {
-	if len(imageIDs) == 0 {
-		return nil
-	}
-	if err := s.db.WithContext(ctx).Where("id IN ? OR image_id IN ?", imageIDs, imageIDs).Delete(&ImageUpdateRecord{}).Error; err != nil {
-		return fmt.Errorf("failed to delete image update records: %w", err)
-	}
-	return nil
-}
-
-func (s *ImageUpdateService) CleanupOrphanedRecords(ctx context.Context) error {
-	var tagRecords []ImageUpdateRecord
-	if tagErr := s.db.WithContext(ctx).Where("id LIKE 'tag::%'").Find(&tagRecords).Error; tagErr != nil {
-		return fmt.Errorf("failed to load image tag records: %w", tagErr)
+func (s *ImageUpdateService) CleanupOrphanedRecords(ctx context.Context, unused bool) error {
+	records, err := s.db.ListCheckedImageNames(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to load image update records: %w", err)
 	}
 	dockerImages, err := s.dockerService.ListImages(ctx)
 	if err != nil {
 		return err
 	}
-	dockerImageIDs := make([]string, 0, len(dockerImages))
-	for _, img := range dockerImages {
-		dockerImageIDs = append(dockerImageIDs, img.ID)
+	usage := imageUsage{}
+	if unused {
+		usage, err = s.loadImageUsage(ctx)
+	} else {
+		usage.containers, err = s.dockerService.ListContainers(ctx, false)
 	}
-
-	imageScoped := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND id NOT LIKE 'ref::%'", "", "")
-	if len(dockerImageIDs) > 0 {
-		imageScoped = imageScoped.Where("id NOT IN ? AND image_id NOT IN ?", dockerImageIDs, dockerImageIDs)
-	}
-	imageResult := imageScoped.Delete(&ImageUpdateRecord{})
-	if imageResult.Error != nil {
-		return fmt.Errorf("failed to delete orphaned records: %w", imageResult.Error)
-	}
-
-	containers, err := s.dockerService.ListContainers(ctx, false)
 	if err != nil {
 		return err
 	}
-	containerIDs := make([]string, 0, len(containers))
-	for _, cnt := range containers {
-		containerIDs = append(containerIDs, cnt.ID)
+	repoTags := make(map[string][]string, len(dockerImages))
+	for _, img := range dockerImages {
+		repoTags[img.ID] = img.RepoTags
 	}
-	containerScoped := s.db.WithContext(ctx).Where("container_id <> ?", "")
-	if len(containerIDs) > 0 {
-		containerScoped = containerScoped.Where("container_id NOT IN ?", containerIDs)
+	containerIDs := make(map[string]bool, len(usage.containers))
+	for _, cnt := range usage.containers {
+		containerIDs[cnt.ID] = true
 	}
-	containerResult := containerScoped.Delete(&ImageUpdateRecord{})
-	if containerResult.Error != nil {
-		return fmt.Errorf("failed to delete orphaned container records: %w", containerResult.Error)
-	}
+	configured := sync.OnceValue(func() map[string]string {
+		if unused {
+			return usage.configured
+		}
+		return s.configuredImages(ctx, usage.containers)
+	})
 
-	deleted := imageResult.RowsAffected + containerResult.RowsAffected
-	configuredImages := map[string]string{}
-	for _, record := range tagRecords {
-		ref := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
-		tagged := slices.ContainsFunc(dockerImages, func(img mobyImage.Summary) bool {
-			return img.ID == record.ImageID && slices.ContainsFunc(img.RepoTags, func(repoTag string) bool {
-				return refs.NormalizeImageUpdateRef(repoTag) == ref
+	stale := slices.DeleteFunc(records, func(record database.ListCheckedImageNamesRow) bool {
+		if record.ContainerID != "" {
+			return containerIDs[record.ContainerID]
+		}
+		name := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
+		if strings.HasPrefix(record.ID, "ref::") {
+			return !unused || usage.imageUsed("", name)
+		}
+		imageID := cmp.Or(record.ImageID, record.ID)
+		tags, present := repoTags[imageID]
+		switch {
+		case !present:
+			return false
+		case !unused && !strings.HasPrefix(record.ID, "tag::"):
+			return true
+		case usage.pinnedIDs[imageID] && record.ImageID == "" && !slices.ContainsFunc(tags, func(repoTag string) bool {
+			return usage.imageUsed(imageID, refs.NormalizeImageUpdateRef(repoTag))
+		}):
+			return true
+		case unused && !usage.imageUsed(imageID, name):
+			return false
+		}
+		return slices.ContainsFunc(tags, func(repoTag string) bool { return refs.NormalizeImageUpdateRef(repoTag) == name }) ||
+			slices.ContainsFunc(usage.containers, func(cnt mobyContainer.Summary) bool {
+				return cnt.ImageID == imageID && (startedByImageID(configured()[cnt.ID], imageID) || refs.NormalizeImageUpdateRef(configured()[cnt.ID]) == name)
 			})
-		})
-		if tagged || slices.ContainsFunc(containers, func(cnt mobyContainer.Summary) bool {
-			if cnt.ImageID != record.ImageID {
-				return false
-			}
-			configured, resolved := configuredImages[cnt.ID]
-			if !resolved {
-				configured, _ = s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
-					return imageref.ConfiguredImage(ctx, dockerClient, cnt), nil
-				})
-				configuredImages[cnt.ID] = configured
-			}
-			return configured == "" || refs.IsImageIDLikeReference(configured) || refs.NormalizeImageUpdateRef(configured) == ref
-		}) {
-			continue
-		}
-		tagResult := s.db.WithContext(ctx).Where("id = ? AND check_time = ?", record.ID, record.CheckTime).Delete(&ImageUpdateRecord{})
-		if tagResult.Error != nil {
-			return fmt.Errorf("failed to delete moved image tag record: %w", tagResult.Error)
-		}
-		deleted += tagResult.RowsAffected
+	})
+	if len(stale) == 0 {
+		slog.InfoContext(ctx, "No orphaned image update records found")
+		return nil
 	}
 
-	if deleted > 0 {
-		slog.InfoContext(ctx, "Cleaned up orphaned image update records", "deletedCount", deleted)
-	} else {
-		slog.InfoContext(ctx, "No orphaned image update records found")
+	var deleted int64
+	if err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		deleted = 0
+		for _, record := range stale {
+			count, deleteErr := tx.DeleteCheckedImageName(ctx, database.DeleteCheckedImageNameParams{ID: record.ID, CheckTime: record.CheckTime})
+			if deleteErr != nil {
+				return deleteErr
+			}
+			deleted += count
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("failed to delete orphaned image update records: %w", err)
 	}
+	slog.InfoContext(ctx, "Cleaned up orphaned image update records", "deletedCount", deleted)
 	return nil
 }
 
@@ -2262,42 +2349,41 @@ func (s *ImageUpdateService) GetUpdateSummary(ctx context.Context) (*types.Image
 	if err != nil {
 		return nil, err
 	}
+	dockerImages = dockerInternal.VisibleImages(dockerImages, false)
 
-	liveImageIDs := make([]string, 0, len(dockerImages))
-	for _, img := range dockerImages {
-		liveImageIDs = append(liveImageIDs, img.ID)
-	}
-
-	return s.getUpdateSummaryForImageIDs(ctx, liveImageIDs)
-}
-
-func (s *ImageUpdateService) getUpdateSummaryForImageIDs(ctx context.Context, imageIDs []string) (*types.ImageUpdateSummary, error) {
-	if len(imageIDs) == 0 {
+	if len(dockerImages) == 0 {
 		return &types.ImageUpdateSummary{}, nil
 	}
-
-	var aggregate struct {
-		ImagesWithUpdates int64 `gorm:"column:images_with_updates"`
-		DigestUpdates     int64 `gorm:"column:digest_updates"`
-		ErrorsCount       int64 `gorm:"column:errors_count"`
-	}
-	if err := s.db.WithContext(ctx).
-		Model(&ImageUpdateRecord{}).
-		Select(`
-			COUNT(DISTINCT CASE WHEN has_update THEN COALESCE(NULLIF(image_id, ''),id) END) AS images_with_updates,
-			COUNT(DISTINCT CASE WHEN has_update AND update_type = ? THEN COALESCE(NULLIF(image_id, ''),id) END) AS digest_updates,
-			COUNT(DISTINCT CASE WHEN last_error IS NOT NULL AND last_error != '' THEN COALESCE(NULLIF(image_id, ''),id) END) AS errors_count
-		`, "digest").
-		Where("id IN ? OR image_id IN ?", imageIDs, imageIDs).
-		Scan(&aggregate).Error; err != nil {
+	rows, err := s.db.ListImagesWithUpdatesOrErrors(ctx)
+	if err != nil {
 		return nil, err
 	}
+	local := make(map[string]bool, len(dockerImages))
+	for _, img := range dockerImages {
+		local[img.ID] = true
+	}
+	withUpdates, digestUpdates, failed := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, row := range rows {
+		imageID := cmp.Or(row.ImageID, row.ID)
+		if !local[imageID] {
+			continue
+		}
+		if row.HasUpdate {
+			withUpdates[imageID] = true
+		}
+		if row.HasUpdate && row.UpdateType == UpdateTypeDigest {
+			digestUpdates[imageID] = true
+		}
+		if kit.FromPtr(row.LastError) != "" {
+			failed[imageID] = true
+		}
+	}
 
-	return &types.ImageUpdateSummary{
-		TotalImages:       len(imageIDs),
-		ImagesWithUpdates: int(aggregate.ImagesWithUpdates),
-		DigestUpdates:     int(aggregate.DigestUpdates),
-		ErrorsCount:       int(aggregate.ErrorsCount),
+	return &types.ImageUpdateSummary{ //exhaustruct:enforce
+		TotalImages:       len(dockerImages),
+		ImagesWithUpdates: len(withUpdates),
+		DigestUpdates:     len(digestUpdates),
+		ErrorsCount:       len(failed),
 	}, nil
 }
 
@@ -2321,21 +2407,13 @@ func (s *ImageUpdateService) checkContainerTagUpdates(
 		return map[string]*types.ImageUpdateResponse{}, fmt.Errorf("list containers for tag update checks: %w", err)
 	}
 	return s.tags.Check(buildInternal.WithSourceBuildCache(ctx), tags.CheckRequest{
-		Listed:      listed,
-		Wanted:      wanted,
-		Credentials: credentials,
-		SeedDigests: seedDigests,
-		ClearDigestTracked: func(deleteCtx context.Context, containerIDs []string) error {
-			// Clear the stored results of containers whose policy no longer tracks tags, in bounded IN-list chunks.
-			for chunk := range slices.Chunk(containerIDs, staleDigestRecordDeleteChunk) {
-				if deleteErr := s.db.WithContext(deleteCtx).Where("container_id IN ?", chunk).Delete(&ImageUpdateRecord{}).Error; deleteErr != nil {
-					return deleteErr
-				}
-			}
-			return nil
-		},
-		TagPolicy: s.buildService.TagPolicy,
-		Save:      s.saveContainerTagResult,
+		Listed:             listed,
+		Wanted:             wanted,
+		Credentials:        credentials,
+		SeedDigests:        seedDigests,
+		ClearDigestTracked: s.db.DeleteImageUpdatesByContainer,
+		TagPolicy:          s.buildService.TagPolicy,
+		Save:               s.saveContainerTagResult,
 	})
 }
 
@@ -2344,29 +2422,26 @@ func (s *ImageUpdateService) saveContainerTagResult(ctx context.Context, cnt mob
 	if err != nil {
 		return err
 	}
-	if transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// A previous good result must not survive a rate limit under a different policy.
-		if deleteStaleUpdatesErr := tx.Where("id = ? AND policy_key <> ?", "container::"+cnt.ID, imageref.UpdatePolicyKey(cnt.Image, cnt.Labels)).
-			Delete(&ImageUpdateRecord{}).Error; deleteStaleUpdatesErr != nil {
-			return deleteStaleUpdatesErr
-		}
-		if savePreparedUpdateResultWithTxErr := savePreparedUpdateResultWithTx(
-			tx,
-			"container::"+cnt.ID,
-			parsed.RegistryHost+"/"+parsed.Repository,
-			parsed.Tag,
-			result,
-		); savePreparedUpdateResultWithTxErr != nil {
-			return savePreparedUpdateResultWithTxErr
-		}
-		return tx.Model(&ImageUpdateRecord{}).Where("id = ?", "container::"+cnt.ID).Updates(map[string]any{
-			"container_id": cnt.ID,
-			"image_id":     cnt.ImageID,
-			"policy_key":   imageref.UpdatePolicyKey(cnt.Image, cnt.Labels),
-		}).Error
-	}); transactionErr != nil {
-		return transactionErr
+	target := database.ImageUpdate{
+		ID:          "container::" + cnt.ID,
+		Repository:  parsed.RegistryHost + "/" + parsed.Repository,
+		Tag:         parsed.Tag,
+		ContainerID: cnt.ID,
+		ImageID:     cnt.ImageID,
+		PolicyKey:   imageref.UpdatePolicyKey(cnt.Image, cnt.Labels),
 	}
-	s.publishImageUpdateChange(ctx)
-	return nil
+	return s.inSaveTx(ctx, func(tx *database.Queries) error {
+		stored, lockErr := lockImageUpdates(ctx, tx, target.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		// A previous good result must not survive a rate limit under a different policy.
+		if row, found := stored[target.ID]; found && row.PolicyKey != target.PolicyKey {
+			if deleteErr := tx.DeleteImageUpdate(ctx, target.ID); deleteErr != nil {
+				return deleteErr
+			}
+			delete(stored, target.ID)
+		}
+		return storeUpdateResult(ctx, tx, stored, target, result)
+	})
 }

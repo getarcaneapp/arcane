@@ -700,6 +700,10 @@ func ToolsImageVersions(envID string) string {
 	return pathf("/api/agents/%s/registries/tools/versions", envID)
 }
 
+func RusticImageVersions(envID string) string {
+	return pathf("/api/agents/%s/registries/rustic/versions", envID)
+}
+
 func Events() string { return "/api/events" }
 
 func Event(id string) string { return pathf("/api/events/%s", id) }

@@ -147,7 +147,7 @@ var (
 	ErrInvalidNotificationPayloadTemplate      = Classify(ErrValidation, errors.New("invalid generic webhook payload template"))
 	ErrInvalidNotificationEmailTemplate        = Classify(ErrValidation, errors.New("invalid email template"))
 	ErrRedeployAfterSyncFailed                 = errors.New("redeploy failed")
-	ErrSelfRedeployBlocked                     = errors.New("arcane cannot redeploy itself; use the system upgrade flow (Settings -> Updates) instead")
+	ErrSelfRedeployBlocked                     = errors.New("arcane cannot redeploy itself; use the Updates page instead")
 	ErrGitOpsSyncProjectBindingBroken          = errors.New("GitOps sync project binding broken")
 	ErrProjectRollbackFailed                   = errors.New("project file rollback failed")
 	ErrUploadSessionNotFound                   = Classify(ErrNotFound, errors.New("Upload session not found"))

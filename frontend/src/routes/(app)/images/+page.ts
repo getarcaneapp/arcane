@@ -5,6 +5,7 @@ import { throwPageLoadError } from '#lib/utils/api.js';
 import { readableEnvironments } from '#lib/utils/environments.js';
 import { resolveInitialListPageRequest } from '#lib/utils/tables.js';
 import { tryCatch } from '#lib/utils/try-catch.js';
+import { tablePreferencesState } from '#lib/utils/user-preferences.js';
 
 import type { PageLoad } from './$types';
 
@@ -12,10 +13,11 @@ export const load: PageLoad = async ({ parent }) => {
 	const { queryClient } = await parent();
 	const scope = environmentStore.shownKey;
 	const environments = readableEnvironments('images:list');
-	const imageRequestOptions = resolveInitialListPageRequest('arcane-image-table', {
-		column: 'created',
-		direction: 'desc'
-	});
+	const persistKey = 'arcane-image-table';
+	const imageRequestOptions = {
+		...resolveInitialListPageRequest(persistKey, { column: 'created', direction: 'desc' }),
+		includeInternal: tablePreferencesState(persistKey, {}).current.custom?.['showInternalImages'] === true
+	};
 
 	void queryClient.prefetchQuery(imageUsageCountsQuery(scope, environments));
 	const result = await tryCatch(

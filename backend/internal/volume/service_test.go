@@ -28,6 +28,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -90,17 +91,17 @@ func TestRenameVolumeRejectsInvalidAndProtectedNames(t *testing.T) {
 
 func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
-	require.NoError(t, db.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
+	databaseTesting.Exec(t, db, "INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *")
+	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{ID: "backup-1", VolumeName: "source-data", PolicyID: new("policy-1")}))
 
-	require.NoError(t, RenameBackupMetadata(db.WithContext(t.Context()), backupInternal.NewPolicies(db), "source-data", "renamed-data"))
+	require.NoError(t, RenameBackupMetadata(t.Context(), db, db.Queries, "source-data", "renamed-data"))
 
 	var renamedPolicy string
-	require.NoError(t, db.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy))
 	require.Equal(t, "renamed-data", renamedPolicy)
 
-	var backupEntry VolumeBackup
-	require.NoError(t, db.Where("policy_id = ?", "policy-1").First(&backupEntry).Error)
+	backupEntry, err := db.GetLatestVolumeBackup(t.Context(), new("policy-1"))
+	require.NoError(t, err)
 	require.Equal(t, "renamed-data", backupEntry.VolumeName)
 }
 
@@ -377,7 +378,7 @@ func volumeScopeContext(t *testing.T, target string, bodies map[string]any) (con
 		IDs:     []string{"a", "b", "c"},
 		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
+			id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")
 			queries.Store(id, r.URL.Query())
 			body, ok := bodies[id]
 			if !ok {
@@ -414,7 +415,7 @@ func TestAggregateVolumesMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by name across environments and pages", func(t *testing.T) {
 		ctx, queries := volumeScopeContext(t, "/api/agents/a,b,c/volumes?start=0&limit=2&sort=name&order=asc", bodies)
-		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 2}})
+		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortAsc, Limit: 2})
 		require.NoError(t, err)
 
 		require.True(t, body.Success)
@@ -435,7 +436,7 @@ func TestAggregateVolumesMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by size reported by each environment", func(t *testing.T) {
 		ctx, queries := volumeScopeContext(t, "/api/agents/a,b,c/volumes?sort=size&order=desc", bodies)
-		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "size", Order: pagination.SortDesc}, Params: pagination.Params{Limit: -1}})
+		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{Sort: "size", Order: pagination.SortDesc, Limit: -1})
 		require.NoError(t, err)
 		require.Equal(t, []string{"a/data", "b/cache", "a/logs"}, rowLabels(body.Data))
 		stored, _ := queries.Load("b")

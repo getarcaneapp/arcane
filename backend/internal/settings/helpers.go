@@ -64,28 +64,22 @@ func EnvNames() []string {
 }
 
 func ensureSettingValue(ctx context.Context, db *database.DB, key, label string, generate func() (string, error)) (string, error) {
-	var value string
-	err := db.InTx(ctx, func(tx *database.Queries) error {
-		stored, err := tx.GetSetting(ctx, key)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("failed to load %s: %w", label, err)
-		}
-		if stored != "" {
-			value = stored
-			return nil
-		}
-
-		generated, err := generate()
-		if err != nil {
-			return err
-		}
-		value, err = tx.SetSettingIfEmpty(ctx, database.SetSettingIfEmptyParams{Key: key, Value: generated})
-		if err != nil {
-			return fmt.Errorf("failed to persist %s: %w", label, err)
-		}
-		return nil
-	})
-	return value, err
+	stored, err := db.GetSetting(ctx, key)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("failed to load %s: %w", label, err)
+	}
+	if stored != "" {
+		return stored, nil
+	}
+	generated, err := generate()
+	if err != nil {
+		return "", err
+	}
+	value, err := db.SetSettingIfEmpty(ctx, database.SetSettingIfEmptyParams{Key: key, Value: generated})
+	if err != nil {
+		return "", fmt.Errorf("failed to persist %s: %w", label, err)
+	}
+	return value, nil
 }
 
 func EnvName(key, envTag string) string {

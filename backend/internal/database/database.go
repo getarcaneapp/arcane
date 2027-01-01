@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/libtnb/sqlite"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
-	"gorm.io/plugin/opentelemetry/metrics"
+	"modernc.org/sqlite"
+	sqlitelib "modernc.org/sqlite/lib"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -31,10 +31,18 @@ import (
 )
 
 type (
+	connPool interface {
+		DBTX
+		io.Closer
+		BeginTx(ctx context.Context, options *sql.TxOptions) (*stmtCacheTx, error)
+	}
+
 	DB struct {
-		*gorm.DB
+		connPool
 		*Queries
-		Reader *sql.DB
+		Reader   *sql.DB
+		Writer   *sql.DB
+		Provider string
 	}
 
 	MigrationOptions struct {
@@ -52,38 +60,29 @@ const (
 	preparedStmtMaxSize = 256
 )
 
-var (
-	settingsTableCountQueries = map[goose.Dialect]string{
-		goose.DialectSQLite3:  "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'settings'",
-		goose.DialectPostgres: "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'settings'",
-	}
-
-	customGormLogger logger.Interface
-)
-
-func SetGormLogger(l logger.Interface) {
-	customGormLogger = l
+var settingsTableCountQueries = map[goose.Dialect]string{
+	goose.DialectSQLite3:  "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'settings'",
+	goose.DialectPostgres: "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'settings'",
 }
 
 func Initialize(ctx context.Context, databaseURL string, options MigrationOptions) (database *DB, err error) {
-	var dialector gorm.Dialector
-	var dbProvider string
-	var readDSN string
+	var provider, readDSN string
+	var writer *sql.DB
 	switch {
 	case strings.HasPrefix(databaseURL, "file:"):
-		dbProvider = dbProviderSQLite
+		provider = dbProviderSQLite
 		if err = sqliteutil.RegisterFunctions(); err != nil {
 			err = fmt.Errorf("failed to register SQLite functions: %w", err)
 			break
 		}
-		var connString string
-		connString, err = ParseSQLiteConnectionString(databaseURL)
+		var dsn string
+		dsn, err = ParseSQLiteConnectionString(databaseURL)
 		if err != nil {
 			err = fmt.Errorf("failed to parse SQLite connection string: %w", err)
 			break
 		}
 		var path string
-		path, err = kit.SQLitePathFromDSN(connString)
+		path, err = kit.SQLitePathFromDSN(dsn)
 		if err != nil {
 			err = fmt.Errorf("failed to prepare SQLite directory: failed to parse SQLite DSN: %w", err)
 			break
@@ -101,14 +100,17 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 				break
 			}
 		}
-		readDSN = sqliteReadDSN(connString)
-		dialector = sqlite.Open(connString)
+		readDSN = sqliteReadDSN(dsn)
+		writer, err = sql.Open("sqlite", dsn)
 	case strings.HasPrefix(databaseURL, "postgres"):
-		dbProvider = dbProviderPostgres
-		dialector = postgres.Open(databaseURL)
+		provider = dbProviderPostgres
 		// Deprecated: remove PostgreSQL support for agents in v4.
 		if options.AgentMode {
 			slog.WarnContext(ctx, "PostgreSQL on agents is deprecated and will be removed in v4; agents will only support SQLite")
+		}
+		var config *pgx.ConnConfig
+		if config, err = pgx.ParseConfig(databaseURL); err == nil {
+			writer = stdlib.OpenDB(*config)
 		}
 	default:
 		err = fmt.Errorf("unsupported database type in URL: %s", databaseURL)
@@ -117,39 +119,15 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	var gormDB *gorm.DB
-	connectStart := time.Now()
-	for attempt := 1; ; attempt++ {
-		if err = ctx.Err(); err != nil {
-			return nil, fmt.Errorf("failed to connect to database: %w", err)
-		}
-		gormDB, err = gorm.Open(dialector, &gorm.Config{
-			Logger: customGormLogger,
-			NowFunc: func() time.Time {
-				return time.Now().UTC()
-			},
-			SkipDefaultTransaction:           true,
-			IgnoreRelationshipsWhenMigrating: true,
-		})
-		if err == nil {
-			break
-		}
-		wait := min(time.Second<<min(attempt-1, 4), 15*time.Second)
-		if time.Since(connectStart)+wait > time.Minute {
-			err = fmt.Errorf("gave up after %d attempts: %w", attempt, err)
-			break
-		}
-		slog.InfoContext(ctx, "Failed to initialize database", "attempt", attempt, "retryIn", wait, "error", err)
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return nil, fmt.Errorf("failed to connect to database: %w", ctx.Err())
-		}
-	}
+	pool, err := newStmtCachePool(ctx, provider, writer)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to database: %w", err)
+		return nil, errors.Join(err, writer.Close())
 	}
-	db := &DB{DB: gormDB}
+	db := &DB{
+		connPool: pool,
+		Writer:   writer,
+		Provider: provider,
+	}
 	defer func() {
 		if err == nil {
 			return
@@ -158,37 +136,34 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 			slog.WarnContext(ctx, "Failed to close database after initialization failure", "error", closeErr)
 		}
 	}()
+
+	connectStart := time.Now()
+	for attempt := 1; ; attempt++ {
+		if err = writer.PingContext(ctx); err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("failed to connect to database: %w", ctx.Err())
+		}
+		wait := min(time.Second<<min(attempt-1, 4), 15*time.Second)
+		if time.Since(connectStart)+wait > time.Minute {
+			return nil, fmt.Errorf("failed to connect to database: gave up after %d attempts: %w", attempt, err)
+		}
+		slog.WarnContext(ctx, "Failed to initialize database", "attempt", attempt, "retryIn", wait, "error", err)
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, fmt.Errorf("failed to connect to database: %w", ctx.Err())
+		}
+	}
 	if cancellationErr := ctx.Err(); cancellationErr != nil {
 		return nil, cancellationErr
 	}
-	sqlDB, err := db.DB.DB()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get sql.DB: %w", err)
-	}
-	// Statement spans and pool metrics are no-ops until telemetry is enabled.
-	cb := gormDB.Callback()
-	err = errors.Join(
-		cb.Create().Before("gorm:create").Register("arcane:otel_before_create", startStatementSpan),
-		cb.Create().After("gorm:create").Register("arcane:otel_after_create", endStatementSpan),
-		cb.Query().Before("gorm:query").Register("arcane:otel_before_query", startStatementSpan),
-		cb.Query().After("gorm:query").Register("arcane:otel_after_query", endStatementSpan),
-		cb.Update().Before("gorm:update").Register("arcane:otel_before_update", startStatementSpan),
-		cb.Update().After("gorm:update").Register("arcane:otel_after_update", endStatementSpan),
-		cb.Delete().Before("gorm:delete").Register("arcane:otel_before_delete", startStatementSpan),
-		cb.Delete().After("gorm:delete").Register("arcane:otel_after_delete", endStatementSpan),
-		cb.Row().Before("gorm:row").Register("arcane:otel_before_row", startStatementSpan),
-		cb.Row().After("gorm:row").Register("arcane:otel_after_row", endStatementSpan),
-		cb.Raw().Before("gorm:raw").Register("arcane:otel_before_raw", startStatementSpan),
-		cb.Raw().After("gorm:raw").Register("arcane:otel_after_raw", endStatementSpan),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to register database instrumentation: %w", err)
-	}
-	if dbProvider == dbProviderPostgres {
-		sqlDB.SetMaxIdleConns(16)
-		sqlDB.SetMaxOpenConns(50)
-		sqlDB.SetConnMaxLifetime(5 * time.Minute)
-		sqlDB.SetConnMaxIdleTime(3 * time.Minute)
+	if provider == dbProviderPostgres {
+		writer.SetMaxIdleConns(16)
+		writer.SetMaxOpenConns(50)
+		writer.SetConnMaxLifetime(5 * time.Minute)
+		writer.SetConnMaxIdleTime(3 * time.Minute)
 	} else {
 		var conns int
 		switch {
@@ -199,27 +174,24 @@ func Initialize(ctx context.Context, databaseURL string, options MigrationOption
 		default:
 			conns = sqliteWriteConns
 		}
-		sqlDB.SetMaxIdleConns(conns)
-		sqlDB.SetMaxOpenConns(conns)
-		sqlDB.SetConnMaxLifetime(0)
-		sqlDB.SetConnMaxIdleTime(sqliteConnMaxIdleTime)
+		writer.SetMaxIdleConns(conns)
+		writer.SetMaxOpenConns(conns)
+		writer.SetConnMaxLifetime(0)
+		writer.SetConnMaxIdleTime(sqliteConnMaxIdleTime)
 	}
-	metrics.ReportDBStatsMetrics(sqlDB)
-	if migrationErr := migrateDatabase(ctx, sqlDB, dbProvider, options, latestMigrationVersion); migrationErr != nil {
+	if metricsErr := reportPoolMetrics(writer); metricsErr != nil {
+		return nil, metricsErr
+	}
+	if migrationErr := migrateDatabase(ctx, writer, provider, options, latestMigrationVersion); migrationErr != nil {
 		slog.ErrorContext(ctx, "Failed to run migrations", "error", migrationErr)
 		return nil, fmt.Errorf("failed to run migrations: %w", migrationErr)
 	}
-	if readDSN == "" {
-		var pool *stmtCachePool
-		if pool, err = newStmtCachePool(ctx, gormDB, sqlDB); err != nil {
-			return nil, err
+	if readDSN != "" {
+		if readPoolErr := db.attachSQLiteReadPool(ctx, pool, readDSN); readPoolErr != nil {
+			return nil, readPoolErr
 		}
-		gormDB.ConnPool = pool
-		gormDB.Statement.ConnPool = pool
-	} else if db.Reader, err = attachSQLiteReadPool(ctx, gormDB, sqlDB, readDSN); err != nil {
-		return nil, err
 	}
-	db.Queries = New(gormDB.ConnPool)
+	db.Queries = New(db.connPool)
 	return db, nil
 }
 
@@ -347,6 +319,15 @@ func ParseSQLiteConnectionString(connString string) (string, error) {
 	if !sqliteutil.HasPragma(qs, "busy_timeout") {
 		qs.Add("_pragma", "busy_timeout(10000)")
 	}
+	for key, value := range map[string]string{
+		"_texttotime":  "1",
+		"_inttotime":   "1",
+		"_time_format": "sqlite",
+	} {
+		if !qs.Has(key) {
+			qs.Set(key, value)
+		}
+	}
 	if !slices.Contains([]string{"ro", "memory"}, qs.Get("mode")) && !strings.HasPrefix(cmp.Or(connStringUrl.Opaque, connStringUrl.Path), ":memory:") {
 		if !sqliteutil.HasPragma(qs, "journal_mode") {
 			qs.Add("_pragma", "journal_mode(WAL)")
@@ -376,31 +357,34 @@ func ParseSQLiteConnectionString(connString string) (string, error) {
 	}).String(), nil
 }
 
-func IsDuplicateKeyError(db *gorm.DB, err error) bool {
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return true
-	}
-	translator, ok := db.Dialector.(gorm.ErrorTranslator)
-	return ok && errors.Is(translator.Translate(err), gorm.ErrDuplicatedKey)
+func IsDuplicateKeyError(err error) bool {
+	return isConstraintError(err, "23505", sqlitelib.SQLITE_CONSTRAINT_UNIQUE, sqlitelib.SQLITE_CONSTRAINT_PRIMARYKEY, sqlitelib.SQLITE_CONSTRAINT_ROWID)
 }
 
-func IsForeignKeyError(db *gorm.DB, err error) bool {
-	if errors.Is(err, gorm.ErrForeignKeyViolated) {
-		return true
-	}
-	translator, ok := db.Dialector.(gorm.ErrorTranslator)
-	return ok && errors.Is(translator.Translate(err), gorm.ErrForeignKeyViolated)
+func IsForeignKeyError(err error) bool {
+	return isConstraintError(err, "23503", sqlitelib.SQLITE_CONSTRAINT_FOREIGNKEY)
 }
 
-func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error) error {
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return fn(New(tx.Statement.ConnPool))
-	})
+func isConstraintError(err error, postgresCode string, sqliteCodes ...int) bool {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return pgErr.Code == postgresCode
+	}
+	sqliteErr, ok := errors.AsType[*sqlite.Error](err)
+	return ok && slices.Contains(sqliteCodes, sqliteErr.Code())
 }
 
-func (db *DB) Close() error {
-	if pool, ok := db.ConnPool.(io.Closer); ok {
-		return pool.Close()
+func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error, options ...*sql.TxOptions) error {
+	var txOptions *sql.TxOptions
+	if len(options) > 0 {
+		txOptions = options[0]
 	}
-	return errors.New("database connection pool cannot be closed")
+	tx, err := db.BeginTx(ctx, txOptions)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if fnErr := fn(New(tx)); fnErr != nil {
+		return fnErr
+	}
+	return tx.Commit()
 }

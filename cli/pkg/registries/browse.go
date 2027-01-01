@@ -19,6 +19,13 @@ import (
 	"getarcane.dev/types/v3"
 )
 
+type helperImage struct {
+	path            func(envID string) string
+	name            string
+	task            string
+	defaultRegistry string
+}
+
 const maxPageSize = 100
 
 func newRepositoriesCmd() *cobra.Command {
@@ -186,12 +193,30 @@ too, and the image can no longer be pulled. The registry frees the storage when 
 }
 
 func newToolsCmd() *cobra.Command {
+	return newHelperImageCmd(helperImage{
+		name:            "tools",
+		task:            "browsing volumes",
+		defaultRegistry: "ghcr.io",
+		path:            clitypes.ToolsImageVersions,
+	})
+}
+
+func newRusticCmd() *cobra.Command {
+	return newHelperImageCmd(helperImage{
+		name:            "Rustic",
+		task:            "backing up volumes",
+		defaultRegistry: "docker.io",
+		path:            clitypes.RusticImageVersions,
+	})
+}
+
+func newHelperImageCmd(image helperImage) *cobra.Command {
 	var registry string
 	cmd := &cobra.Command{
 		Annotations:  map[string]string{"arcane:scope": cmdutil.ScopeRead},
-		Use:          "tools",
-		Short:        "List the versions of Arcane's tools image that an agent can use",
-		Long:         "List the versions of the tools image, which Arcane runs for tasks such as browsing volumes.",
+		Use:          strings.ToLower(image.name),
+		Short:        fmt.Sprintf("List the versions of Arcane's %s image that an agent can use", image.name),
+		Long:         fmt.Sprintf("List the versions of the %s image, which Arcane runs for tasks such as %s.", image.name, image.task),
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -201,8 +226,8 @@ func newToolsCmd() *cobra.Command {
 			}
 			return cmdutil.Run(cmd, c, cmdutil.Spec[types.ToolsImageVersions]{
 				Method:         http.MethodGet,
-				Path:           cmdutil.AppendQuery(clitypes.ToolsImageVersions(c.EnvID()), url.Values{"registry": {registry}}),
-				FailureMessage: "failed to list tools image versions",
+				Path:           cmdutil.AppendQuery(image.path(c.EnvID()), url.Values{"registry": {registry}}),
+				FailureMessage: fmt.Sprintf("failed to list %s image versions", image.name),
 				Render: func(data types.ToolsImageVersions) error {
 					rows := make([][]string, len(data.Versions))
 					for i, version := range data.Versions {
@@ -213,7 +238,7 @@ func newToolsCmd() *cobra.Command {
 			})
 		},
 	}
-	cmdutil.EnumVarP(cmd, cmd.Flags(), &registry, "registry", "", "ghcr.io", "Registry to look in", "ghcr.io", "docker.io")
+	cmdutil.EnumVarP(cmd, cmd.Flags(), &registry, "registry", "", image.defaultRegistry, "Registry to look in", "ghcr.io", "docker.io")
 	return cmd
 }
 

@@ -18,11 +18,11 @@ import (
 func TestSessionService_RotateRefreshTokenRequiresCurrentHash(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.Create(&database.User{
+	require.NoError(t, db.CreateUser(ctx, database.CreateUserParams{
 		ID:         "u-session",
 		Username:   "session-user",
 		TimeFormat: types.TimeFormatAuto,
-	}).Error)
+	}))
 
 	sessionSvc := NewSessionService(db)
 	session, refreshJTI, err := sessionSvc.CreateSession(ctx, db.Queries, "u-session", time.Now().Add(time.Hour), types.SessionMeta{})
@@ -41,11 +41,11 @@ func TestSessionService_RotateRefreshTokenRequiresCurrentHash(t *testing.T) {
 func TestSessionService_DeleteExpiredSessions(t *testing.T) {
 	ctx := t.Context()
 	db := setupAuthServiceTestDB(t)
-	require.NoError(t, db.Create(&database.User{
+	require.NoError(t, db.CreateUser(ctx, database.CreateUserParams{
 		ID:         "u-cleanup",
 		Username:   "cleanup-user",
 		TimeFormat: types.TimeFormatAuto,
-	}).Error)
+	}))
 
 	sessionSvc := NewSessionService(db)
 	expired, _, err := sessionSvc.CreateSession(ctx, db.Queries, "u-cleanup", time.Now().Add(-time.Hour), types.SessionMeta{})

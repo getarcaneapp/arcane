@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -54,9 +55,7 @@ func TestCompressionMiddlewareMatchesContentLengthOverHTTP2(t *testing.T) {
 
 			req, err := http.NewRequest(http.MethodGet, server.URL+"/api/data", http.NoBody)
 			require.NoError(t, err)
-			for key, values := range tt.header {
-				req.Header[key] = values
-			}
+			maps.Copy(req.Header, tt.header)
 			req.Header.Set("Accept-Encoding", "gzip")
 
 			client := server.Client()

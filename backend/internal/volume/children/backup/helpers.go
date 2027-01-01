@@ -3,6 +3,7 @@ package backup
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -30,8 +32,13 @@ const (
 	systemRecoverySnapshotLabel = "arcane-system-recovery"
 )
 
+var errBackupNotFound = common.Classify(common.ErrNotFound, errors.New("volume backup not found"))
+
 func backupMountWarningFromArcaneMounts(mounts []mobyContainer.MountPoint) string {
-	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool { return m.Destination == "/restores" })
+	mounts = volumes.LinuxMounts(mounts)
+	restoresMounted := slices.ContainsFunc(mounts, func(m mobyContainer.MountPoint) bool {
+		return m.Destination == "/restores"
+	})
 	if docker.MountForDestination(mounts, "/backups", "/backups") != nil || restoresMounted {
 		return ""
 	}
@@ -126,10 +133,35 @@ func runSnapshots(entry *types.VolumeBackup) backupInternal.RunSnapshots {
 
 func snapshotRun(entry *types.VolumeBackup, plan backupPlan) backupInternal.SnapshotRun {
 	return backupInternal.SnapshotRun{
-		Snapshots:          runSnapshots(entry),
-		RunID:              entry.ID,
-		Label:              entry.VolumeName,
-		Tags:               []string{backupInternal.RunSnapshotTag(entry.ID)},
-		DestinationOptions: backupInternal.DestinationOptions{Local: plan.LocalEnabled, Remote: plan.S3Enabled},
+		Snapshots: runSnapshots(entry),
+		RunID:     entry.ID,
+		Label:     entry.VolumeName,
+		Tags:      []string{backupInternal.RunSnapshotTag(entry.ID)},
+		Local:     plan.LocalEnabled,
+		Remote:    plan.S3Enabled,
+	}
+}
+
+func backupRecord(row database.VolumeBackup) *types.VolumeBackup {
+	return &types.VolumeBackup{ //exhaustruct:enforce
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
+		ActivityID:        nil,
+		RemoteAvailable:   nil,
+		ID:                row.ID,
+		VolumeName:        row.VolumeName,
+		Status:            row.Status,
+		Trigger:           row.Trigger,
+		Destination:       types.VolumeBackupDestination(row.Destination),
+		Format:            types.VolumeBackupFormat(row.Format),
+		LocalSnapshotID:   kit.FromPtr(row.LocalSnapshotID),
+		RemoteSnapshotID:  kit.FromPtr(row.RemoteSnapshotID),
+		S3DestinationID:   kit.FromPtr(row.S3DestinationID),
+		RemoteInstanceID:  row.RemoteInstanceID,
+		S3DestinationName: "",
+		PolicyID:          kit.FromPtr(row.PolicyID),
+		Error:             kit.FromPtr(row.Error),
+		Type:              types.BackupManagementTypeForPolicy(kit.FromPtr(row.PolicyID)),
+		Size:              row.Size,
 	}
 }

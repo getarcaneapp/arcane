@@ -17,7 +17,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.uber.org/fx"
 	"golang.org/x/sync/singleflight"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -129,7 +128,6 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		return service.getVolumeHelperImage(ctx, p.SettingsService.GetSettingsConfig().ToolsImage())
 	}
 	backupDeps := volumebackup.Dependencies{
-		Store:              service.backupStore(),
 		DB:                 p.DB,
 		Policies:           p.Policies,
 		Docker:             p.DockerService,
@@ -143,7 +141,6 @@ func NewVolumeService(p VolumeServiceParams) *VolumeService {
 		Uploads:            p.Uploads,
 		Locks:              &service.workspaceLocks,
 		AlreadyRunning:     ErrVolumeBackupAlreadyRunning,
-		PolicyOverridden:   ErrVolumeBackupPolicyOverridden,
 		HelperImage:        helperImage,
 		AcquireHelper:      service.acquireVolumeHelper,
 		StopHelper:         service.StopHelper,
@@ -190,25 +187,47 @@ func (s *VolumeService) RegisterBackupJobsOnStartup(ctx context.Context) {
 	s.backup.RegisterJobsOnStartup(ctx)
 }
 
-// HasEnabledBackupPolicy reports whether a volume-level schedule takes precedence over centralized backups.
-func (s *VolumeService) HasEnabledBackupPolicy(ctx context.Context, volumeName string) (bool, error) {
-	return s.policies.HasEnabled(ctx, backupInternal.PolicyVolume, volumeName)
-}
-
 // CreateSystemManagedBackup runs the existing volume backup workflow with a transient centralized policy.
-func (s *VolumeService) CreateSystemManagedBackup(
-	ctx context.Context,
-	volumeName string,
-	user types.Actor,
-	trigger VolumeBackupTrigger,
-	policyID string,
-	policy types.UpdateBackupPolicy,
-) (*VolumeBackup, error) {
-	entry, err := s.backup.CreateSystemManagedBackup(ctx, volumeName, user, string(trigger), policyID, policy)
-	if entry == nil {
-		return nil, err
+func (s *VolumeService) CreateSystemManagedBackup(ctx context.Context, volumeName string, user types.Actor, trigger, policyID string, policy types.UpdateBackupPolicy) (*types.VolumeBackup, error) {
+	if !strings.HasPrefix(policyID, types.SystemVolumePolicyPrefix) {
+		return nil, common.Classify(common.ErrBadRequest, errors.New("invalid system-managed volume backup policy id"))
 	}
-	return volumeBackupFromRecord(entry), err
+	return s.backup.CreateBackup(ctx, volumeName, user, trigger, types.CreateVolumeBackupRequest{PolicyID: policyID}, func(ctx context.Context) (*database.BackupPolicy, error) {
+		// A volume-level policy enabled while a scheduled run waited takes precedence over it.
+		if trigger == types.VolumeBackupTriggerScheduled {
+			overridden, err := s.policies.HasEnabled(ctx, backupInternal.PolicyVolume, volumeName)
+			if err != nil {
+				return nil, err
+			}
+			if overridden {
+				return nil, ErrVolumeBackupPolicyOverridden
+			}
+		}
+		return &database.BackupPolicy{ //exhaustruct:enforce
+			ID:              policyID,
+			CreatedAt:       time.Time{},
+			UpdatedAt:       nil,
+			SubjectKind:     backupInternal.PolicyVolume,
+			SubjectID:       volumeName,
+			Schedule:        policy.Schedule,
+			S3DestinationID: policy.S3DestinationID,
+			Options: database.BackupPolicyOptions{
+				Volumes:         nil,
+				SelectionMode:   "",
+				EnvironmentIDs:  nil,
+				ProjectIDs:      nil,
+				VolumeSelection: "",
+				ProjectVolumes:  nil,
+				VolumeNames:     nil,
+				IgnoreAnonymous: false,
+			},
+			RetentionCount: policy.RetentionCount,
+			Enabled:        true,
+			StopContainers: policy.StopContainers,
+			LocalEnabled:   policy.LocalEnabled,
+			S3Enabled:      policy.S3Enabled,
+		}, nil
+	})
 }
 
 func (s *VolumeService) ArchiveVolumes(ctx context.Context, parts []mobyMount.Mount, add func(ctx context.Context, part mobyMount.Mount, size int64, body io.Reader) error) error {
@@ -241,11 +260,7 @@ func (s *VolumeService) RegisterWorkflows(engine *flow.Engine) error {
 // ReconcileInterruptedBackups fails backups left running by the previous process and watches the manual
 // backups that saved workflows resume.
 func (s *VolumeService) ReconcileInterruptedBackups(ctx context.Context, protectedIDs ...string) error {
-	query := s.db.WithContext(ctx).Model(&VolumeBackup{}).Where("status = ?", VolumeBackupStatusRunning)
-	if len(protectedIDs) > 0 {
-		query = query.Where("id NOT IN ?", protectedIDs)
-	}
-	if err := query.Updates(map[string]any{"status": VolumeBackupStatusFailed, "error": "Backup interrupted by Arcane restart"}).Error; err != nil {
+	if err := s.db.FailInterruptedVolumeBackups(ctx, database.FailInterruptedVolumeBackupsParams{UpdatedAt: new(time.Now().UTC()), Protected: protectedIDs}); err != nil {
 		return err
 	}
 	return s.backup.WatchAcceptedBackups(ctx)
@@ -284,141 +299,6 @@ func (s *VolumeService) ApplySeriesRetention(ctx context.Context, retention type
 			return expired, nil
 		},
 	})
-}
-
-func (s *VolumeService) backupStore() volumebackup.Store {
-	return volumebackup.Store{
-		Create: func(ctx context.Context, record *types.VolumeBackup) error {
-			entry := volumeBackupFromRecord(record)
-			if err := s.db.WithContext(ctx).Create(entry).Error; err != nil {
-				return err
-			}
-			record.ID, record.UpdatedAt = entry.ID, entry.UpdatedAt
-			return nil
-		},
-		Save: func(ctx context.Context, record *types.VolumeBackup) error {
-			entry := volumeBackupFromRecord(record)
-			if err := s.db.WithContext(ctx).Save(entry).Error; err != nil {
-				return err
-			}
-			record.UpdatedAt = entry.UpdatedAt
-			return nil
-		},
-		Fail: func(ctx context.Context, backupID, message string) error {
-			return s.db.WithContext(ctx).Model(&VolumeBackup{}).Where("id = ?", backupID).Updates(map[string]any{"status": VolumeBackupStatusFailed, "error": message}).Error
-		},
-		Delete: func(ctx context.Context, backupID string) error {
-			return s.db.WithContext(ctx).Where("id = ?", backupID).Delete(&VolumeBackup{}).Error
-		},
-		Run: func(ctx context.Context, backupID string) (*types.VolumeBackup, error) {
-			var entry VolumeBackup
-			if err := s.db.WithContext(ctx).Where("id = ?", backupID).First(&entry).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return nil, common.Classify(common.ErrNotFound, errors.New("volume backup not found"))
-				}
-				return nil, err
-			}
-			return entry.record(), nil
-		},
-		Runs: func(ctx context.Context, backupIDs []string) ([]*types.VolumeBackup, error) {
-			var entries []VolumeBackup
-			if err := s.db.WithContext(ctx).Where("id IN ?", backupIDs).Find(&entries).Error; err != nil {
-				return nil, err
-			}
-			records := make([]*types.VolumeBackup, 0, len(entries))
-			for i := range entries {
-				records = append(records, entries[i].record())
-			}
-			return records, nil
-		},
-		Latest: func(ctx context.Context, policyID string) (*types.VolumeBackup, error) {
-			var entry VolumeBackup
-			err := s.db.WithContext(ctx).Where("policy_id = ?", policyID).Order("created_at DESC").First(&entry).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, nil
-			}
-			if err != nil {
-				return nil, err
-			}
-			return entry.record(), nil
-		},
-		List: s.listBackups,
-		RemoteSnapshotIDs: func(ctx context.Context, destinationID string) ([]string, error) {
-			var knownIDs []string
-			err := s.db.WithContext(ctx).Model(&VolumeBackup{}).
-				Where("s3_destination_id = ? AND remote_snapshot_id <> ''", destinationID).
-				Pluck("remote_snapshot_id", &knownIDs).Error
-			return knownIDs, err
-		},
-		LocalSnapshotIDs: func(ctx context.Context) ([]string, error) {
-			var knownIDs []string
-			err := s.db.WithContext(ctx).Model(&VolumeBackup{}).Where("local_snapshot_id <> ''").Pluck("local_snapshot_id", &knownIDs).Error
-			return knownIDs, err
-		},
-		CountLocal: func(ctx context.Context) (int64, error) {
-			var count int64
-			err := s.db.WithContext(ctx).Model(&VolumeBackup{}).Where("local_snapshot_id <> ''").Count(&count).Error
-			return count, err
-		},
-	}
-}
-
-func (s *VolumeService) listBackups(ctx context.Context, volumeName string, params pagination.QueryParams) ([]types.VolumeBackup, pagination.Response, error) {
-	query := s.db.WithContext(ctx).Model(&VolumeBackup{}).Where("volume_name = ?", volumeName)
-
-	if params.Search != "" {
-		pattern := "%" + params.Search + "%"
-		query = query.Where(
-			"id LIKE ? OR status LIKE ? OR trigger LIKE ? OR destination LIKE ? OR COALESCE(local_snapshot_id, "+
-				"'') LIKE ? OR COALESCE(remote_snapshot_id, '') LIKE ? OR COALESCE(error, '') LIKE ?",
-			pattern,
-			pattern,
-			pattern,
-			pattern,
-			pattern,
-			pattern,
-			pattern,
-		)
-	}
-
-	sortCol := "created_at"
-	sortOrder := "DESC"
-	if params.Sort != "" {
-		switch params.Sort {
-		case "createdAt", "created_at":
-			sortCol = "created_at"
-		case "id":
-			sortCol = "id"
-		case "size":
-			sortCol = "size"
-		case "status":
-			sortCol = "status"
-		case "trigger":
-			sortCol = "trigger"
-		case "destination":
-			sortCol = "destination"
-		case "remoteSnapshotId", "remote_snapshot_id":
-			sortCol = "remote_snapshot_id"
-		default:
-			sortCol = "created_at"
-		}
-
-		sortOrder = kit.Ternary(params.Order == pagination.SortDesc, "DESC", "ASC")
-	}
-	query = query.Order(fmt.Sprintf("%s %s", sortCol, sortOrder))
-
-	var entries []VolumeBackup
-	page, err := pagination.PaginateAndSortDB(pagination.QueryParams{Params: params.Params}, query, &entries)
-	if err != nil {
-		return nil, pagination.Response{}, err
-	}
-	records := make([]types.VolumeBackup, 0, len(entries))
-	for i := range entries {
-		record := entries[i].record()
-		record.Type = types.BackupManagementTypeForPolicy(record.PolicyID)
-		records = append(records, *record)
-	}
-	return records, page, nil
 }
 
 func (s *VolumeService) GetVolumeByName(ctx context.Context, envID, name string) (*types.Volume, error) {
@@ -1131,7 +1011,7 @@ func (s *VolumeService) AggregateVolumeSizes(ctx context.Context) (types.ApiResp
 // RenameVolume copies an unused volume to a new name and removes the source.
 func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName string, user types.Actor) (*types.Volume, error) {
 	oldName = strings.TrimSpace(oldName)
-	newName = strings.TrimSpace(newName)
+	newName = volumes.EngineName(strings.TrimSpace(newName))
 	if oldName == "" || newName == "" || oldName == newName {
 		return nil, common.ErrVolumeRenameInvalid
 	}
@@ -1188,7 +1068,9 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 		return nil, applyErr
 	}
 
-	if renameVolumeMetadataErr := RenameBackupMetadata(s.db.WithContext(ctx), s.policies, oldName, newName); renameVolumeMetadataErr != nil {
+	if renameVolumeMetadataErr := s.db.InTx(ctx, func(tx *database.Queries) error {
+		return RenameBackupMetadata(ctx, s.db, tx, oldName, newName)
+	}); renameVolumeMetadataErr != nil {
 		rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
 		defer cancelRollback()
 		rollbackErr := migration.Rollback(rollbackCtx)
@@ -1206,7 +1088,9 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 			} else {
 				rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), timeouts.DefaultDockerAPI)
 				defer cancelRollback()
-				metadataErr := RenameBackupMetadata(s.db.WithContext(rollbackCtx), s.policies, newName, oldName)
+				metadataErr := s.db.InTx(rollbackCtx, func(tx *database.Queries) error {
+					return RenameBackupMetadata(rollbackCtx, s.db, tx, newName, oldName)
+				})
 				rollbackErr := migration.Rollback(rollbackCtx)
 				combinedErr := errors.Join(commitErr, metadataErr, rollbackErr)
 				s.logVolumeRenameError(ctx, oldName, newName, user, "commit", combinedErr)
@@ -1243,16 +1127,36 @@ func (s *VolumeService) RenameVolume(ctx context.Context, oldName, newName strin
 
 // Backup jobs are keyed by policy ID and re-read the policy row on every run,
 // so renaming volume_name requires no job rescheduling.
-func RenameBackupMetadata(db *gorm.DB, policies *backupInternal.Policies, oldName, newName string) error {
-	return db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&VolumeBackup{}).Where("volume_name = ?", oldName).Update("volume_name", newName).Error; err != nil {
-			return fmt.Errorf("rename volume backup history: %w", err)
+func RenameBackupMetadata(ctx context.Context, db *database.DB, tx *database.Queries, oldName, newName string) error {
+	now := time.Now().UTC()
+	suffix, newSuffix := ":"+kit.SHA256Hex(oldName)[:16], ":"+kit.SHA256Hex(newName)[:16]
+	if err := tx.RenameVolumeBackups(ctx, database.RenameVolumeBackupsParams{ //exhaustruct:enforce
+		NewVolumeName: newName,
+		UpdatedAt:     &now,
+		Series:        types.SystemVolumePolicyPrefix + "%" + suffix,
+		Suffix:        suffix,
+		NewSuffix:     newSuffix,
+		VolumeName:    oldName,
+	}); err != nil {
+		return fmt.Errorf("rename volume backup history: %w", err)
+	}
+	if db.Provider == "postgres" {
+		if err := tx.LockBackupPolicySubject(ctx, backupInternal.PolicyVolume+":"+oldName); err != nil {
+			return fmt.Errorf("lock volume backup policies: %w", err)
 		}
-		if err := policies.Rename(tx, backupInternal.PolicyVolume, oldName, newName); err != nil {
-			return fmt.Errorf("rename volume backup policies: %w", err)
+		if _, err := tx.LockBackupPolicies(ctx, database.LockBackupPoliciesParams{SubjectKind: backupInternal.PolicyVolume, SubjectID: oldName}); err != nil {
+			return fmt.Errorf("lock volume backup policies: %w", err)
 		}
-		return nil
-	})
+	}
+	if err := tx.RenameBackupPolicySubject(ctx, database.RenameBackupPolicySubjectParams{ //exhaustruct:enforce
+		NewSubjectID: newName,
+		UpdatedAt:    &now,
+		SubjectKind:  backupInternal.PolicyVolume,
+		SubjectID:    oldName,
+	}); err != nil {
+		return fmt.Errorf("rename volume backup policies: %w", err)
+	}
+	return nil
 }
 
 func (s *VolumeService) logVolumeRenameError(ctx context.Context, oldName, newName string, user types.Actor, step string, err error) {

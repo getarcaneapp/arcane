@@ -3,6 +3,7 @@ package activity
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,12 +15,12 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
 	"kit.getarcane.app/docker/streams/agg"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -39,9 +40,9 @@ type (
 
 	EnvironmentDependencies struct {
 		ProxyJSONRequest               handlerutil.RemoteJSONProxy
-		ListActiveRemoteEnvironments   func(context.Context) ([]environmentInternal.Environment, error)
-		GetActiveRemoteEnvironment     func(string) kit.Option[environmentInternal.Environment]
-		ProxyJSONRequestForEnvironment func(context.Context, environmentInternal.Environment, string, string, []byte, any) error
+		ListActiveRemoteEnvironments   func(context.Context) ([]database.Environment, error)
+		GetActiveRemoteEnvironment     func(string) kit.Option[database.Environment]
+		ProxyJSONRequestForEnvironment func(context.Context, database.Environment, string, string, []byte, any) error
 		ResolveEnvironmentName         func(context.Context, string) string
 		Changes                        *concurrency.Signal[types.EnvironmentChanges]
 		EnvironmentChanges             func(string) types.EnvironmentChanges
@@ -151,7 +152,7 @@ func (h *ActivityHandler) GetActivity(ctx context.Context, input *GetActivityInp
 
 	detail, err := h.activityService.GetActivityDetail(ctx, input.EnvironmentID, input.ActivityID, input.Limit)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			if input.EnvironmentID != "0" {
 				path := fmt.Sprintf("/api/agents/0/activities/%s?limit=%d", url.PathEscape(input.ActivityID), input.Limit)
 				out, proxyErr := h.environment.ProxyJSONRequest.JSON[types.ApiResponse[types.ActivityDetail]](ctx, input.EnvironmentID, http.MethodGet, path, nil)
@@ -215,7 +216,7 @@ func (h *ActivityHandler) CancelActivity(ctx context.Context, input *ActivityAct
 	cancelled, err := h.activityService.CancelActivity(ctx, input.EnvironmentID, input.ActivityID, requestedBy)
 	if err != nil {
 		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
+		case errors.Is(err, sql.ErrNoRows):
 			if input.EnvironmentID != "0" {
 				path := fmt.Sprintf("/api/agents/0/activities/%s?action=cancel", url.PathEscape(input.ActivityID))
 				if requestedBy != "" {
@@ -309,8 +310,8 @@ func (h *ActivityHandler) RunLocalStreamProducer(ctx context.Context, limit int,
 }
 
 func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.PermissionSet, limit int, events chan<- types.ActivityStreamEvent) {
-	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[environmentInternal.Environment]{
-		List: func(ctx context.Context) ([]environmentInternal.Environment, error) {
+	agg.ReconcilePollersByKey(ctx, agg.PollerConfig[database.Environment]{
+		List: func(ctx context.Context) ([]database.Environment, error) {
 			environments, err := h.environment.ListActiveRemoteEnvironments(ctx)
 			if err != nil {
 				return nil, err
@@ -323,11 +324,11 @@ func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.
 			}
 			return allowed, nil
 		},
-		Key: func(environment environmentInternal.Environment) string {
+		Key: func(environment database.Environment) string {
 			return environment.ID
 		},
 		Version: environmentInternal.ConnectionKey,
-		Run: func(pollCtx context.Context, remoteEnvironment environmentInternal.Environment) {
+		Run: func(pollCtx context.Context, remoteEnvironment database.Environment) {
 			// One shared poller per environment (and snapshot limit) serves
 			// every connected client; this subscriber only forwards its
 			// events onto this client's stream.
@@ -345,7 +346,7 @@ func (h *ActivityHandler) RunRemoteStreamPollers(ctx context.Context, ps *authz.
 	})
 }
 
-func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, localEnvironment environmentInternal.Environment, limit int, publish func(types.ActivityStreamEvent)) {
+func (h *ActivityHandler) runRemoteActivityStreamPoller(ctx context.Context, localEnvironment database.Environment, limit int, publish func(types.ActivityStreamEvent)) {
 	environmentID := localEnvironment.ID
 	lastFingerprint := ""
 

@@ -531,7 +531,7 @@ func TestFindOrCreateOidcUser_MergeEnabled_EmailNotVerified_NoExistingUser_Creat
 	authSvc.roleService = roleInternal.NewRoleService(db)
 
 	existing := &database.User{ID: "existing-canonical-identity", Username: "José", Email: new("néw@example.com"), TimeFormat: types.TimeFormatAuto}
-	require.NoError(t, db.Create(existing).Error)
+	require.NoError(t, db.CreateUser(ctx, database.CreateUserParams(*existing)))
 
 	userInfo := types.OidcUserInfo{
 		Subject:           "sub-123",
@@ -631,10 +631,10 @@ func TestFindOrCreateOidcUser_MergeEnabled_WithExistingUser(t *testing.T) {
 			require.False(t, isNew)
 
 			var userCount int64
-			require.NoError(t, db.Model(&database.User{}).Count(&userCount).Error)
+			require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&userCount))
 			require.Equal(t, int64(1), userCount, "no separate account should be created")
 			var roleAssignments int64
-			require.NoError(t, db.Model(&database.UserRoleAssignment{}).Where("user_id = ?", existing.ID).Count(&roleAssignments).Error)
+			require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_role_assignments WHERE user_id = ?", existing.ID).Scan(&roleAssignments))
 			require.Zero(t, roleAssignments)
 
 			require.True(t, fetched.OidcSubjectID == nil || *fetched.OidcSubjectID == "")
@@ -800,12 +800,14 @@ func TestAuthenticateLocalPrimary_EmailFallback(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.NoError(t, db.Create(&database.User{ID: "u-unicode", Username: "José", Email: new("josé@example.com"), PasswordHash: hash, TimeFormat: types.TimeFormatAuto}).Error)
-	require.NoError(t, db.Create(&database.User{ID: "u-decomposed", Username: "Jose\u0301", Email: new("jose\u0301@example.com"), PasswordHash: hash, TimeFormat: types.TimeFormatAuto}).Error)
-	require.NoError(t, db.Create(&database.User{ID: "u-dup-2", Username: "dup2", Email: new("dup@example.com"), PasswordHash: dupHash, TimeFormat: types.TimeFormatAuto}).Error)
-	require.NoError(t, db.Create(&database.User{
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams{ID: "u-unicode", Username: "José", Email: new("josé@example.com"), PasswordHash: hash, TimeFormat: types.TimeFormatAuto}))
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams{
+		ID: "u-decomposed", Username: "Jose\u0301", Email: new("jose\u0301@example.com"), PasswordHash: hash, TimeFormat: types.TimeFormatAuto,
+	}))
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams{ID: "u-dup-2", Username: "dup2", Email: new("dup@example.com"), PasswordHash: dupHash, TimeFormat: types.TimeFormatAuto}))
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams{
 		ID: "u-legacy-spaces", Username: " Jose\u0301 ", Email: new(" spaced@example.com "), PasswordHash: hash, TimeFormat: types.TimeFormatAuto,
-	}).Error)
+	}))
 
 	tests := []struct {
 		wantErr  error
@@ -869,7 +871,7 @@ func TestAuthenticateLocalPrimary_LdapUsers(t *testing.T) {
 		{ID: "u-local", Username: "local", PasswordHash: hash, TimeFormat: types.TimeFormatAuto},
 		{ID: "u-disabled", Username: "disabled", PasswordHash: hash, Disabled: true, TimeFormat: types.TimeFormatAuto},
 	} {
-		require.NoError(t, db.Create(u).Error)
+		require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams(*u)))
 	}
 
 	tests := []struct {
@@ -949,7 +951,7 @@ func TestCheckSessionActive(t *testing.T) {
 		tokens:         NewTokenCache(),
 	}
 	t.Cleanup(s.tokens.Stop)
-	require.NoError(t, db.Create(&database.User{ID: "u-live", Username: "live", TimeFormat: types.TimeFormatAuto}).Error)
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams{ID: "u-live", Username: "live", TimeFormat: types.TimeFormatAuto}))
 	exp := time.Now().Add(5 * time.Minute)
 	revoked, _ := createTestSession(t, db, "u-live", exp)
 	kept, _ := createTestSession(t, db, "u-live", exp)
@@ -959,7 +961,7 @@ func TestCheckSessionActive(t *testing.T) {
 	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", revoked.ID), common.ErrSessionRevoked)
 
 	require.NoError(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID))
-	require.NoError(t, db.Model(&database.User{}).Where("id = ?", "u-live").Update("disabled", true).Error)
+	require.NoError(t, db.DisableUser(t.Context(), database.DisableUserParams{ID: "u-live"}))
 	require.ErrorIs(t, s.CheckSessionActive(t.Context(), "u-live", kept.ID), common.ErrUserDisabled)
 }
 
@@ -970,7 +972,7 @@ func TestVerifyToken_RejectsDisabledUser(t *testing.T) {
 	s := newTestAuthService(t)
 	s.userService = userSvc
 	s.sessionService = sessionInternal.NewSessionService(db)
-	require.NoError(t, db.Create(&database.User{ID: "u-off", Username: "off", Disabled: true, TimeFormat: types.TimeFormatAuto}).Error)
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams{ID: "u-off", Username: "off", Disabled: true, TimeFormat: types.TimeFormatAuto}))
 
 	exp := time.Now().Add(5 * time.Minute)
 	localSession, refreshJTI := createTestSession(t, db, "u-off", exp)

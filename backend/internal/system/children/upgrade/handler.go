@@ -2,6 +2,8 @@ package upgrade
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -14,6 +16,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -136,7 +139,7 @@ func (h *Handler) StartUpgradeJob(ctx context.Context, input *types.EnvironmentI
 		return nil, huma.Error500InternalServerError("Failed to initiate upgrade: " + err.Error())
 	}
 
-	body, err := handlerutil.MapOneAPIResponse[*UpgradeJob, types.UpgradeJob](job, func(mapErr error) string {
+	body, err := handlerutil.MapOneAPIResponse[*database.UpgradeJob, types.UpgradeJob](job, func(mapErr error) string {
 		return "Failed to initiate upgrade: " + mapErr.Error()
 	})
 	if err != nil {
@@ -150,19 +153,19 @@ func (h *Handler) GetCurrentUpgradeJob(ctx context.Context, input *types.Environ
 		return nil, huma.Error400BadRequest("upgrade jobs are managed on the Arcane manager")
 	}
 
-	job, err := h.service.FindUpgradeJob(ctx)
+	job, err := h.service.db.GetLatestUpgradeJob(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, huma.Error404NotFound("no upgrade job found")
+	}
 	if err != nil {
 		return nil, huma.Error500InternalServerError(err.Error())
 	}
-	if job == nil {
-		return nil, huma.Error404NotFound("no upgrade job found")
-	}
 	permissions, _ := middleware.PermissionsFromContext(ctx)
-	job.Results = slices.DeleteFunc(job.Results, func(r UpgradeJobResult) bool {
+	job.Results = slices.DeleteFunc(job.Results, func(r types.UpgradeJobResult) bool {
 		return !permissions.Allows(authz.PermSystemRead, r.EnvironmentID)
 	})
 
-	body, err := handlerutil.MapOneAPIResponse[*UpgradeJob, types.UpgradeJob](job, func(mapErr error) string {
+	body, err := handlerutil.MapOneAPIResponse[database.UpgradeJob, types.UpgradeJob](job, func(mapErr error) string {
 		return mapErr.Error()
 	})
 	if err != nil {

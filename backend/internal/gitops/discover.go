@@ -3,6 +3,7 @@ package gitops
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/moby/patternmatcher"
 
@@ -38,17 +40,20 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 	if err != nil {
 		return "", err
 	}
-	var records []projectInternal.GitOpsSync
-	if err = s.db.WithContext(ctx).
-		Where("environment_id = ? AND (parent_sync_id = ? OR (repository_id = ? AND branch = ?))", parent.EnvironmentID, parent.ID, parent.RepositoryID, parent.Branch).
-		Find(&records).Error; err != nil {
+	records, err := s.db.ListDiscoverableGitOpsSyncs(ctx, database.ListDiscoverableGitOpsSyncsParams{ //exhaustruct:enforce
+		EnvironmentID: parent.EnvironmentID,
+		ParentSyncID:  &parent.ID,
+		RepositoryID:  parent.RepositoryID,
+		Branch:        parent.Branch,
+	})
+	if err != nil {
 		return "", fmt.Errorf("failed to load existing syncs: %w", err)
 	}
 	// Keyed by directory, so renaming a compose file keeps its project.
-	children := make(map[string]projectInternal.GitOpsSync)
+	children := make(map[string]database.GitOpsSync)
 	claimed := make(map[string]bool)
 	for _, record := range records {
-		composePath := strings.TrimPrefix(path.Join("/", filepath.ToSlash(strings.TrimSpace(record.ComposePath))), "/")
+		composePath := repositoryPath(record.ComposePath)
 		if kit.FromPtr(record.ParentSyncID) == parent.ID {
 			children[path.Dir(composePath)] = record
 		} else {
@@ -203,8 +208,12 @@ func (s *GitOpsSyncService) scanStacks(ctx context.Context, parent *projectInter
 	return stacks, nil
 }
 
+func repositoryPath(composePath string) string {
+	return strings.TrimPrefix(path.Join("/", filepath.ToSlash(strings.TrimSpace(composePath))), "/")
+}
+
 // saveDiscoveredSync creates the stack's sync when it has none, then applies the settings it inherits from its parent.
-func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent, child *projectInternal.GitOpsSync, stack discoveredStack) error {
+func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent *projectInternal.GitOpsSync, child *database.GitOpsSync, stack discoveredStack) error {
 	if err := validateSwarmStackName(parent.TargetType, cmp.Or(child.ProjectName, stack.projectName)); err != nil {
 		return err
 	}
@@ -214,59 +223,14 @@ func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent, chil
 				return common.Classify(common.ErrConflict, fmt.Errorf("a swarm stack named %q already exists; refusing to replace it", stack.projectName))
 			}
 		}
-		*child = projectInternal.GitOpsSync{
-			ParentSyncID:  &parent.ID,
-			Name:          stack.syncName,
-			EnvironmentID: parent.EnvironmentID,
-			RepositoryID:  parent.RepositoryID,
-			Branch:        parent.Branch,
-			ComposePath:   stack.composePath,
-			ProjectName:   stack.projectName,
-			Mode:          types.GitOpsSyncModeDeploy,
-			SyncInterval:  parent.SyncInterval,
-		}
-		if _, err := s.insertSyncRecord(ctx, child, types.GitOpsSync{Name: stack.syncName, RepositoryID: parent.RepositoryID}, nil, child.Mode); err != nil {
+		created, err := s.createDiscoveredSync(ctx, parent, stack)
+		if err != nil {
 			return err
 		}
+		*child = created
 	}
 
-	envContent := parent.EnvContent
-	if envContent == nil && child.EnvContent != nil {
-		envContent = new("")
-	}
-	updates := make(map[string]any)
-	for column, value := range map[string][2]any{
-		"repository_id":           {child.RepositoryID, parent.RepositoryID},
-		"branch":                  {child.Branch, parent.Branch},
-		"compose_path":            {child.ComposePath, stack.composePath},
-		"env_content":             {child.EnvContent, envContent},
-		"target_type":             {child.TargetType, parent.TargetType},
-		"sync_directory":          {child.SyncDirectory, parent.SyncDirectory},
-		"pull_image_after_sync":   {child.PullImageAfterSync, parent.PullImageAfterSync},
-		"redeploy_policy":         {child.RedeployPolicy, parent.RedeployPolicy},
-		"redeploy_after_sync":     {child.RedeployAfterSync, parent.RedeployAfterSync},
-		"max_sync_files":          {child.MaxSyncFiles, parent.MaxSyncFiles},
-		"max_sync_total_size":     {child.MaxSyncTotalSize, parent.MaxSyncTotalSize},
-		"max_sync_binary_size":    {child.MaxSyncBinarySize, parent.MaxSyncBinarySize},
-		"pre_deploy_script_path":  {child.PreDeployScriptPath, parent.PreDeployScriptPath},
-		"pre_deploy_runner_image": {child.PreDeployRunnerImage, parent.PreDeployRunnerImage},
-		"pre_deploy_env":          {child.PreDeployEnv, parent.PreDeployEnv},
-		"pre_deploy_extra_mounts": {child.PreDeployExtraMounts, parent.PreDeployExtraMounts},
-		"pre_deploy_timeout_sec":  {child.PreDeployTimeoutSec, parent.PreDeployTimeoutSec},
-		"pre_deploy_network_mode": {child.PreDeployNetworkMode, parent.PreDeployNetworkMode},
-	} {
-		if !reflect.DeepEqual(value[0], value[1]) {
-			updates[column] = value[1]
-		}
-	}
-	if len(updates) > 0 {
-		updates["last_sync_status"] = "pending"
-	}
-	// A new name alone needs no sync.
-	if child.Name != stack.syncName {
-		updates["name"] = stack.syncName
-	}
-	if len(updates) == 0 {
+	if _, changed := inheritSettings(parent, *child, stack); !changed {
 		return nil
 	}
 	// A run that is already going would replace the pending status with its own result.
@@ -275,23 +239,147 @@ func (s *GitOpsSyncService) saveDiscoveredSync(ctx context.Context, parent, chil
 		return err
 	}
 	defer lease.Release(ctx)
-	if updateErr := s.db.WithContext(ctx).Model(&projectInternal.GitOpsSync{}).Where("id = ?", child.ID).Updates(updates).Error; updateErr != nil {
-		return fmt.Errorf("failed to update sync: %w", updateErr)
-	}
-	return nil
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		current, currentErr := tx.GetGitOpsSyncForUpdate(ctx, child.ID)
+		if currentErr != nil {
+			return fmt.Errorf("failed to get sync: %w", currentErr)
+		}
+		if kit.FromPtr(current.ParentSyncID) != parent.ID {
+			return common.Classify(common.ErrConflict, fmt.Errorf("sync %q no longer belongs to this discovery sync", current.Name))
+		}
+		update, _ := inheritSettings(parent, current, stack)
+		if updateErr := tx.UpdateGitOpsSync(ctx, update); updateErr != nil {
+			return fmt.Errorf("failed to update sync: %w", updateErr)
+		}
+		return nil
+	})
 }
 
-func (s *GitOpsSyncService) removeDiscoveredSync(ctx context.Context, child projectInternal.GitOpsSync, actor types.Actor, prune bool) error {
-	if projectID := kit.FromPtr(child.ProjectID); prune && projectID != "" && child.TargetType != "swarm_stack" {
-		lease, err := s.waitForSync(ctx, child.ID)
-		if err != nil {
-			return err
+func (s *GitOpsSyncService) createDiscoveredSync(ctx context.Context, parent *projectInternal.GitOpsSync, stack discoveredStack) (database.GitOpsSync, error) {
+	child := projectInternal.GitOpsSync{
+		ParentSyncID:         &parent.ID,
+		Name:                 stack.syncName,
+		EnvironmentID:        parent.EnvironmentID,
+		RepositoryID:         parent.RepositoryID,
+		Branch:               parent.Branch,
+		ComposePath:          stack.composePath,
+		ProjectName:          stack.projectName,
+		Mode:                 types.GitOpsSyncModeDeploy,
+		SyncInterval:         parent.SyncInterval,
+		LastSyncStatus:       new("pending"),
+		EnvContent:           parent.EnvContent,
+		TargetType:           parent.TargetType,
+		SyncDirectory:        parent.SyncDirectory,
+		PullImageAfterSync:   parent.PullImageAfterSync,
+		RedeployPolicy:       parent.RedeployPolicy,
+		RedeployAfterSync:    parent.RedeployAfterSync,
+		MaxSyncFiles:         parent.MaxSyncFiles,
+		MaxSyncTotalSize:     parent.MaxSyncTotalSize,
+		MaxSyncBinarySize:    parent.MaxSyncBinarySize,
+		PreDeployScriptPath:  parent.PreDeployScriptPath,
+		PreDeployRunnerImage: parent.PreDeployRunnerImage,
+		PreDeployEnv:         parent.PreDeployEnv,
+		PreDeployExtraMounts: parent.PreDeployExtraMounts,
+		PreDeployTimeoutSec:  parent.PreDeployTimeoutSec,
+		PreDeployNetworkMode: parent.PreDeployNetworkMode,
+	}
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		_, lockErr := tx.LockGitOpsSync(ctx, parent.ID)
+		if errors.Is(lockErr, sql.ErrNoRows) {
+			return common.Classify(common.ErrNotFound, errors.New("the discovery sync was deleted"))
 		}
-		defer lease.Release(ctx)
-		destroyErr := s.projectService.DestroyProject(ctx, projectID, types.ProjectDestroyOptions{RemoveFiles: true}, actor)
-		if destroyErr != nil && !errors.Is(destroyErr, common.ErrProjectNotFound) {
-			return destroyErr
+		if lockErr != nil {
+			return fmt.Errorf("failed to lock discovery sync: %w", lockErr)
+		}
+		siblings, listErr := tx.ListDiscoveredComposePaths(ctx, &parent.ID)
+		if listErr != nil {
+			return fmt.Errorf("failed to load existing syncs: %w", listErr)
+		}
+		if index := slices.IndexFunc(siblings, func(sibling database.ListDiscoveredComposePathsRow) bool {
+			return path.Dir(repositoryPath(sibling.ComposePath)) == path.Dir(stack.composePath)
+		}); index >= 0 {
+			existing, getErr := tx.GetGitOpsSync(ctx, siblings[index].ID)
+			child.GitOpsSync = existing
+			return getErr
+		}
+		return s.createSyncRecord(ctx, tx, &child)
+	})
+	return child.GitOpsSync, err
+}
+
+func inheritSettings(parent *projectInternal.GitOpsSync, child database.GitOpsSync, stack discoveredStack) (database.UpdateGitOpsSyncParams, bool) {
+	envContent := parent.EnvContent
+	if envContent == nil && child.EnvContent != nil {
+		envContent = new("")
+	}
+	changed := !reflect.DeepEqual([]any{
+		child.RepositoryID, child.Branch, child.ComposePath, child.EnvContent, child.TargetType, child.SyncDirectory, child.PullImageAfterSync,
+		child.RedeployPolicy, child.RedeployAfterSync, child.MaxSyncFiles, child.MaxSyncTotalSize, child.MaxSyncBinarySize,
+		child.PreDeployScriptPath, child.PreDeployRunnerImage, child.PreDeployEnv, child.PreDeployExtraMounts, child.PreDeployTimeoutSec, child.PreDeployNetworkMode,
+	}, []any{
+		parent.RepositoryID, parent.Branch, stack.composePath, envContent, parent.TargetType, parent.SyncDirectory, parent.PullImageAfterSync,
+		parent.RedeployPolicy, parent.RedeployAfterSync, parent.MaxSyncFiles, parent.MaxSyncTotalSize, parent.MaxSyncBinarySize,
+		parent.PreDeployScriptPath, parent.PreDeployRunnerImage, parent.PreDeployEnv, parent.PreDeployExtraMounts, parent.PreDeployTimeoutSec, parent.PreDeployNetworkMode,
+	})
+	return database.UpdateGitOpsSyncParams{
+		ID:                      child.ID,
+		UpdatedAt:               new(time.Now().UTC()),
+		Name:                    &stack.syncName,
+		RepositoryID:            &parent.RepositoryID,
+		Branch:                  &parent.Branch,
+		ComposePath:             &stack.composePath,
+		SetEnvContent:           true,
+		EnvContent:              envContent,
+		TargetType:              &parent.TargetType,
+		SyncDirectory:           &parent.SyncDirectory,
+		PullImageAfterSync:      &parent.PullImageAfterSync,
+		RedeployPolicy:          &parent.RedeployPolicy,
+		RedeployAfterSync:       &parent.RedeployAfterSync,
+		MaxSyncFiles:            new(int64(parent.MaxSyncFiles)),
+		MaxSyncTotalSize:        &parent.MaxSyncTotalSize,
+		MaxSyncBinarySize:       &parent.MaxSyncBinarySize,
+		SetPreDeployScriptPath:  true,
+		PreDeployScriptPath:     parent.PreDeployScriptPath,
+		SetPreDeployRunnerImage: true,
+		PreDeployRunnerImage:    parent.PreDeployRunnerImage,
+		SetPreDeployEnv:         true,
+		PreDeployEnv:            parent.PreDeployEnv,
+		SetPreDeployExtraMounts: true,
+		PreDeployExtraMounts:    parent.PreDeployExtraMounts,
+		PreDeployTimeoutSec:     new(int64(parent.PreDeployTimeoutSec)),
+		PreDeployNetworkMode:    &parent.PreDeployNetworkMode,
+		// A new name alone needs no sync.
+		LastSyncStatus: kit.Ternary(changed, new("pending"), nil),
+	}, changed || child.Name != stack.syncName
+}
+
+func (s *GitOpsSyncService) removeDiscoveredSync(ctx context.Context, child database.GitOpsSync, actor types.Actor, prune bool) error {
+	lease, err := s.waitForSync(ctx, child.ID)
+	if err != nil {
+		return err
+	}
+	defer lease.Release(ctx)
+	current, err := s.db.GetGitOpsSync(ctx, child.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get sync: %w", err)
+	}
+	if kit.FromPtr(current.ParentSyncID) != kit.FromPtr(child.ParentSyncID) {
+		return common.Classify(common.ErrConflict, errors.New("the sync no longer belongs to this discovery sync"))
+	}
+	if projectID := kit.FromPtr(current.ProjectID); prune && projectID != "" && current.TargetType != "swarm_stack" {
+		project, found, findErr := s.projectService.FindProjectByID(ctx, projectID)
+		if findErr != nil {
+			return fmt.Errorf("failed to get project %s: %w", projectID, findErr)
+		}
+		if found && kit.FromPtr(project.GitOpsManagedBy) == current.ID {
+			destroyErr := s.projectService.DestroyProject(ctx, projectID, types.ProjectDestroyOptions{RemoveFiles: true}, actor)
+			if destroyErr != nil && !errors.Is(destroyErr, common.ErrProjectNotFound) {
+				return destroyErr
+			}
 		}
 	}
-	return s.DeleteSync(ctx, child.EnvironmentID, child.ID, SyncDelete{Actor: actor, RemoveStack: prune})
+	return s.deleteLeasedSync(ctx, current, SyncDelete{Actor: actor, RemoveStack: prune})
 }

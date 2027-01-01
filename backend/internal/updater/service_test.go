@@ -234,7 +234,7 @@ func setupProjectTestDB(t *testing.T) *database.DB {
 func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	db := setupProjectTestDB(t)
 	imageRef := "registry.example.com/team/app:1.2.3"
-	stored := []imageupdateInternal.ImageUpdateRecord{
+	stored := []database.ImageUpdate{
 		{
 			ID:         "shared-image",
 			Repository: "registry.example.com/team/app",
@@ -263,7 +263,9 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 			LatestVersion: new("1.2.4"),
 		},
 	}
-	require.NoError(t, db.Create(&stored).Error)
+	for _, record := range stored {
+		require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams(record)))
+	}
 	containers := []mobyContainer.Summary{
 		{
 			ID:      "tag-a",
@@ -300,6 +302,7 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	imageUpdates := imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{
 		DB:                  db,
 		ActivityService:     newTestActivityService(t, db),
+		SettingsService:     newTestSettingsService(t, db),
 		DockerService:       dockerSvc,
 		NotificationService: notif,
 	})
@@ -326,8 +329,8 @@ func TestUpdaterService_ScopedPendingRecordsIsolation(t *testing.T) {
 	assert.Equal(t, "shared-image", byContainer["digest-b"].ID)
 
 	require.NoError(t, svc.ClearImageUpdateRecord(t.Context(), byContainer["tag-a"]))
-	var pending []imageupdateInternal.ImageUpdateRecord
-	require.NoError(t, db.Where("has_update = ?", true).Find(&pending).Error)
+	pending, err := db.ListPendingUpdateBlocks(t.Context())
+	require.NoError(t, err)
 	var pendingIDs []string
 	for _, record := range pending {
 		pendingIDs = append(pendingIDs, record.ID)
@@ -354,14 +357,14 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
 			imageRef := "registry.example.com/team/app:1.2.3"
-			record := imageupdateInternal.ImageUpdateRecord{
+			record := database.ImageUpdate{
 				ID:         "shared-image",
 				Repository: "registry.example.com/team/app",
 				Tag:        "1.2.3",
 				HasUpdate:  true,
 				UpdateType: imageupdateInternal.UpdateTypeDigest,
 			}
-			require.NoError(t, db.Create(&record).Error)
+			require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams(record)))
 			containers := []mobyContainer.Summary{
 				{
 					ID:      "updated",
@@ -402,8 +405,8 @@ func TestUpdaterService_SharedDigestRecordClearing(t *testing.T) {
 				HasUpdate:   record.HasUpdate,
 				UpdateType:  updater.UpdateType(record.UpdateType),
 			}))
-			var actual imageupdateInternal.ImageUpdateRecord
-			require.NoError(t, db.First(&actual, "id = ?", record.ID).Error)
+			actual, err := db.GetImageUpdate(t.Context(), record.ID)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantPending, actual.HasUpdate)
 		})
 	}
@@ -512,7 +515,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
+	for _, record := range []database.ImageUpdate{
 		{
 			ID:           "young",
 			Repository:   "registry.example.com/young",
@@ -533,7 +536,9 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 			Tag:        "latest",
 			HasUpdate:  true,
 		},
-	}).Error)
+	} {
+		require.NoError(t, db.SaveImageUpdate(ctx, database.SaveImageUpdateParams(record)))
+	}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
@@ -591,7 +596,7 @@ func TestUpdaterService_AutoUpdateDeferral(t *testing.T) {
 func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) {
 	ctx := t.Context()
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&[]imageupdateInternal.ImageUpdateRecord{
+	for _, record := range []database.ImageUpdate{
 		{
 			ID:            "blocked",
 			Repository:    "registry.example.com/blocked",
@@ -614,7 +619,9 @@ func TestUpdaterService_AutoUpdateDeferral_VulnerabilityGateBlock(t *testing.T) 
 			Tag:        "latest",
 			HasUpdate:  true,
 		},
-	}).Error)
+	} {
+		require.NoError(t, db.SaveImageUpdate(ctx, database.SaveImageUpdateParams(record)))
+	}
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    ctx,
 		DB:     db,
@@ -704,11 +711,11 @@ func newGateDockerServer(t *testing.T, digest string) (*httptest.Server, *gateDo
 	t.Helper()
 	calls := &gateDockerCalls{present: map[string]bool{}}
 	refFrom := func(path, prefix, suffix string) string {
-		index := strings.Index(path, prefix)
-		if index < 0 {
+		_, after, ok := strings.Cut(path, prefix)
+		if !ok {
 			return ""
 		}
-		ref, err := url.PathUnescape(strings.TrimSuffix(path[index+len(prefix):], suffix))
+		ref, err := url.PathUnescape(strings.TrimSuffix(after, suffix))
 		if err != nil {
 			return ""
 		}
@@ -907,14 +914,14 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := setupProjectTestDB(t)
-			require.NoError(t, db.Create(&imageupdateInternal.ImageUpdateRecord{
+			require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 				ID:           "sha256:current-image",
 				Repository:   "registry.example.com/team/app",
 				Tag:          "latest",
 				UpdateType:   imageupdateInternal.UpdateTypeDigest,
 				LatestDigest: new(digest),
 				HasUpdate:    true,
-			}).Error)
+			}))
 			server, calls := newGateDockerServer(t, digest)
 			svc := newGateTestUpdater(t, db, server, tt.scanner)
 			ctx := context.WithValue(t.Context(), approvedImagesKey{}, &approvedImages{refs: map[string]string{}})
@@ -933,8 +940,8 @@ func TestUpdaterService_PullImageVulnerabilityGate(t *testing.T) {
 			assert.Equal(t, tt.wantPulls, calls.pulls)
 			assert.Equal(t, tt.wantTags, calls.tags)
 			assert.Equal(t, tt.wantRemoved, calls.removed)
-			var record imageupdateInternal.ImageUpdateRecord
-			require.NoError(t, db.Where("id = ?", "sha256:current-image").First(&record).Error)
+			record, err := db.GetImageUpdate(t.Context(), "sha256:current-image")
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantBlocked, kit.FromPtr(record.BlockedReason))
 		})
 	}

@@ -38,7 +38,7 @@ SELECT key, value FROM settings
 
 type ListSettingsRow struct {
 	Key   string
-	Value string
+	Value string `json:"-"`
 }
 
 func (q *Queries) ListSettings(ctx context.Context) ([]ListSettingsRow, error) {
@@ -72,7 +72,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
 
 type SetSettingParams struct {
 	Key   string
-	Value string
+	Value string `json:"-"`
 }
 
 func (q *Queries) SetSetting(ctx context.Context, arg SetSettingParams) error {
@@ -89,7 +89,7 @@ RETURNING value
 
 type SetSettingIfEmptyParams struct {
 	Key   string
-	Value string
+	Value string `json:"-"`
 }
 
 func (q *Queries) SetSettingIfEmpty(ctx context.Context, arg SetSettingIfEmptyParams) (string, error) {

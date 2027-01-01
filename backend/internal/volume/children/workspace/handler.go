@@ -27,21 +27,24 @@ type (
 	}
 
 	GetVolumeWorkspaceInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 		Path          string `query:"path" doc:"Folder path relative to the volume workspace root; empty lists the root"`
 	}
 
 	GetVolumeWorkspaceFileInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 		RelativePath  string `query:"relativePath" doc:"Path relative to the volume workspace root"`
 	}
 
 	UpdateVolumeWorkspaceInput struct {
+		handlerutil.VolumeInput
+
 		RawBody       multipart.Form `contentType:"multipart/form-data"`
 		EnvironmentID string         `path:"id" doc:"Environment ID"`
-		VolumeName    string         `path:"volumeName" doc:"Volume name"`
 	}
 )
 

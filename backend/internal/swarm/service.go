@@ -30,6 +30,7 @@ import (
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
@@ -213,7 +214,7 @@ func (s *SwarmService) FindClusterManagerEnvironment(ctx context.Context, cluste
 	}
 	// A paired manager whose tunnel is down must make its workers retry, not enroll standalone.
 	pairedOffline := false
-	remotes = slices.DeleteFunc(remotes, func(env environmentInternal.Environment) bool {
+	remotes = slices.DeleteFunc(remotes, func(env database.Environment) bool {
 		if len(managerIDs) > 0 && !slices.Contains(managerIDs, kit.FromPtr(env.PairedSwarmManagerID)) {
 			return true
 		}
@@ -270,7 +271,7 @@ func (s *SwarmService) StreamServiceLogs(ctx context.Context, serviceID string, 
 
 func (s *SwarmService) ServiceTaskNames(ctx context.Context, serviceID string) (map[string]string, error) {
 	filters := make(mobyClient.Filters).Add("service", serviceID)
-	tasks, _, err := s.listTasksPaginatedWithFilters(ctx, filters, pagination.QueryParams{Params: pagination.Params{Limit: -1}})
+	tasks, _, err := s.listTasksPaginatedWithFilters(ctx, filters, pagination.QueryParams{Limit: -1})
 	if err != nil {
 		return nil, err
 	}

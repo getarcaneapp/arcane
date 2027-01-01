@@ -60,6 +60,7 @@ type (
 		Lifecycle    fx.Lifecycle
 		Admission    *runs.Admission
 		ImageService *imageInternal.ImageService
+		Settings     *settingsInternal.SettingsService
 		Roles        *roleInternal.RoleService
 		Config       *config.Config
 		Docker       *dockerInternal.DockerClientService
@@ -176,7 +177,7 @@ type (
 )
 
 func provideBackupEngine(p backupEngineParams) *backupInternal.Engine {
-	engine := backupInternal.NewEngine(p.Admission, p.ImageService, p.DB, func(ctx context.Context, requester types.BackupRequester) error {
+	engine := backupInternal.NewEngine(p.Admission, p.ImageService, p.Settings, p.DB, func(ctx context.Context, requester types.BackupRequester) error {
 		if p.Config.AgentEnabled && requester.UserID == "agent" && requester.APIKeyID == "" {
 			return nil
 		}

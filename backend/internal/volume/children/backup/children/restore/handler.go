@@ -17,6 +17,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -30,16 +31,18 @@ type (
 	}
 
 	RestoreBackupInput struct {
+		handlerutil.VolumeInput
+
 		Body          *types.BackupRestoreSelection `required:"false"`
 		EnvironmentID string                        `path:"id" doc:"Environment ID"`
-		VolumeName    string                        `path:"volumeName" doc:"Volume name"`
 		BackupID      string                        `path:"backupId" doc:"Backup ID"`
 		Action        string                        `query:"action" required:"true" enum:"restore,restorefiles" doc:"Restore action"`
 	}
 
 	UploadAndRestoreInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 		Body          types.RestoreVolumeUploadRequest
 	}
 )
@@ -171,7 +174,7 @@ func (h *Handler) UploadAndRestore(ctx context.Context, input *UploadAndRestoreI
 	if !session.Complete {
 		return nil, uploadInternal.SessionHTTPError(common.ErrUploadSessionIncomplete)
 	}
-	if session.Target != "" && session.Target != input.VolumeName {
+	if session.Target != "" && volumes.EngineName(session.Target) != input.VolumeName {
 		return nil, huma.Error403Forbidden("permission denied: upload session targets volume " + session.Target)
 	}
 

@@ -380,16 +380,14 @@ func currentVolumePolicies(cmd *cobra.Command, c *client.Client) ([]types.Update
 			SelectionMode:   policy.SelectionMode,
 			VolumeNames:     policy.VolumeNames,
 			IgnoreAnonymous: policy.IgnoreAnonymous,
-			UpdateBackupPolicy: types.UpdateBackupPolicy{
-				ID:              policy.ID,
-				Enabled:         policy.Enabled,
-				Schedule:        policy.Schedule,
-				RetentionCount:  policy.RetentionCount,
-				StopContainers:  policy.StopContainers,
-				LocalEnabled:    policy.LocalEnabled,
-				S3Enabled:       policy.S3Enabled,
-				S3DestinationID: policy.S3DestinationID,
-			},
+			ID:              policy.ID,
+			Enabled:         policy.Enabled,
+			Schedule:        policy.Schedule,
+			RetentionCount:  policy.RetentionCount,
+			StopContainers:  policy.StopContainers,
+			LocalEnabled:    policy.LocalEnabled,
+			S3Enabled:       policy.S3Enabled,
+			S3DestinationID: policy.S3DestinationID,
 		}
 	}
 	return policies, ids, nil

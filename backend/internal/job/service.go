@@ -20,7 +20,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -674,15 +673,15 @@ func (s *JobService) reconcileRun(ctx context.Context, run types.SchedulerRun) (
 			activityIDs = append(activityIDs, target.ActivityID)
 		}
 	}
-	var records []activityInternal.Activity
+	statusByID := make(map[string]types.ActivityStatus, len(activityIDs))
 	if len(activityIDs) > 0 {
-		if err := s.db.WithContext(ctx).Select("id", "status").Where("id IN ?", activityIDs).Find(&records).Error; err != nil {
+		records, err := s.db.ListActivityStatuses(ctx, activityIDs)
+		if err != nil {
 			return types.SchedulerOutcome{Status: types.RunStatusFailed}, err
 		}
-	}
-	statusByID := make(map[string]types.ActivityStatus, len(records))
-	for _, record := range records {
-		statusByID[record.ID] = record.Status
+		for _, record := range records {
+			statusByID[record.ID] = types.ActivityStatus(record.Status)
+		}
 	}
 	// A successful activity proves only that target, never the entire batch.
 	targets := make([]types.TargetOutcome, 0, len(run.Outcome.Targets))
@@ -691,16 +690,13 @@ func (s *JobService) reconcileRun(ctx context.Context, run types.SchedulerRun) (
 			targets = append(targets, target)
 			continue
 		}
-		if target.ActivityID == "" {
+		status, found := statusByID[target.ActivityID]
+		if !found {
 			return types.SchedulerOutcome{
 				Status:  types.RunStatusFailed,
 				Message: "Interrupted operation has no confirmed outcome",
 				Targets: slices.Concat(targets, run.Outcome.Targets[index:]),
 			}, nil
-		}
-		status, found := statusByID[target.ActivityID]
-		if !found {
-			return types.SchedulerOutcome{Status: types.RunStatusFailed}, gorm.ErrRecordNotFound
 		}
 		if status != types.ActivityStatusSuccess {
 			return types.SchedulerOutcome{

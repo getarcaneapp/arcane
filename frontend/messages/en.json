@@ -275,7 +275,7 @@
   "log_download_tooltip": "Downloads every log line Docker still keeps for this container, ignoring the search, tail, and parsed settings.",
   "common_logout": "Logout",
   "common_redeploy": "Redeploy",
-  "common_redeploy_disabled_arcane_self": "Managed by Arcane; use Settings > Updates.",
+  "common_redeploy_disabled_arcane_self": "Managed by Arcane; use the Updates page.",
   "common_use_template": "Use Template",
   "maintenance": "Maintenance",
   "prune_options_title": "Prune Options",
@@ -3748,7 +3748,7 @@
   "backup_state": "Backup state",
   "backup_completed": "Backup completed",
   "destination_folder": "Destination folder",
-  "destination_folder_description": "Folder in the repository that receives this project's files.",
+  "destination_folder_description": "Folder in the repository that receives this project's files. Use . for the repository root.",
   "destination_folder_locked": "To move the backup somewhere else, disconnect it and connect it again.",
   "destination_folder_required": "Destination folder is required",
   "included_files": "Included files",
@@ -5663,5 +5663,13 @@
   "risk_score_alert": "Risk Score Alert",
   "risk_score_alert_description": "Notify when the risk score reaches its threshold after a scheduled vulnerability scan",
   "risk_score_threshold": "Risk Score Threshold",
-  "risk_score_threshold_description": "Alert when the risk score is at or above this value after a scheduled scan. It alerts again only after the score has dropped below it. Set 0 to turn off."
+  "risk_score_threshold_description": "Alert when the risk score is at or above this value after a scheduled scan. It alerts again only after the score has dropped below it. Set 0 to turn off.",
+  "check_unused_images": "Check unused images",
+  "check_unused_images_description": "Also check images for updates if nothing uses them.",
+  "rustic_image_registry_label": "Rustic Image Registry",
+  "rustic_image_registry_description": "Registry used to pull the Rustic image that runs backups and restores.",
+  "rustic_image_version": "Rustic Image Version",
+  "always_pull_rustic_image": "Always Pull Rustic Image",
+  "prune_internal_images": "Prune internal images",
+  "prune_internal_images_description": "Let every prune remove the images Arcane uses for its own work, such as volume helpers and backups. Arcane pulls them again when it needs them."
 }

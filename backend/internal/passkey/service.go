@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/base32"
 	"encoding/base64"
@@ -24,8 +23,6 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 
@@ -193,21 +190,9 @@ func (u *webAuthnUser) WebAuthnCredentials() []webauthn.Credential {
 	return u.credentials
 }
 
-func (s *PasskeyService) loadWebAuthnUser(ctx context.Context, userID string) (*webAuthnUser, error) {
-	if strings.TrimSpace(userID) == "" {
-		return nil, ErrPasskeyTransaction
-	}
-
-	var user database.User
-	if err := s.db.WithContext(ctx).Where("id = ?", userID).First(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrPasskeyTransaction
-		}
-		return nil, fmt.Errorf("failed to load passkey user: %w", err)
-	}
-
-	var rows []Passkey
-	if err := s.db.WithContext(ctx).Where("user_id = ? AND rp_id = ?", user.ID, s.rpID).Order("created_at ASC").Find(&rows).Error; err != nil {
+func (s *PasskeyService) loadWebAuthnUser(ctx context.Context, db *database.Queries, user database.User) (*webAuthnUser, error) {
+	rows, err := db.ListPasskeys(ctx, database.ListPasskeysParams{UserID: user.ID, RpID: s.rpID}) //exhaustruct:enforce
+	if err != nil {
 		return nil, fmt.Errorf("failed to load passkeys: %w", err)
 	}
 
@@ -221,7 +206,7 @@ func (s *PasskeyService) loadWebAuthnUser(ctx context.Context, userID string) (*
 	return &webAuthnUser{model: user, credentials: credentials, credentialModelIDs: credentialModelIDs}, nil
 }
 
-func credentialFromModel(row Passkey) webauthn.Credential {
+func credentialFromModel(row database.Passkey) webauthn.Credential {
 	transports := make([]protocol.AuthenticatorTransport, len(row.Transports))
 	for i, transport := range row.Transports {
 		transports[i] = protocol.AuthenticatorTransport(transport)
@@ -236,21 +221,21 @@ func credentialFromModel(row Passkey) webauthn.Credential {
 	return webauthn.Credential{
 		ID:                append([]byte(nil), row.CredentialID...),
 		PublicKey:         append([]byte(nil), row.PublicKey...),
-		AttestationType:   row.AttestationType,
-		AttestationFormat: row.AttestationFormat,
+		AttestationType:   kit.FromPtr(row.AttestationType),
+		AttestationFormat: kit.FromPtr(row.AttestationFormat),
 		Transport:         transports,
 		Flags:             flags,
 		Authenticator: webauthn.Authenticator{
-			AAGUID:       append([]byte(nil), row.AAGUID...),
+			AAGUID:       append([]byte(nil), row.Aaguid...),
 			SignCount:    row.SignCount,
 			CloneWarning: row.CloneWarning,
-			Attachment:   protocol.AuthenticatorAttachment(row.AuthenticatorAttachment),
+			Attachment:   protocol.AuthenticatorAttachment(kit.FromPtr(row.AuthenticatorAttachment)),
 		},
 		Attestation: webauthn.CredentialAttestation{
-			ClientDataJSON:     append([]byte(nil), row.AttestationClientDataJSON...),
+			ClientDataJSON:     append([]byte(nil), row.AttestationClientDataJson...),
 			ClientDataHash:     append([]byte(nil), row.AttestationClientDataHash...),
 			AuthenticatorData:  append([]byte(nil), row.AttestationAuthenticatorData...),
-			PublicKeyAlgorithm: row.AttestationPublicKeyAlgorithm,
+			PublicKeyAlgorithm: kit.FromPtr(row.AttestationPublicKeyAlgorithm),
 			Object:             append([]byte(nil), row.AttestationObject...),
 		},
 	}
@@ -261,11 +246,8 @@ func (s *PasskeyService) LoginAvailable(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	credentials := s.db.WithContext(ctx).Model(&Passkey{}).Select("1").
-		Joins("JOIN users ON users.id = passkeys.user_id").
-		Where("passkeys.rp_id = ?", s.rpID)
-	var available bool
-	if err := s.db.WithContext(ctx).Raw("SELECT EXISTS (?)", credentials).Scan(&available).Error; err != nil {
+	available, err := s.db.PasskeyLoginAvailable(ctx, s.rpID)
+	if err != nil {
 		return false, fmt.Errorf("failed to check passkey login availability: %w", err)
 	}
 	return available, nil
@@ -284,7 +266,7 @@ func (s *PasskeyService) BeginPasskeyLogin(ctx context.Context) (*PasskeyChallen
 		return nil, fmt.Errorf("failed to begin passkey login: %w", err)
 	}
 
-	ceremony, err := s.createCeremony(ctx, passkeyCeremonyPurposeLogin, nil, nil, nil, localSession)
+	ceremony, err := s.createCeremony(ctx, s.db.Queries, passkeyCeremonyPurposeLogin, nil, nil, nil, localSession)
 	if err != nil {
 		return nil, err
 	}
@@ -302,12 +284,18 @@ func (s *PasskeyService) BeginMFAAuthentication(ctx context.Context, user *datab
 	}
 	checkedPassword := kit.Ternary(source == sessionInternal.UserSessionSourceLocal, new(kit.SHA256Hex(user.PasswordHash)), nil)
 	transaction := newAuthTransaction(user.ID, authTransactionKindMFA, source, meta, nil, checkedPassword)
-	if createMFATransactionErr := s.db.WithContext(ctx).Create(transaction).Error; createMFATransactionErr != nil {
-		return nil, fmt.Errorf("failed to create MFA transaction: %w", createMFATransactionErr)
-	}
-	challenge, err := s.beginMFAForTransaction(ctx, transaction)
+	var challenge *types.MFAChallenge
+	err := s.db.InTx(ctx, func(tx *database.Queries) (err error) {
+		if _, lockErr := tx.GetUserIDForUpdate(ctx, user.ID); lockErr != nil {
+			return fmt.Errorf("failed to lock user for MFA: %w", lockErr)
+		}
+		if createErr := tx.CreateAuthTransaction(ctx, database.CreateAuthTransactionParams(*transaction)); createErr != nil {
+			return fmt.Errorf("failed to create MFA transaction: %w", createErr)
+		}
+		challenge, err = s.beginMFAInTx(ctx, tx, transaction)
+		return err
+	})
 	if err != nil {
-		_ = s.db.WithContext(ctx).Delete(transaction).Error
 		return nil, err
 	}
 	return challenge, nil
@@ -320,24 +308,37 @@ func (s *PasskeyService) BeginMFAForTransaction(ctx context.Context, transaction
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	transaction, err := s.loadPendingTransaction(ctx, transactionID, authTransactionKindMFA)
+	transaction, err := loadPendingTransaction(ctx, s.db.Queries, transactionID, authTransactionKindMFA)
 	if err != nil {
 		return nil, err
 	}
-	return s.beginMFAForTransaction(ctx, transaction)
+	var challenge *types.MFAChallenge
+	err = s.db.InTx(ctx, func(tx *database.Queries) (err error) {
+		if _, lockErr := tx.GetUserIDForUpdate(ctx, transaction.UserID); lockErr != nil {
+			return fmt.Errorf("failed to lock user for MFA: %w", lockErr)
+		}
+		// A transaction has one active assertion at a time. Replacing an older
+		// pending ceremony prevents a client from accumulating reusable challenges.
+		if deleteErr := tx.DeleteTransactionCeremonies(ctx, &transaction.ID); deleteErr != nil {
+			return fmt.Errorf("failed to replace MFA ceremony: %w", deleteErr)
+		}
+		challenge, err = s.beginMFAInTx(ctx, tx, transaction)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return challenge, nil
 }
 
-func (s *PasskeyService) beginMFAForTransaction(ctx context.Context, transaction *AuthTransaction) (*types.MFAChallenge, error) {
-	if transaction == nil {
-		return nil, ErrPasskeyTransaction
-	}
-	adapter, err := s.loadWebAuthnUser(ctx, transaction.UserID)
+func (s *PasskeyService) beginMFAInTx(ctx context.Context, tx *database.Queries, transaction *database.AuthTransaction) (*types.MFAChallenge, error) {
+	adapter, err := s.loadWebAuthnUser(ctx, tx, database.User{ID: transaction.UserID})
 	if err != nil {
 		return nil, err
 	}
-	totpEnrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), transaction.UserID)
+	totpEnrolled, err := tx.HasTOTP(ctx, transaction.UserID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to check authenticator: %w", err)
 	}
 	if s.initErr != nil || len(adapter.credentials) == 0 {
 		if !totpEnrolled {
@@ -350,20 +351,13 @@ func (s *PasskeyService) beginMFAForTransaction(ctx context.Context, transaction
 			ExpiresAt:     transaction.ExpiresAt,
 		}, nil
 	}
-	// A transaction has one active assertion at a time. Replacing an older
-	// pending ceremony prevents a client from accumulating reusable challenges.
-	if invalidateMFACeremoniesErr := s.db.WithContext(ctx).
-		Where("auth_transaction_id = ? AND purpose = ? AND consumed_at IS NULL", transaction.ID, passkeyCeremonyPurposeMFA).
-		Delete(&PasskeyCeremony{}).Error; invalidateMFACeremoniesErr != nil {
-		return nil, fmt.Errorf("failed to replace MFA ceremony: %w", invalidateMFACeremoniesErr)
-	}
 
 	assertion, webSession, err := s.webAuthn.BeginLogin(adapter, webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin MFA passkey ceremony: %w", err)
 	}
 
-	ceremony, err := s.createCeremony(ctx, passkeyCeremonyPurposeMFA, new(transaction.UserID), nil, new(transaction.ID), webSession)
+	ceremony, err := s.createCeremony(ctx, tx, passkeyCeremonyPurposeMFA, &transaction.UserID, nil, &transaction.ID, webSession)
 	if err != nil {
 		return nil, err
 	}
@@ -386,41 +380,46 @@ func (s *PasskeyService) BeginStepUp(ctx context.Context, userID, sessionID stri
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.ensureActiveSession(ctx, userID, sessionID); err != nil {
-		return nil, err
-	}
 
-	adapter, err := s.loadWebAuthnUser(ctx, userID)
+	var challenge *PasskeyChallenge
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, err := tx.GetUserIDForUpdate(ctx, userID); err != nil {
+			return fmt.Errorf("failed to lock user for step-up: %w", err)
+		}
+		if err := ensureActiveSession(ctx, tx, userID, sessionID); err != nil {
+			return err
+		}
+		adapter, err := s.loadWebAuthnUser(ctx, tx, database.User{ID: userID})
+		if err != nil {
+			return err
+		}
+		if len(adapter.credentials) == 0 {
+			return ErrPasskeyNoCredential
+		}
+		assertion, localSession, err := s.webAuthn.BeginLogin(adapter, webauthn.WithUserVerification(protocol.VerificationRequired))
+		if err != nil {
+			return fmt.Errorf("failed to begin step-up passkey ceremony: %w", err)
+		}
+		transaction := newAuthTransaction(userID, authTransactionKindStepUp, sessionInternal.UserSessionSourceLocal, meta, &sessionID, nil)
+		if createErr := tx.CreateAuthTransaction(ctx, database.CreateAuthTransactionParams(*transaction)); createErr != nil {
+			return fmt.Errorf("failed to create step-up transaction: %w", createErr)
+		}
+		ceremony, err := s.createCeremony(ctx, tx, passkeyCeremonyPurposeStepUp, &userID, &sessionID, &transaction.ID, localSession)
+		if err != nil {
+			return err
+		}
+		challenge = &PasskeyChallenge{
+			CeremonyID:    ceremony.ID,
+			TransactionID: transaction.ID,
+			Options:       assertion.Response,
+			ExpiresAt:     ceremony.ExpiresAt,
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if len(adapter.credentials) == 0 {
-		return nil, ErrPasskeyNoCredential
-	}
-
-	transaction := newAuthTransaction(userID, authTransactionKindStepUp, sessionInternal.UserSessionSourceLocal, meta, &sessionID, nil)
-	if createStepUpTransactionErr := s.db.WithContext(ctx).Create(transaction).Error; createStepUpTransactionErr != nil {
-		return nil, fmt.Errorf("failed to create step-up transaction: %w", createStepUpTransactionErr)
-	}
-
-	assertion, localSession, err := s.webAuthn.BeginLogin(adapter, webauthn.WithUserVerification(protocol.VerificationRequired))
-	if err != nil {
-		_ = s.db.WithContext(ctx).Delete(transaction).Error
-		return nil, fmt.Errorf("failed to begin step-up passkey ceremony: %w", err)
-	}
-
-	ceremony, err := s.createCeremony(ctx, passkeyCeremonyPurposeStepUp, new(userID), &sessionID, new(transaction.ID), localSession)
-	if err != nil {
-		_ = s.db.WithContext(ctx).Delete(transaction).Error
-		return nil, err
-	}
-
-	return &PasskeyChallenge{
-		CeremonyID:    ceremony.ID,
-		TransactionID: transaction.ID,
-		Options:       assertion.Response,
-		ExpiresAt:     ceremony.ExpiresAt,
-	}, nil
+	return challenge, nil
 }
 
 func (s *PasskeyService) BeginRegistration(ctx context.Context, userID, sessionID, stepUpToken string) (*PasskeyChallenge, error) {
@@ -430,46 +429,56 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, userID, sessionI
 	if err := s.sweepCeremonies(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.authorizeEnrollment(ctx, userID, sessionID, stepUpToken); err != nil {
-		return nil, err
-	}
 
-	adapter, err := s.loadWebAuthnUser(ctx, userID)
+	var challenge *PasskeyChallenge
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		user, err := foundUser(tx.GetUserForUpdate(ctx, userID))
+		if err != nil {
+			return err
+		}
+		adapter, err := s.loadWebAuthnUser(ctx, tx, *user)
+		if err != nil {
+			return err
+		}
+		if authorizeErr := authorizeEnrollment(ctx, tx, user, len(adapter.credentials), sessionID, stepUpToken); authorizeErr != nil {
+			return authorizeErr
+		}
+		creation, localSession, err := s.webAuthn.BeginRegistration(
+			adapter,
+			webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()),
+			webauthn.WithExclusions(webauthn.Credentials(adapter.credentials).CredentialDescriptors()),
+			webauthn.WithExtensions(webauthn.WithExtensionCredProps()),
+			webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
+		)
+		if err != nil {
+			return fmt.Errorf("failed to begin passkey registration: %w", err)
+		}
+		ceremony, err := s.createCeremony(ctx, tx, passkeyCeremonyPurposeRegistration, &userID, &sessionID, nil, localSession)
+		if err != nil {
+			return err
+		}
+		challenge = &PasskeyChallenge{CeremonyID: ceremony.ID, Options: creation.Response, ExpiresAt: ceremony.ExpiresAt}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	exclusions := webauthn.Credentials(adapter.credentials).CredentialDescriptors()
-	creation, localSession, err := s.webAuthn.BeginRegistration(
-		adapter,
-		webauthn.WithCredentialParameters(webauthn.CredentialParametersPQCRecommendedL3()),
-		webauthn.WithExclusions(exclusions),
-		webauthn.WithExtensions(webauthn.WithExtensionCredProps()),
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to begin passkey registration: %w", err)
-	}
-
-	ceremony, err := s.createCeremony(ctx, passkeyCeremonyPurposeRegistration, new(userID), &sessionID, nil, localSession)
-	if err != nil {
-		return nil, err
-	}
-
-	return &PasskeyChallenge{CeremonyID: ceremony.ID, Options: creation.Response, ExpiresAt: ceremony.ExpiresAt}, nil
+	return challenge, nil
 }
 
 func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegistrationRequest) (*types.PasskeySummary, error) {
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
-	if err := s.ensureActiveSession(ctx, req.UserID, req.SessionID); err != nil {
-		return nil, err
-	}
 	if len(req.Payload) == 0 || len(req.Payload) > maxPasskeyPayloadBytes {
 		return nil, ErrPasskeyResponse
 	}
 
-	ceremony, err := s.consumeCeremony(ctx, req.CeremonyID, passkeyCeremonyPurposeRegistration)
+	ceremony, err := usableCeremony(s.db.ConsumePasskeyCeremony(ctx, database.ConsumePasskeyCeremonyParams{ //exhaustruct:enforce
+		Now:     new(time.Now().UTC()),
+		ID:      req.CeremonyID,
+		Purpose: passkeyCeremonyPurposeRegistration,
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -481,15 +490,11 @@ func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegis
 	if unmarshalErr := json.Unmarshal([]byte(ceremony.SessionData), &localSession); unmarshalErr != nil {
 		return nil, ErrPasskeyCeremony
 	}
-	adapter, err := s.loadWebAuthnUser(ctx, req.UserID)
-	if err != nil {
-		return nil, err
-	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(req.Payload)
 	if err != nil {
 		return nil, ErrPasskeyResponse
 	}
-	credential, err := s.webAuthn.CreateCredential(adapter, localSession, parsed)
+	credential, err := s.webAuthn.CreateCredential(&webAuthnUser{model: database.User{ID: req.UserID}}, localSession, parsed)
 	if err != nil {
 		return nil, ErrPasskeyResponse
 	}
@@ -501,12 +506,24 @@ func (s *PasskeyService) FinishRegistration(ctx context.Context, req FinishRegis
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.persistCredential(ctx, req.UserID, credential, req.Name)
+
+	var row *database.Passkey
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, lockErr := tx.GetUserIDForUpdate(ctx, req.UserID); lockErr != nil {
+			return fmt.Errorf("failed to lock user for passkey registration: %w", lockErr)
+		}
+		if sessionErr := ensureActiveSession(ctx, tx, req.UserID, req.SessionID); sessionErr != nil {
+			return sessionErr
+		}
+		if discardErr := discardEnrollments(ctx, tx, ceremony); discardErr != nil {
+			return discardErr
+		}
+		var persistErr error
+		row, persistErr = s.persistCredential(ctx, tx, req.UserID, credential, req.Name)
+		return persistErr
+	})
 	if err != nil {
 		return nil, err
-	}
-	if discardErr := discardPendingEnrollments(s.db.WithContext(ctx), req.UserID); discardErr != nil {
-		return nil, discardErr
 	}
 	summary := passkeySummary(*row)
 	return &summary, nil
@@ -520,7 +537,11 @@ func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID stri
 		return nil, ErrPasskeyResponse
 	}
 
-	ceremony, err := s.consumeCeremony(ctx, ceremonyID, passkeyCeremonyPurposeLogin)
+	ceremony, err := usableCeremony(s.db.ConsumePasskeyCeremony(ctx, database.ConsumePasskeyCeremonyParams{ //exhaustruct:enforce
+		Now:     new(time.Now().UTC()),
+		ID:      ceremonyID,
+		Purpose: passkeyCeremonyPurposeLogin,
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -537,7 +558,11 @@ func (s *PasskeyService) FinishPasskeyLogin(ctx context.Context, ceremonyID stri
 
 	var resolved *webAuthnUser
 	user, credential, err := s.webAuthn.ValidatePasskeyLogin(func(_, userHandle []byte) (webauthn.User, error) {
-		adapter, lookupErr := s.loadWebAuthnUser(ctx, string(userHandle))
+		found, lookupErr := foundUser(s.db.GetUser(ctx, string(userHandle)))
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		adapter, lookupErr := s.loadWebAuthnUser(ctx, s.db.Queries, *found)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
@@ -572,7 +597,7 @@ func (s *PasskeyService) FinishMobilePasskeyLogin(ctx context.Context, ceremonyI
 	}
 
 	transaction := newAuthTransaction(user.ID, authTransactionKindMobilePasskey, sessionInternal.UserSessionSourcePasskey, types.SessionMeta{}, nil, &codeChallenge)
-	if createMobileTransactionErr := s.db.WithContext(ctx).Create(transaction).Error; createMobileTransactionErr != nil {
+	if createMobileTransactionErr := s.db.CreateAuthTransaction(ctx, database.CreateAuthTransactionParams(*transaction)); createMobileTransactionErr != nil {
 		return nil, fmt.Errorf("failed to create mobile passkey transaction: %w", createMobileTransactionErr)
 	}
 	return &types.MobilePasskeyCompletion{TransactionID: transaction.ID, ExpiresAt: transaction.ExpiresAt}, nil
@@ -587,37 +612,17 @@ func (s *PasskeyService) ExchangeMobilePasskeyLogin(ctx context.Context, transac
 		return nil, err
 	}
 
-	var transaction AuthTransaction
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if loadMobileTransactionErr := tx.Where(
-			"id = ? AND kind = ? AND status = ? AND secret_hash = ? AND expires_at > ?",
-			transactionID,
-			authTransactionKindMobilePasskey,
-			authTransactionPending,
-			codeChallenge,
-			time.Now(),
-		).First(
-			&transaction,
-		).Error; loadMobileTransactionErr != nil {
-			if errors.Is(loadMobileTransactionErr, gorm.ErrRecordNotFound) {
-				return ErrPasskeyTransaction
-			}
-			return fmt.Errorf("failed to load mobile passkey transaction: %w", loadMobileTransactionErr)
-		}
-
-		now := time.Now()
-		result := tx.Model(&AuthTransaction{}).
-			Where("id = ? AND status = ? AND expires_at > ?", transaction.ID, authTransactionPending, now).
-			Updates(map[string]any{"status": authTransactionCompleted, "completed_at": now, "updated_at": now})
-		if result.Error != nil {
-			return fmt.Errorf("failed to complete mobile passkey transaction: %w", result.Error)
-		}
-		return kit.Ternary[error](result.RowsAffected != 1, ErrPasskeyTransaction, nil)
-	})
+	transaction, err := loadPendingTransaction(ctx, s.db.Queries, transactionID, authTransactionKindMobilePasskey)
 	if err != nil {
 		return nil, err
 	}
-	localUser, err := s.loadUserModel(ctx, transaction.UserID)
+	if kit.FromPtr(transaction.SecretHash) != codeChallenge {
+		return nil, ErrPasskeyTransaction
+	}
+	if completeErr := completeTransaction(ctx, s.db.Queries, transaction, transaction.SecretHash); completeErr != nil {
+		return nil, completeErr
+	}
+	localUser, err := foundUser(s.db.GetUser(ctx, transaction.UserID))
 	if err != nil {
 		return nil, err
 	}
@@ -628,18 +633,18 @@ func (s *PasskeyService) ExchangeMobilePasskeyLogin(ctx context.Context, transac
 }
 
 func (s *PasskeyService) FinishMFA(ctx context.Context, transactionID string, payload []byte) (*AuthenticationCompletion, error) {
-	transaction, err := s.loadPendingTransaction(ctx, transactionID, authTransactionKindMFA)
+	transaction, err := loadPendingTransaction(ctx, s.db.Queries, transactionID, authTransactionKindMFA)
 	if err != nil {
 		return nil, err
 	}
-	user, err := s.finishKnownUserAssertion(ctx, transaction, passkeyCeremonyPurposeMFA, payload)
+	user, err := s.finishKnownUserAssertion(ctx, transaction, payload)
 	if err != nil {
 		return nil, err
 	}
 	if transaction.SecretHash != nil && *transaction.SecretHash != kit.SHA256Hex(user.PasswordHash) {
 		return nil, ErrPasskeyTransaction
 	}
-	if completeTransactionErr := s.completeTransaction(ctx, transaction.ID); completeTransactionErr != nil {
+	if completeTransactionErr := completeTransaction(ctx, s.db.Queries, transaction, transaction.SecretHash); completeTransactionErr != nil {
 		return nil, completeTransactionErr
 	}
 
@@ -657,45 +662,29 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 		return nil, ErrPasskeyRecoveryCode
 	}
 
-	hash := kit.SHA256Hex(normalized)
-	var transaction AuthTransaction
-	var owner database.User
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(
-			clause.Locking{
-				Strength: "UPDATE",
-			},
-		).Where(
-			"id = ? AND kind = ? AND status = ? AND expires_at > ?",
-			transactionID,
-			authTransactionKindMFA,
-			authTransactionPending,
-			time.Now(),
-		).First(
-			&transaction,
-		).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrPasskeyTransaction
-			}
-			return fmt.Errorf("failed to lock MFA transaction: %w", err)
+	var transaction *database.AuthTransaction
+	var owner *database.User
+	err := s.db.InTx(ctx, func(tx *database.Queries) (err error) {
+		if transaction, err = loadPendingTransaction(ctx, tx, transactionID, authTransactionKindMFA); err != nil {
+			return err
 		}
-		var recoveryCodes []PasskeyRecoveryCode
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND used_at IS NULL", transaction.UserID).Find(&recoveryCodes).Error; err != nil {
-			return fmt.Errorf("failed to load recovery codes: %w", err)
+		if completeErr := completeTransaction(ctx, tx, transaction, transaction.SecretHash); completeErr != nil {
+			return completeErr
 		}
-
-		var matched *PasskeyRecoveryCode
-		for i := range recoveryCodes {
-			if subtle.ConstantTimeCompare([]byte(recoveryCodes[i].CodeHash), []byte(hash)) == 1 {
-				matched = &recoveryCodes[i]
-				break
-			}
+		now := time.Now().UTC()
+		consumed, err := tx.ConsumeRecoveryCode(ctx, database.ConsumeRecoveryCodeParams{ //exhaustruct:enforce
+			Now:      &now,
+			UserID:   transaction.UserID,
+			CodeHash: kit.SHA256Hex(normalized),
+		})
+		if err != nil {
+			return fmt.Errorf("failed to consume recovery code: %w", err)
 		}
-		if matched == nil {
+		if consumed != 1 {
 			return ErrPasskeyRecoveryCode
 		}
-		if err := tx.Where("id = ?", transaction.UserID).First(&owner).Error; err != nil {
-			return fmt.Errorf("failed to load user: %w", err)
+		if owner, err = foundUser(tx.GetUser(ctx, transaction.UserID)); err != nil {
+			return err
 		}
 		if owner.Disabled {
 			return common.ErrUserDisabled
@@ -703,89 +692,97 @@ func (s *PasskeyService) FinishRecoveryCode(ctx context.Context, transactionID, 
 		if transaction.SecretHash != nil && *transaction.SecretHash != kit.SHA256Hex(owner.PasswordHash) {
 			return ErrPasskeyTransaction
 		}
-		now := time.Now()
-		result := tx.Model(&PasskeyRecoveryCode{}).
-			Where("id = ? AND used_at IS NULL", matched.ID).
-			Updates(map[string]any{"used_at": now, "updated_at": now})
-		if result.Error != nil {
-			return fmt.Errorf("failed to consume recovery code: %w", result.Error)
+		if !time.Now().Before(transaction.ExpiresAt) {
+			return ErrPasskeyTransaction
 		}
-		if result.RowsAffected != 1 {
-			return ErrPasskeyRecoveryCode
-		}
-		now = time.Now()
-		result = tx.Model(&AuthTransaction{}).
-			Where("id = ? AND status = ? AND expires_at > ?", transaction.ID, authTransactionPending, now).
-			Updates(map[string]any{"status": authTransactionCompleted, "completed_at": now, "updated_at": now})
-		if result.Error != nil {
-			return fmt.Errorf("failed to complete MFA transaction: %w", result.Error)
-		}
-		return kit.Ternary[error](result.RowsAffected != 1, ErrPasskeyTransaction, nil)
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	return &AuthenticationCompletion{
-		User:   &owner,
-		Meta:   transactionSessionMeta(&transaction, sessionInternal.RecoveryCodeMFAMethod, &now),
+		User:   owner,
+		Meta:   transactionSessionMeta(transaction, sessionInternal.RecoveryCodeMFAMethod, &now),
 		Source: transaction.Source,
 	}, nil
 }
 
 func (s *PasskeyService) FinishStepUp(ctx context.Context, transactionID, sessionID string, payload []byte) (*types.StepUpGrant, error) {
-	transaction, err := s.loadPendingTransaction(ctx, transactionID, authTransactionKindStepUp)
+	transaction, err := loadPendingTransaction(ctx, s.db.Queries, transactionID, authTransactionKindStepUp)
 	if err != nil {
 		return nil, err
 	}
 	if kit.PointerToOption(transaction.SessionID) != kit.Some(sessionID) {
 		return nil, ErrPasskeyTransaction
 	}
-	if ensureActiveSessionErr := s.ensureActiveSession(ctx, transaction.UserID, sessionID); ensureActiveSessionErr != nil {
+	if ensureActiveSessionErr := ensureActiveSession(ctx, s.db.Queries, transaction.UserID, sessionID); ensureActiveSessionErr != nil {
 		return nil, ensureActiveSessionErr
 	}
-	if _, finishKnownUserAssertionErr := s.finishKnownUserAssertion(ctx, transaction, passkeyCeremonyPurposeStepUp, payload); finishKnownUserAssertionErr != nil {
+	if _, finishKnownUserAssertionErr := s.finishKnownUserAssertion(ctx, transaction, payload); finishKnownUserAssertionErr != nil {
 		return nil, finishKnownUserAssertionErr
 	}
-	return s.issueStepUpGrant(ctx, transaction.ID)
+	token := kit.RandomString(43)
+	if completeErr := completeTransaction(ctx, s.db.Queries, transaction, new(kit.SHA256Hex(token))); completeErr != nil {
+		return nil, completeErr
+	}
+	return &types.StepUpGrant{Token: token, ExpiresAt: transaction.ExpiresAt}, nil
 }
 
 func (s *PasskeyService) CreatePasswordStepUpGrant(ctx context.Context, userID, sessionID string) (*types.StepUpGrant, error) {
-	if err := s.ensureActiveSession(ctx, userID, sessionID); err != nil {
+	if err := ensureActiveSession(ctx, s.db.Queries, userID, sessionID); err != nil {
 		return nil, err
 	}
 	return s.createStepUpGrant(ctx, userID, sessionID)
 }
 
 func (s *PasskeyService) createStepUpGrant(ctx context.Context, userID, sessionID string) (*types.StepUpGrant, error) {
-	transaction := newAuthTransaction(userID, authTransactionKindStepUp, sessionInternal.UserSessionSourceLocal, types.SessionMeta{}, &sessionID, nil)
-	if err := s.db.WithContext(ctx).Create(transaction).Error; err != nil {
-		return nil, fmt.Errorf("failed to create step-up transaction: %w", err)
+	token := kit.RandomString(43)
+	now := time.Now().UTC()
+	expiresAt := now.Add(passkeyStepUpTTL)
+	if err := s.db.CreateAuthTransaction(ctx, database.CreateAuthTransactionParams{ //exhaustruct:enforce
+		ID:          uuid.New().String(),
+		Kind:        authTransactionKindStepUp,
+		UserID:      userID,
+		SessionID:   &sessionID,
+		Source:      sessionInternal.UserSessionSourceLocal,
+		UserAgent:   nil,
+		IpAddress:   nil,
+		SecretHash:  new(kit.SHA256Hex(token)),
+		Status:      authTransactionCompleted,
+		ExpiresAt:   expiresAt,
+		CompletedAt: &now,
+		CreatedAt:   now,
+		UpdatedAt:   &now,
+	}); err != nil {
+		return nil, fmt.Errorf("failed to store step-up grant: %w", err)
 	}
-	return s.issueStepUpGrant(ctx, transaction.ID)
+	return &types.StepUpGrant{Token: token, ExpiresAt: expiresAt}, nil
 }
 
-func (s *PasskeyService) VerifyStepUpToken(ctx context.Context, userID, sessionID, token string) error {
-	token = strings.TrimSpace(token)
-	if token == "" || strings.TrimSpace(userID) == "" || strings.TrimSpace(sessionID) == "" {
+func verifyStepUpToken(ctx context.Context, db *database.Queries, userID, sessionID, token string) error {
+	grant, err := db.GetStepUpGrant(ctx, database.GetStepUpGrantParams{ //exhaustruct:enforce
+		UserID:     userID,
+		SessionID:  &sessionID,
+		Kind:       authTransactionKindStepUp,
+		Status:     authTransactionCompleted,
+		SecretHash: new(kit.SHA256Hex(strings.TrimSpace(token))),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrPasskeyStepUpRequired
 	}
-	if err := s.ensureActiveSession(ctx, userID, sessionID); err != nil {
-		return err
-	}
-	hash := kit.SHA256Hex(token)
-	var count int64
-	if err := s.db.WithContext(ctx).Model(&AuthTransaction{}).
-		Where("user_id = ? AND session_id = ? AND kind = ? AND status = ? AND secret_hash = ? AND expires_at > ?", userID, sessionID, authTransactionKindStepUp, authTransactionCompleted, hash, time.Now()).
-		Count(&count).Error; err != nil {
+	if err != nil {
 		return fmt.Errorf("failed to verify step-up grant: %w", err)
 	}
-	return kit.Ternary[error](count != 1, ErrPasskeyStepUpRequired, nil)
+	if !time.Now().Before(grant.ExpiresAt) || sessionInternal.ValidateActive(&grant.UserSession) != nil {
+		return ErrPasskeyStepUpRequired
+	}
+	return nil
 }
 
 func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]types.PasskeySummary, error) {
-	var rows []Passkey
-	if err := s.db.WithContext(ctx).Where("user_id = ? AND rp_id = ?", userID, s.rpID).Order("created_at ASC").Find(&rows).Error; err != nil {
+	rows, err := s.db.ListPasskeys(ctx, database.ListPasskeysParams{UserID: userID, RpID: s.rpID}) //exhaustruct:enforce
+	if err != nil {
 		return nil, fmt.Errorf("failed to list passkeys: %w", err)
 	}
 	result := make([]types.PasskeySummary, len(rows))
@@ -796,28 +793,20 @@ func (s *PasskeyService) ListPasskeys(ctx context.Context, userID string) ([]typ
 }
 
 func (s *PasskeyService) GetCapabilities(ctx context.Context, userID string, oidcEnabled bool) (*types.PasskeyCapabilities, error) {
-	user, err := s.loadUserModel(ctx, userID)
+	factors, err := s.loadFactors(ctx, s.db.Queries, userID)
 	if err != nil {
 		return nil, err
 	}
-	passkeyCount, err := s.countPasskeys(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	totpEnrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), userID)
-	if err != nil {
-		return nil, err
-	}
-	hasPassword := strings.TrimSpace(user.PasswordHash) != ""
-	hasOIDC := oidcEnabled && strings.TrimSpace(kit.FromPtr(user.OidcSubjectID)) != ""
+	hasPassword := strings.TrimSpace(factors.PasswordHash) != ""
+	hasOIDC := oidcEnabled && strings.TrimSpace(kit.FromPtr(factors.OidcSubjectID)) != ""
 	return &types.PasskeyCapabilities{
-		PasskeyMFAEnabled:          user.PasskeyMfaEnabled,
-		PasskeyCount:               passkeyCount,
+		PasskeyMFAEnabled:          factors.PasskeyMfaEnabled,
+		PasskeyCount:               int(factors.Passkeys),
 		HasLocalPassword:           hasPassword,
 		HasOIDCFallback:            hasOIDC,
-		CanEnrollWithActiveSession: passkeyCount == 0 && !user.PasskeyMfaEnabled,
-		CanDeleteLastPasskey:       passkeyCount == 1 && (!user.PasskeyMfaEnabled || totpEnrolled) && (hasPassword || hasOIDC),
-		RequiresStepUp:             passkeyCount > 0 || user.PasskeyMfaEnabled,
+		CanEnrollWithActiveSession: factors.Passkeys == 0 && !factors.PasskeyMfaEnabled,
+		CanDeleteLastPasskey:       factors.Passkeys == 1 && (!factors.PasskeyMfaEnabled || factors.TotpEnrolled) && (hasPassword || hasOIDC),
+		RequiresStepUp:             factors.Passkeys > 0 || factors.PasskeyMfaEnabled,
 	}, nil
 }
 
@@ -825,27 +814,26 @@ func (s *PasskeyService) RenamePasskey(ctx context.Context, req RenamePasskeyReq
 	if s.initErr != nil {
 		return nil, ErrPasskeyServiceUnavailable
 	}
-	if err := s.VerifyStepUpToken(ctx, req.UserID, req.SessionID, req.StepUpToken); err != nil {
+	if err := verifyStepUpToken(ctx, s.db.Queries, req.UserID, req.SessionID, req.StepUpToken); err != nil {
 		return nil, err
 	}
 	name, err := normalizePasskeyName(req.Name)
 	if err != nil {
 		return nil, err
 	}
-	var row Passkey
-	result := s.db.WithContext(ctx).Where("id = ? AND user_id = ? AND rp_id = ?", req.PasskeyID, req.UserID, s.rpID).First(&row)
-	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+	row, err := s.db.RenamePasskey(ctx, database.RenamePasskeyParams{ //exhaustruct:enforce
+		Name:      name,
+		UpdatedAt: new(time.Now().UTC()),
+		ID:        req.PasskeyID,
+		UserID:    req.UserID,
+		RpID:      s.rpID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrPasskeyNotFound
 	}
-	if result.Error != nil {
-		return nil, fmt.Errorf("failed to load passkey: %w", result.Error)
+	if err != nil {
+		return nil, fmt.Errorf("failed to rename passkey: %w", err)
 	}
-	now := time.Now()
-	if renamePasskeyErr := s.db.WithContext(ctx).Model(&row).Updates(map[string]any{"name": name, "updated_at": now}).Error; renamePasskeyErr != nil {
-		return nil, fmt.Errorf("failed to rename passkey: %w", renamePasskeyErr)
-	}
-	row.Name = name
-	row.UpdatedAt = &now
 	summary := passkeySummary(row)
 	return &summary, nil
 }
@@ -854,91 +842,71 @@ func (s *PasskeyService) DeletePasskey(ctx context.Context, req DeletePasskeyReq
 	if s.initErr != nil {
 		return ErrPasskeyServiceUnavailable
 	}
-	if err := s.VerifyStepUpToken(ctx, req.UserID, req.SessionID, req.StepUpToken); err != nil {
-		return err
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user database.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", req.UserID).First(&user).Error; err != nil {
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, err := tx.GetUserIDForUpdate(ctx, req.UserID); err != nil {
 			return fmt.Errorf("failed to lock user for passkey deletion: %w", err)
 		}
-		var count int64
-		if err := tx.Model(&Passkey{}).Where("user_id = ? AND rp_id = ?", req.UserID, s.rpID).Count(&count).Error; err != nil {
-			return fmt.Errorf("failed to count passkeys: %w", err)
+		if err := verifyStepUpToken(ctx, tx, req.UserID, req.SessionID, req.StepUpToken); err != nil {
+			return err
 		}
-		if user.PasskeyMfaEnabled && count <= 1 {
-			totpEnrolled, err := totpEnrolledInDB(tx, req.UserID)
-			if err != nil {
-				return err
-			}
-			if !totpEnrolled {
+		factors, err := s.loadFactors(ctx, tx, req.UserID)
+		if err != nil {
+			return err
+		}
+		if factors.Passkeys <= 1 {
+			if factors.PasskeyMfaEnabled && !factors.TotpEnrolled {
 				return ErrPasskeyMFAEnabled
 			}
-		}
-		if count <= 1 {
-			hasPassword := strings.TrimSpace(user.PasswordHash) != ""
-			hasOIDC := req.OidcFallbackAllowed && strings.TrimSpace(kit.FromPtr(user.OidcSubjectID)) != ""
+			hasPassword := strings.TrimSpace(factors.PasswordHash) != ""
+			hasOIDC := req.OidcFallbackAllowed && strings.TrimSpace(kit.FromPtr(factors.OidcSubjectID)) != ""
 			if !hasPassword && !hasOIDC {
 				return ErrPasskeyLastCredential
 			}
 		}
-		result := tx.Where("id = ? AND user_id = ? AND rp_id = ?", req.PasskeyID, req.UserID, s.rpID).Delete(&Passkey{})
-		if result.Error != nil {
-			return fmt.Errorf("failed to delete passkey: %w", result.Error)
+		deleted, err := tx.DeletePasskey(ctx, database.DeletePasskeyParams{ID: req.PasskeyID, UserID: req.UserID, RpID: s.rpID}) //exhaustruct:enforce
+		if err != nil {
+			return fmt.Errorf("failed to delete passkey: %w", err)
 		}
-		return kit.Ternary[error](result.RowsAffected != 1, ErrPasskeyNotFound, nil)
+		return kit.Ternary[error](deleted != 1, ErrPasskeyNotFound, nil)
 	})
 }
 
 func (s *PasskeyService) GetMFAStatus(ctx context.Context, userID string) (*types.MFAStatus, error) {
-	user, err := s.loadUserModel(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	passkeyCount, err := s.countPasskeys(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	var recoveryCodes int64
-	if countRecoveryCodesErr := s.db.WithContext(ctx).Model(&PasskeyRecoveryCode{}).Where("user_id = ? AND used_at IS NULL", userID).Count(&recoveryCodes).Error; countRecoveryCodesErr != nil {
-		return nil, fmt.Errorf("failed to count recovery codes: %w", countRecoveryCodesErr)
-	}
-	totpEnrolled, err := totpEnrolledInDB(s.db.WithContext(ctx), userID)
+	factors, err := s.loadFactors(ctx, s.db.Queries, userID)
 	if err != nil {
 		return nil, err
 	}
 	return &types.MFAStatus{
-		Enabled:                user.PasskeyMfaEnabled,
-		TOTPEnabled:            totpEnrolled,
-		PasskeyCount:           passkeyCount,
-		RecoveryCodesRemaining: int(recoveryCodes),
+		Enabled:                factors.PasskeyMfaEnabled,
+		TOTPEnabled:            factors.TotpEnrolled,
+		PasskeyCount:           int(factors.Passkeys),
+		RecoveryCodesRemaining: int(factors.RecoveryCodes),
 	}, nil
 }
 
 func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepUpToken string) ([]string, error) {
-	if err := s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken); err != nil {
-		return nil, err
-	}
 	codes, rows, err := generateRecoveryCodeRows(userID)
 	if err != nil {
 		return nil, err
 	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user database.User
-		if lockMFAUserErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; lockMFAUserErr != nil {
-			return fmt.Errorf("failed to lock user for MFA enable: %w", lockMFAUserErr)
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, lockErr := tx.GetUserIDForUpdate(ctx, userID); lockErr != nil {
+			return fmt.Errorf("failed to lock user for MFA enable: %w", lockErr)
 		}
-		var count int64
-		if countPasskeysErr := tx.Model(&Passkey{}).Where("user_id = ? AND rp_id = ?", userID, s.rpID).Count(&count).Error; countPasskeysErr != nil {
-			return fmt.Errorf("failed to count passkeys for MFA enable: %w", countPasskeysErr)
+		if verifyErr := verifyStepUpToken(ctx, tx, userID, sessionID, stepUpToken); verifyErr != nil {
+			return verifyErr
 		}
-		if count == 0 {
+		factors, loadErr := s.loadFactors(ctx, tx, userID)
+		if loadErr != nil {
+			return loadErr
+		}
+		if factors.Passkeys == 0 {
 			return ErrPasskeyNoCredential
 		}
-		if user.PasskeyMfaEnabled {
+		if factors.PasskeyMfaEnabled {
 			return ErrPasskeyMFAAlreadyEnabled
 		}
-		return enableMFAInTx(tx, userID, rows)
+		return enableMFAInTx(ctx, tx, userID, rows)
 	})
 	if err != nil {
 		return nil, err
@@ -947,49 +915,53 @@ func (s *PasskeyService) EnableMFA(ctx context.Context, userID, sessionID, stepU
 	return codes, nil
 }
 
-func enableMFAInTx(tx *gorm.DB, userID string, recoveryCodes []PasskeyRecoveryCode) error {
-	if err := tx.Model(&database.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", true).Error; err != nil {
+func enableMFAInTx(ctx context.Context, tx *database.Queries, userID string, recoveryCodes []database.CreateRecoveryCodeParams) error {
+	if err := tx.SetUserMFA(ctx, database.SetUserMFAParams{PasskeyMfaEnabled: true, UpdatedAt: new(time.Now().UTC()), ID: userID}); err != nil { //exhaustruct:enforce
 		return fmt.Errorf("failed to enable MFA: %w", err)
 	}
-	if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
+	return replaceRecoveryCodes(ctx, tx, userID, recoveryCodes)
+}
+
+func replaceRecoveryCodes(ctx context.Context, tx *database.Queries, userID string, recoveryCodes []database.CreateRecoveryCodeParams) error {
+	if err := tx.DeleteRecoveryCodes(ctx, userID); err != nil {
 		return fmt.Errorf("failed to replace recovery codes: %w", err)
 	}
-	if err := tx.Create(&recoveryCodes).Error; err != nil {
+	if err := tx.InsertRows(ctx, (*database.Queries).CreateRecoveryCode, recoveryCodes); err != nil {
 		return fmt.Errorf("failed to create recovery codes: %w", err)
 	}
 	return nil
 }
 
-func disableMFAInTx(tx *gorm.DB, userID string) error {
-	if err := tx.Model(&database.User{}).Where("id = ?", userID).Update("passkey_mfa_enabled", false).Error; err != nil {
+func disableMFAInTx(ctx context.Context, tx *database.Queries, userID string) error {
+	if err := tx.SetUserMFA(ctx, database.SetUserMFAParams{PasskeyMfaEnabled: false, UpdatedAt: new(time.Now().UTC()), ID: userID}); err != nil { //exhaustruct:enforce
 		return fmt.Errorf("failed to disable MFA: %w", err)
 	}
-	if err := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; err != nil {
+	if err := tx.DeleteRecoveryCodes(ctx, userID); err != nil {
 		return fmt.Errorf("failed to delete recovery codes: %w", err)
 	}
-	if err := tx.Where("user_id = ?", userID).Delete(&TOTPCredential{}).Error; err != nil {
+	if _, err := tx.DeleteTOTP(ctx, userID); err != nil {
 		return fmt.Errorf("failed to delete authenticator: %w", err)
 	}
 	return nil
 }
 
 func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, stepUpToken string) error {
-	if err := s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken); err != nil {
-		return err
-	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user database.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		user, err := tx.GetUserForUpdate(ctx, userID)
+		if err != nil {
 			return fmt.Errorf("failed to lock user for MFA disable: %w", err)
+		}
+		if verifyErr := verifyStepUpToken(ctx, tx, userID, sessionID, stepUpToken); verifyErr != nil {
+			return verifyErr
 		}
 		if !user.PasskeyMfaEnabled {
 			return ErrPasskeyMFANotEnabled
 		}
-		if err := disableMFAInTx(tx, userID); err != nil {
-			return err
+		if disableErr := disableMFAInTx(ctx, tx, userID); disableErr != nil {
+			return disableErr
 		}
-		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), userID, sessionID); err != nil {
-			return fmt.Errorf("failed to revoke sessions after MFA disable: %w", err)
+		if revokeErr := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, tx, userID, sessionID); revokeErr != nil {
+			return fmt.Errorf("failed to revoke sessions after MFA disable: %w", revokeErr)
 		}
 		return nil
 	})
@@ -1001,28 +973,22 @@ func (s *PasskeyService) DisableMFA(ctx context.Context, userID, sessionID, step
 }
 
 func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, sessionID, stepUpToken string) ([]string, error) {
-	if err := s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken); err != nil {
-		return nil, err
-	}
 	codes, rows, err := generateRecoveryCodeRows(userID)
 	if err != nil {
 		return nil, err
 	}
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user database.User
-		if loadRecoveryUserErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; loadRecoveryUserErr != nil {
-			return fmt.Errorf("failed to load user for recovery code regeneration: %w", loadRecoveryUserErr)
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		user, lockErr := tx.GetUserForUpdate(ctx, userID)
+		if lockErr != nil {
+			return fmt.Errorf("failed to load user for recovery code regeneration: %w", lockErr)
+		}
+		if verifyErr := verifyStepUpToken(ctx, tx, userID, sessionID, stepUpToken); verifyErr != nil {
+			return verifyErr
 		}
 		if !user.PasskeyMfaEnabled {
 			return ErrPasskeyMFANotEnabled
 		}
-		if clearRecoveryCodesErr := tx.Where("user_id = ?", userID).Delete(&PasskeyRecoveryCode{}).Error; clearRecoveryCodesErr != nil {
-			return fmt.Errorf("failed to replace recovery codes: %w", clearRecoveryCodesErr)
-		}
-		if createRecoveryCodesErr := tx.Create(&rows).Error; createRecoveryCodesErr != nil {
-			return fmt.Errorf("failed to create recovery codes: %w", createRecoveryCodesErr)
-		}
-		return nil
+		return replaceRecoveryCodes(ctx, tx, userID, rows)
 	})
 	if err != nil {
 		return nil, err
@@ -1031,24 +997,20 @@ func (s *PasskeyService) RegenerateRecoveryCodes(ctx context.Context, userID, se
 }
 
 func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) error {
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var user database.User
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", userID).First(&user).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrPasskeyTransaction
-			}
-			return fmt.Errorf("failed to load user for MFA reset: %w", err)
-		}
-		if err := disableMFAInTx(tx, userID); err != nil {
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, err := foundUser(tx.GetUserForUpdate(ctx, userID)); err != nil {
 			return err
 		}
-		if err := tx.Where("user_id = ?", userID).Delete(&PasskeyCeremony{}).Error; err != nil {
-			return fmt.Errorf("failed to delete passkey ceremonies: %w", err)
-		}
-		if err := tx.Where("user_id = ?", userID).Delete(&AuthTransaction{}).Error; err != nil {
+		if err := tx.DeleteUserAuthTransactions(ctx, userID); err != nil {
 			return fmt.Errorf("failed to delete authentication transactions: %w", err)
 		}
-		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, database.New(tx.Statement.ConnPool), userID, ""); err != nil {
+		if err := tx.DeleteUserCeremonies(ctx, &userID); err != nil {
+			return fmt.Errorf("failed to delete passkey ceremonies: %w", err)
+		}
+		if err := disableMFAInTx(ctx, tx, userID); err != nil {
+			return err
+		}
+		if err := sessionInternal.RevokeAllUserSessionsExceptInDB(ctx, tx, userID, ""); err != nil {
 			return fmt.Errorf("failed to revoke sessions after MFA reset: %w", err)
 		}
 		return nil
@@ -1060,7 +1022,9 @@ func (s *PasskeyService) ResetMFAForUser(ctx context.Context, userID string) err
 	return nil
 }
 
-func (s *PasskeyService) createCeremony(ctx context.Context, purpose string, userID, sessionID, transactionID *string, localSession *webauthn.SessionData) (*PasskeyCeremony, error) {
+func (s *PasskeyService) createCeremony(
+	ctx context.Context, db *database.Queries, purpose string, userID, sessionID, transactionID *string, localSession *webauthn.SessionData,
+) (*database.PasskeyCeremony, error) {
 	if localSession == nil {
 		return nil, ErrPasskeyCeremony
 	}
@@ -1068,96 +1032,84 @@ func (s *PasskeyService) createCeremony(ctx context.Context, purpose string, use
 	if err != nil {
 		return nil, fmt.Errorf("failed to serialize WebAuthn session: %w", err)
 	}
-	expiresAt := localSession.Expires
-	if expiresAt.IsZero() {
-		expiresAt = time.Now().Add(passkeyCeremonyTTL)
-	}
-	ceremony := &PasskeyCeremony{
+	now := time.Now().UTC()
+	ceremony := &database.PasskeyCeremony{
 		ID:                uuid.New().String(),
 		Purpose:           purpose,
 		UserID:            userID,
 		SessionID:         sessionID,
 		AuthTransactionID: transactionID,
-		RPID:              s.rpID,
+		RpID:              s.rpID,
 		SessionData:       string(serialized),
-		ExpiresAt:         expiresAt,
+		ExpiresAt:         cmp.Or(localSession.Expires, now.Add(passkeyCeremonyTTL)).UTC(),
+		CreatedAt:         now,
+		UpdatedAt:         &now,
 	}
-	if createCeremonyErr := s.db.WithContext(ctx).Create(ceremony).Error; createCeremonyErr != nil {
-		return nil, fmt.Errorf("failed to store passkey ceremony: %w", createCeremonyErr)
+	err = db.CreatePasskeyCeremony(ctx, database.CreatePasskeyCeremonyParams(*ceremony))
+	if database.IsForeignKeyError(err) {
+		return nil, ErrPasskeyTransaction
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to store passkey ceremony: %w", err)
 	}
 	return ceremony, nil
 }
 
 func (s *PasskeyService) sweepCeremonies(ctx context.Context) error {
-	now := time.Now()
-	if err := s.db.WithContext(ctx).
-		Where("expires_at <= ? OR consumed_at IS NOT NULL", now).
-		Delete(&PasskeyCeremony{}).Error; err != nil {
+	now := time.Now().UTC()
+	if err := s.db.DeleteExpiredCeremonies(ctx, now); err != nil {
 		return fmt.Errorf("failed to sweep passkey ceremonies: %w", err)
 	}
-	if err := s.db.WithContext(ctx).
-		Where("expires_at <= ?", now.Add(-24*time.Hour)).
-		Delete(&AuthTransaction{}).Error; err != nil {
+	if err := s.db.DeleteExpiredAuthTransactions(ctx, now.Add(-24*time.Hour)); err != nil {
 		return fmt.Errorf("failed to sweep authentication transactions: %w", err)
 	}
 	return nil
 }
 
-func (s *PasskeyService) consumeCeremony(ctx context.Context, ceremonyID, purpose string) (*PasskeyCeremony, error) {
-	if strings.TrimSpace(ceremonyID) == "" {
-		return nil, ErrPasskeyCeremony
-	}
-	var ceremony PasskeyCeremony
-	now := time.Now()
-	if err := s.db.WithContext(ctx).Where("id = ? AND purpose = ? AND consumed_at IS NULL AND expires_at > ?", ceremonyID, purpose, now).First(&ceremony).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrPasskeyCeremony
-		}
+func usableCeremony(ceremony database.PasskeyCeremony, err error) (*database.PasskeyCeremony, error) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("failed to load passkey ceremony: %w", err)
 	}
-	result := s.db.WithContext(ctx).Model(&PasskeyCeremony{}).
-		Where("id = ? AND purpose = ? AND consumed_at IS NULL AND expires_at > ?", ceremonyID, purpose, now).
-		Updates(map[string]any{"consumed_at": now, "updated_at": now})
-	if result.Error != nil {
-		return nil, fmt.Errorf("failed to consume passkey ceremony: %w", result.Error)
-	}
-	if result.RowsAffected != 1 {
+	if err != nil || !time.Now().Before(ceremony.ExpiresAt) {
 		return nil, ErrPasskeyCeremony
 	}
-	ceremony.ConsumedAt = &now
 	return &ceremony, nil
 }
 
-func (s *PasskeyService) loadPendingTransaction(ctx context.Context, transactionID, kind string) (*AuthTransaction, error) {
-	if strings.TrimSpace(transactionID) == "" {
-		return nil, ErrPasskeyTransaction
-	}
-	var transaction AuthTransaction
-	if err := s.db.WithContext(ctx).Where("id = ? AND kind = ? AND status = ? AND expires_at > ?", transactionID, kind, authTransactionPending, time.Now()).First(&transaction).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrPasskeyTransaction
-		}
+func loadPendingTransaction(ctx context.Context, db *database.Queries, transactionID, kind string) (*database.AuthTransaction, error) {
+	transaction, err := db.GetAuthTransaction(ctx, database.GetAuthTransactionParams{ID: transactionID, Kind: kind, Status: authTransactionPending}) //exhaustruct:enforce
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("failed to load authentication transaction: %w", err)
+	}
+	if err != nil || !time.Now().Before(transaction.ExpiresAt) {
+		return nil, ErrPasskeyTransaction
 	}
 	return &transaction, nil
 }
 
-func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transaction *AuthTransaction, purpose string, payload []byte) (*database.User, error) {
-	if transaction == nil || len(payload) == 0 || len(payload) > maxPasskeyPayloadBytes {
+func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transaction *database.AuthTransaction, payload []byte) (*database.User, error) {
+	if len(payload) == 0 || len(payload) > maxPasskeyPayloadBytes {
 		return nil, ErrPasskeyResponse
 	}
-	ceremony, err := s.consumeCeremony(ctx, s.ceremonyIDForTransaction(ctx, transaction.ID, purpose), purpose)
+	ceremony, err := usableCeremony(s.db.ConsumeTransactionCeremony(ctx, database.ConsumeTransactionCeremonyParams{ //exhaustruct:enforce
+		Now:               new(time.Now().UTC()),
+		AuthTransactionID: &transaction.ID,
+	}))
 	if err != nil {
 		return nil, err
 	}
-	if kit.FromPtr(ceremony.AuthTransactionID) != transaction.ID || kit.PointerToOption(ceremony.UserID) != kit.Some(transaction.UserID) {
+	if kit.PointerToOption(ceremony.UserID) != kit.Some(transaction.UserID) {
 		return nil, ErrPasskeyCeremony
 	}
 	var localSession webauthn.SessionData
 	if unmarshalErr := json.Unmarshal([]byte(ceremony.SessionData), &localSession); unmarshalErr != nil {
 		return nil, ErrPasskeyCeremony
 	}
-	adapter, err := s.loadWebAuthnUser(ctx, transaction.UserID)
+	user, err := foundUser(s.db.GetUser(ctx, transaction.UserID))
+	if err != nil {
+		return nil, err
+	}
+	adapter, err := s.loadWebAuthnUser(ctx, s.db.Queries, *user)
 	if err != nil {
 		return nil, err
 	}
@@ -1170,99 +1122,69 @@ func (s *PasskeyService) finishKnownUserAssertion(ctx context.Context, transacti
 	if err != nil || credential == nil {
 		return nil, ErrPasskeyResponse
 	}
-	if adapter.model.Disabled {
+	if user.Disabled {
 		return nil, common.ErrUserDisabled
 	}
 	if updateCredentialAfterAssertionErr := s.updateCredentialAfterAssertion(ctx, adapter, credential); updateCredentialAfterAssertionErr != nil {
 		return nil, updateCredentialAfterAssertionErr
 	}
-	return &adapter.model, nil
+	return user, nil
 }
 
-func (s *PasskeyService) ceremonyIDForTransaction(ctx context.Context, transactionID, purpose string) string {
-	var ceremony PasskeyCeremony
-	err := s.db.WithContext(ctx).
-		Where("auth_transaction_id = ? AND purpose = ? AND consumed_at IS NULL", transactionID, purpose).
-		Order("created_at DESC").
-		First(&ceremony).Error
-	return kit.Ternary(err != nil, "", ceremony.ID)
-}
-
-func (s *PasskeyService) completeTransaction(ctx context.Context, transactionID string) error {
-	now := time.Now()
-	result := s.db.WithContext(ctx).Model(&AuthTransaction{}).
-		Where("id = ? AND status = ? AND expires_at > ?", transactionID, authTransactionPending, now).
-		Updates(map[string]any{"status": authTransactionCompleted, "completed_at": now, "updated_at": now})
-	if result.Error != nil {
-		return fmt.Errorf("failed to complete authentication transaction: %w", result.Error)
+func completeTransaction(ctx context.Context, db *database.Queries, transaction *database.AuthTransaction, secretHash *string) error {
+	now := time.Now().UTC()
+	if !now.Before(transaction.ExpiresAt) {
+		return ErrPasskeyTransaction
 	}
-	return kit.Ternary[error](result.RowsAffected != 1, ErrPasskeyTransaction, nil)
-}
-
-func (s *PasskeyService) issueStepUpGrant(ctx context.Context, transactionID string) (*types.StepUpGrant, error) {
-	token := kit.RandomString(43)
-	now := time.Now()
-	result := s.db.WithContext(ctx).Model(&AuthTransaction{}).
-		Where("id = ? AND kind = ? AND status = ? AND expires_at > ?", transactionID, authTransactionKindStepUp, authTransactionPending, now).
-		Updates(map[string]any{
-			"status":       authTransactionCompleted,
-			"secret_hash":  kit.SHA256Hex(token),
-			"completed_at": now,
-			"updated_at":   now,
-		})
-	if result.Error != nil {
-		return nil, fmt.Errorf("failed to store step-up grant: %w", result.Error)
+	completed, err := db.CompleteAuthTransaction(ctx, database.CompleteAuthTransactionParams{ //exhaustruct:enforce
+		Completed:  authTransactionCompleted,
+		SecretHash: secretHash,
+		Now:        &now,
+		ID:         transaction.ID,
+		Pending:    authTransactionPending,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to complete authentication transaction: %w", err)
 	}
-	if result.RowsAffected != 1 {
-		return nil, ErrPasskeyTransaction
-	}
-	var transaction AuthTransaction
-	if err := s.db.WithContext(ctx).Where("id = ?", transactionID).First(&transaction).Error; err != nil {
-		return nil, fmt.Errorf("failed to load step-up grant: %w", err)
-	}
-	return &types.StepUpGrant{Token: token, ExpiresAt: transaction.ExpiresAt}, nil
+	return kit.Ternary[error](completed != 1, ErrPasskeyTransaction, nil)
 }
 
 // authorizeEnrollment lets an account without any factor add its first one with just an active session.
-func (s *PasskeyService) authorizeEnrollment(ctx context.Context, userID, sessionID, stepUpToken string) error {
-	count, err := s.countPasskeys(ctx, userID)
-	if err != nil {
-		return err
+func authorizeEnrollment(ctx context.Context, tx *database.Queries, user *database.User, passkeys int, sessionID, stepUpToken string) error {
+	if passkeys == 0 && !user.PasskeyMfaEnabled {
+		return ensureActiveSession(ctx, tx, user.ID, sessionID)
 	}
-	user, err := s.loadUserModel(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if count == 0 && !user.PasskeyMfaEnabled {
-		return s.ensureActiveSession(ctx, userID, sessionID)
-	}
-	return s.VerifyStepUpToken(ctx, userID, sessionID, stepUpToken)
+	return verifyStepUpToken(ctx, tx, user.ID, sessionID, stepUpToken)
 }
 
-// discardPendingEnrollments stops an enrollment that began without step-up from finishing after another factor exists.
-func discardPendingEnrollments(db *gorm.DB, userID string) error {
-	if err := db.Where("user_id = ? AND purpose IN ?", userID, []string{passkeyCeremonyPurposeRegistration, passkeyCeremonyPurposeTOTP}).Delete(&PasskeyCeremony{}).Error; err != nil {
+// discardEnrollments stops an enrollment that began without step-up from finishing after another factor exists.
+func discardEnrollments(ctx context.Context, tx *database.Queries, enrollment *database.PasskeyCeremony) error {
+	discarded, err := tx.DeleteEnrollments(ctx, database.DeleteEnrollmentsParams{ //exhaustruct:enforce
+		UserID:       enrollment.UserID,
+		Registration: passkeyCeremonyPurposeRegistration,
+		Totp:         passkeyCeremonyPurposeTOTP,
+	})
+	if err != nil {
 		return fmt.Errorf("failed to discard pending enrollments: %w", err)
+	}
+	if !slices.Contains(discarded, enrollment.ID) || !time.Now().Before(enrollment.ExpiresAt) {
+		return ErrPasskeyCeremony
 	}
 	return nil
 }
 
-func (s *PasskeyService) loadUserModel(ctx context.Context, userID string) (*database.User, error) {
-	var user database.User
-	if err := s.db.WithContext(ctx).Where("id = ?", userID).First(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrPasskeyTransaction
-		}
+func foundUser(user database.User, err error) (*database.User, error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrPasskeyTransaction
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to load user: %w", err)
 	}
 	return &user, nil
 }
 
-func (s *PasskeyService) ensureActiveSession(ctx context.Context, userID, sessionID string) error {
-	if strings.TrimSpace(userID) == "" || strings.TrimSpace(sessionID) == "" {
-		return ErrPasskeyStepUpRequired
-	}
-	localSession, err := s.db.GetSession(ctx, sessionID)
+func ensureActiveSession(ctx context.Context, db *database.Queries, userID, sessionID string) error {
+	localSession, err := db.GetSession(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrPasskeyStepUpRequired
 	}
@@ -1275,59 +1197,55 @@ func (s *PasskeyService) ensureActiveSession(ctx context.Context, userID, sessio
 	return nil
 }
 
-func (s *PasskeyService) countPasskeys(ctx context.Context, userID string) (int, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).Model(&Passkey{}).Where("user_id = ? AND rp_id = ?", userID, s.rpID).Count(&count).Error; err != nil {
-		return 0, fmt.Errorf("failed to count passkeys: %w", err)
+func (s *PasskeyService) loadFactors(ctx context.Context, db *database.Queries, userID string) (database.GetMFAFactorsRow, error) {
+	factors, err := db.GetMFAFactors(ctx, database.GetMFAFactorsParams{RpID: s.rpID, UserID: userID}) //exhaustruct:enforce
+	if errors.Is(err, sql.ErrNoRows) {
+		return factors, ErrPasskeyTransaction
 	}
-	return int(count), nil
+	if err != nil {
+		return factors, fmt.Errorf("failed to load sign-in factors: %w", err)
+	}
+	return factors, nil
 }
 
-func (s *PasskeyService) persistCredential(ctx context.Context, userID string, credential *webauthn.Credential, name string) (*Passkey, error) {
+func (s *PasskeyService) persistCredential(ctx context.Context, tx *database.Queries, userID string, credential *webauthn.Credential, name string) (*database.Passkey, error) {
 	if credential == nil || len(credential.ID) == 0 || len(credential.PublicKey) == 0 {
 		return nil, ErrPasskeyResponse
-	}
-	var existing Passkey
-	result := s.db.WithContext(ctx).Where("rp_id = ? AND credential_id = ?", s.rpID, credential.ID).First(&existing)
-	if result.Error == nil {
-		return nil, ErrPasskeyExists
-	}
-	if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
-		if err := result.Error; err != nil {
-			return nil, fmt.Errorf("failed to check existing passkey: %w", err)
-		}
-		return nil, nil
 	}
 	transports := make(database.StringSlice, len(credential.Transport))
 	for i, transport := range credential.Transport {
 		transports[i] = string(transport)
 	}
-	row := &Passkey{
+	now := time.Now()
+	row := &database.Passkey{
 		ID:                            uuid.New().String(),
 		UserID:                        userID,
-		RPID:                          s.rpID,
+		RpID:                          s.rpID,
 		CredentialID:                  append([]byte(nil), credential.ID...),
 		PublicKey:                     append([]byte(nil), credential.PublicKey...),
-		AttestationType:               credential.AttestationType,
-		AttestationFormat:             credential.AttestationFormat,
+		AttestationType:               &credential.AttestationType,
+		AttestationFormat:             &credential.AttestationFormat,
 		Transports:                    transports,
-		AAGUID:                        append([]byte(nil), credential.Authenticator.AAGUID...),
+		Aaguid:                        append([]byte(nil), credential.Authenticator.AAGUID...),
 		SignCount:                     credential.Authenticator.SignCount,
 		BackupEligible:                credential.Flags.BackupEligible,
 		BackupState:                   credential.Flags.BackupState,
 		CloneWarning:                  credential.Authenticator.CloneWarning,
-		AuthenticatorAttachment:       string(credential.Authenticator.Attachment),
-		AttestationClientDataJSON:     append([]byte(nil), credential.Attestation.ClientDataJSON...),
+		AuthenticatorAttachment:       new(string(credential.Authenticator.Attachment)),
+		AttestationClientDataJson:     append([]byte(nil), credential.Attestation.ClientDataJSON...),
 		AttestationClientDataHash:     append([]byte(nil), credential.Attestation.ClientDataHash...),
 		AttestationAuthenticatorData:  append([]byte(nil), credential.Attestation.AuthenticatorData...),
-		AttestationPublicKeyAlgorithm: credential.Attestation.PublicKeyAlgorithm,
+		AttestationPublicKeyAlgorithm: &credential.Attestation.PublicKeyAlgorithm,
 		AttestationObject:             append([]byte(nil), credential.Attestation.Object...),
 		Name:                          name,
+		CreatedAt:                     now,
+		UpdatedAt:                     new(now.UTC()),
 	}
-	if err := s.db.WithContext(ctx).Create(row).Error; err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return nil, ErrPasskeyExists
-		}
+	err := tx.CreatePasskey(ctx, database.CreatePasskeyParams(*row))
+	if database.IsDuplicateKeyError(err) {
+		return nil, ErrPasskeyExists
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to store passkey: %w", err)
 	}
 	return row, nil
@@ -1341,72 +1259,67 @@ func (s *PasskeyService) updateCredentialAfterAssertion(ctx context.Context, ada
 	if !ok || credentialModelID == "" {
 		return ErrPasskeyResponse
 	}
-	now := time.Now()
+	now := time.Now().UTC()
 	if credential.Authenticator.CloneWarning {
 		slog.WarnContext(ctx, "passkey assertion rejected: signature counter regressed", "passkeyId", credentialModelID, "userId", adapter.model.ID)
-		if err := s.db.WithContext(ctx).Model(&Passkey{}).
-			Where("id = ? AND user_id = ? AND rp_id = ?", credentialModelID, adapter.model.ID, s.rpID).
-			Updates(map[string]any{
-				"clone_warning": true,
-				"updated_at":    now,
-			}).Error; err != nil {
+		if err := s.db.SetPasskeyCloned(ctx, database.SetPasskeyClonedParams{UpdatedAt: &now, ID: credentialModelID}); err != nil { //exhaustruct:enforce
 			slog.WarnContext(ctx, "failed to flag cloned passkey", "passkeyId", credentialModelID, "error", err)
 		}
 		return ErrPasskeyResponse
 	}
-	result := s.db.WithContext(ctx).Model(&Passkey{}).
-		Where("id = ? AND user_id = ? AND rp_id = ?", credentialModelID, adapter.model.ID, s.rpID).
-		Updates(map[string]any{
-			"sign_count":      credential.Authenticator.SignCount,
-			"backup_eligible": credential.Flags.BackupEligible,
-			"backup_state":    credential.Flags.BackupState,
-			"clone_warning":   credential.Authenticator.CloneWarning,
-			"last_used_at":    now,
-			"updated_at":      now,
-		})
-	if result.Error != nil {
-		return fmt.Errorf("failed to update passkey counter: %w", result.Error)
+	updated, err := s.db.SetPasskeyUsed(ctx, database.SetPasskeyUsedParams{ //exhaustruct:enforce
+		SignCount:      credential.Authenticator.SignCount,
+		BackupEligible: credential.Flags.BackupEligible,
+		BackupState:    credential.Flags.BackupState,
+		Now:            &now,
+		ID:             credentialModelID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to update passkey counter: %w", err)
 	}
-	return kit.Ternary[error](result.RowsAffected != 1, ErrPasskeyResponse, nil)
+	return kit.Ternary[error](updated != 1, ErrPasskeyResponse, nil)
 }
 
-func newAuthTransaction(userID, kind, source string, meta types.SessionMeta, sessionID, secretHash *string) *AuthTransaction {
-	return &AuthTransaction{
+func newAuthTransaction(userID, kind, source string, meta types.SessionMeta, sessionID, secretHash *string) *database.AuthTransaction {
+	now := time.Now().UTC()
+	return &database.AuthTransaction{
 		ID:         uuid.New().String(),
 		Kind:       kind,
 		UserID:     userID,
 		SessionID:  sessionID,
 		Source:     cmp.Or(strings.TrimSpace(source), sessionInternal.UserSessionSourceLocal),
 		UserAgent:  kit.NonZeroPtr(strings.TrimSpace(meta.UserAgent)),
-		IPAddress:  kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
-		Status:     authTransactionPending,
+		IpAddress:  kit.NonZeroPtr(strings.TrimSpace(meta.IPAddress)),
 		SecretHash: secretHash,
-		ExpiresAt:  time.Now().Add(passkeyStepUpTTL),
+		Status:     authTransactionPending,
+		ExpiresAt:  now.Add(passkeyStepUpTTL),
+		CreatedAt:  now,
+		UpdatedAt:  &now,
 	}
 }
 
-func transactionSessionMeta(transaction *AuthTransaction, method string, verifiedAt *time.Time) types.SessionMeta {
+func transactionSessionMeta(transaction *database.AuthTransaction, method string, verifiedAt *time.Time) types.SessionMeta {
 	return types.SessionMeta{
 		Source:        transaction.Source,
 		UserAgent:     kit.FromPtr(transaction.UserAgent),
-		IPAddress:     kit.FromPtr(transaction.IPAddress),
+		IPAddress:     kit.FromPtr(transaction.IpAddress),
 		MFAMethod:     method,
 		MFAVerifiedAt: verifiedAt,
 	}
 }
 
-func passkeySummary(row Passkey) types.PasskeySummary {
+func passkeySummary(row database.Passkey) types.PasskeySummary {
 	transports := append([]string(nil), row.Transports...)
 	return types.PasskeySummary{
 		ID:                      row.ID,
 		Name:                    row.Name,
-		RPID:                    row.RPID,
-		AAGUID:                  formatAAGUID(row.AAGUID),
+		RPID:                    row.RpID,
+		AAGUID:                  formatAAGUID(row.Aaguid),
 		Transports:              transports,
 		BackupEligible:          row.BackupEligible,
 		BackupState:             row.BackupState,
 		CloneWarning:            row.CloneWarning,
-		AuthenticatorAttachment: row.AuthenticatorAttachment,
+		AuthenticatorAttachment: kit.FromPtr(row.AuthenticatorAttachment),
 		CreatedAt:               row.CreatedAt,
 		UpdatedAt:               row.UpdatedAt,
 		LastUsedAt:              row.LastUsedAt,
@@ -1458,9 +1371,10 @@ func loadAuthenticatorNames() {
 	}
 }
 
-func generateRecoveryCodeRows(userID string) ([]string, []PasskeyRecoveryCode, error) {
+func generateRecoveryCodeRows(userID string) ([]string, []database.CreateRecoveryCodeParams, error) {
 	codes := make([]string, recoveryCodeCount)
-	rows := make([]PasskeyRecoveryCode, recoveryCodeCount)
+	rows := make([]database.CreateRecoveryCodeParams, recoveryCodeCount)
+	now := time.Now().UTC()
 	for i := range codes {
 		raw := make([]byte, 16)
 		if _, err := rand.Read(raw); err != nil {
@@ -1469,7 +1383,13 @@ func generateRecoveryCodeRows(userID string) ([]string, []PasskeyRecoveryCode, e
 		encoded := strings.TrimRight(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw), "=")
 		codes[i] = groupRecoveryCode(encoded)
 		hash := kit.SHA256Hex(strings.ToUpper(strings.ReplaceAll(codes[i], "-", "")))
-		rows[i] = PasskeyRecoveryCode{ID: uuid.New().String(), UserID: userID, CodeHash: hash}
+		rows[i] = database.CreateRecoveryCodeParams{
+			ID:        uuid.New().String(),
+			UserID:    userID,
+			CodeHash:  hash,
+			CreatedAt: now,
+			UpdatedAt: &now,
+		}
 	}
 	return codes, rows, nil
 }

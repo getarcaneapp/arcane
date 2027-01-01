@@ -293,7 +293,7 @@
 		const fetchImagesPage = (page: number) =>
 			fetchAcrossEnvironments(
 				environments,
-				{ pagination: { page, limit: BULK_FETCH_PAGE_SIZE } },
+				{ pagination: { page, limit: BULK_FETCH_PAGE_SIZE }, includeInternal: true },
 				(id, request, config) => imageService.getImagesForEnvironment(id, request, config)
 			);
 		const firstPage = await fetchImagesPage(1);

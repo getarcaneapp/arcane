@@ -370,10 +370,8 @@ func newSecretCreateCmd() *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			spec := mobySwarm.SecretSpec{
-				Annotations: mobySwarm.Annotations{
-					Name:   args[0],
-					Labels: opts.labels,
-				},
+				Name:       args[0],
+				Labels:     opts.labels,
 				Templating: kit.Ternary(opts.engine == "", nil, &mobySwarm.Driver{Name: opts.engine}),
 			}
 			switch {

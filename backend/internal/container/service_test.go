@@ -24,7 +24,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-openapi/testify/v2/require"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
@@ -42,11 +41,9 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	imageInternal "getarcane.dev/arcane/v3/internal/image"
-	imageupdateInternal "getarcane.dev/arcane/v3/internal/imageupdate"
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	podmanInternal "getarcane.dev/arcane/v3/internal/podman"
-	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -58,7 +55,7 @@ import (
 
 type (
 	swarmTaskTransport struct {
-		inspections atomic.Int32
+		requests atomic.Int32
 	}
 
 	quadletTestSystemd struct {
@@ -232,7 +229,7 @@ func newTestDockerClient(t *testing.T, server *httptest.Server) *mobyClient.Clie
 
 	httpClient := server.Client()
 	cli, err := mobyClient.New(
-		mobyClient.WithHost(server.URL),
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
 		mobyClient.WithAPIVersion("1.41"),
 		mobyClient.WithHTTPClient(httpClient),
 	)
@@ -399,10 +396,71 @@ func TestRetainedVolumeMountPoints(t *testing.T) {
 		{Type: mobyMount.TypeVolume, Name: "image-other", Destination: "/image-volume"},
 	}
 
-	retained := retainedVolumeMountPoints(original, updated, mountPoints)
+	retained := retainedVolumeMountPoints("linux", original, updated, mountPoints)
 
 	require.Len(t, retained, 3)
 	require.Equal(t, []string{"anon-cache", "anon-mount", "image-data"}, []string{retained[0].Name, retained[1].Name, retained[2].Name})
+
+	winRetained := retainedVolumeMountPoints("windows",
+		mobyContainer.HostConfig{Binds: []string{`C:\cache`, `removed:C:\removed`, `kept:C:\kept`}},
+		mobyContainer.HostConfig{Binds: []string{`C:/cache`, `kept:C:\kept`}},
+		[]mobyContainer.MountPoint{
+			{Type: mobyMount.TypeVolume, Name: "anon-cache", Destination: `c:\cache`},
+			{Type: mobyMount.TypeVolume, Name: "removed", Destination: `c:\removed`},
+			{Type: mobyMount.TypeVolume, Name: "kept", Destination: `c:\kept`},
+			{Type: mobyMount.TypeVolume, Name: "image-data", Destination: `c:\data`},
+		},
+	)
+	require.Len(t, winRetained, 2)
+	require.Equal(t, []string{"anon-cache", "image-data"}, []string{winRetained[0].Name, winRetained[1].Name})
+}
+
+func TestContainerServiceStartExecWindowsShell(t *testing.T) {
+	db := setupProjectTestDB(t)
+
+	for _, tt := range []struct {
+		name string
+		want []string
+		opts ExecOptions
+	}{
+		{name: "auto shell", opts: ExecOptions{Shell: AutoShell}, want: []string{"cmd.exe"}},
+		{name: "unix shell falls back", opts: ExecOptions{Shell: "/bin/sh"}, want: []string{"cmd.exe"}},
+		{name: "explicit shell kept", opts: ExecOptions{Shell: "powershell.exe"}, want: []string{"powershell.exe"}},
+		{name: "command wins over shell", opts: ExecOptions{Shell: AutoShell, Command: []string{"ipconfig", "/all"}}, want: []string{"ipconfig", "/all"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var decodeErr error
+			var got struct{ Cmd []string }
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					_, _ = io.WriteString(w, `{"Id":"c1","Platform":"windows","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/exec/exec-1/start") {
+					w.Header().Set("Connection", "Upgrade")
+					w.Header().Set("Upgrade", "tcp")
+					w.WriteHeader(http.StatusSwitchingProtocols)
+					return
+				}
+				decodeErr = json.UnmarshalRead(r.Body, &got)
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"Id":"exec-1"}`)
+			}))
+			t.Cleanup(server.Close)
+
+			svc := NewContainerService(ContainerServiceParams{
+				EventService:  eventInternal.NewEventService(db, &config.Config{}, nil),
+				DockerService: newSettingsDockerService(t, newTestDockerClient(t, server)),
+			})
+
+			session, err := svc.StartExec(t.Context(), "c1", tt.opts)
+			require.NoError(t, err)
+			t.Cleanup(session.hijackedResp.Close)
+			require.NoError(t, decodeErr)
+			require.Equal(t, tt.want, got.Cmd)
+		})
+	}
 }
 
 func TestRecreateContainerDaemonCorrelation(t *testing.T) {
@@ -753,12 +811,12 @@ func TestBuildSummariesUsesContainerTagPolicyUpdates(t *testing.T) {
 }
 
 func (s *swarmTaskTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.requests.Add(1)
 	w := httptest.NewRecorder()
 	if dockerTestPath(r.URL.Path) == "/containers/json" {
 		_, _ = w.WriteString("[]")
 		return w.Result(), nil
 	}
-	s.inspections.Add(1)
 	id := strings.TrimSuffix(strings.TrimPrefix(dockerTestPath(r.URL.Path), "/containers/"), "/json")
 	project := "app"
 	switch id {
@@ -781,9 +839,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&projectInternal.Project{ID: "p1", Name: "app"}).Error)
-	var queries atomic.Int32
-	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("count_projects", func(*gorm.DB) { queries.Add(1) }))
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{ID: "p1", Name: "app"}))
 	svc := &ContainerService{db: db, dockerService: newSettingsDockerService(t, client)}
 	ps := authz.NewPermissionSet()
 	ps.AddResource("env", authz.ResourceTypeProject, "p1", authz.PermContainersRead)
@@ -792,8 +848,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	hostnames, err := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", "b", "a"})
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"a": "host-a", "b": "host-b"}, hostnames)
-	require.Equal(t, int32(2), transport.inspections.Load())
-	require.Equal(t, int32(1), queries.Load())
+	require.Equal(t, int32(3), transport.requests.Load(), "one access check and one inspection per container")
 
 	for _, id := range []string{"denied", "missing"} {
 		result, lookupErr := svc.GetSwarmTaskHostnames(ctx, "env", []string{"a", id})
@@ -823,10 +878,42 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	})
 }
 
+func TestContainerServiceGetContainerProcessesWindowsOmitsPsArgs(t *testing.T) {
+	var gotArgs []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if dockerTestPath(r.URL.Path) == "/containers/container-1/json" {
+			_, _ = io.WriteString(w, `{"Id":"container-1","Platform":"windows","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
+			return
+		}
+		gotArgs = append(gotArgs, r.URL.Query().Get("ps_args"))
+		_, _ = io.WriteString(w, `{"Titles":["Name","PID"],"Processes":[["w3wp.exe","1234"]]}`)
+	}))
+	t.Cleanup(server.Close)
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     setupProjectTestDB(t),
+		Config: &config.Config{},
+		Env:    settingsInternal.Env{},
+	})
+	require.NoError(t, err)
+	svc := NewContainerService(ContainerServiceParams{
+		DockerService:   newSettingsDockerService(t, newTestDockerClient(t, server)),
+		SettingsService: settingsService,
+	})
+
+	processes, err := svc.GetContainerProcesses(t.Context(), "container-1")
+	require.NoError(t, err)
+	require.Equal(t, []string{""}, gotArgs)
+	require.Equal(t, [][]string{{"w3wp.exe", "1234"}}, processes.Processes)
+}
+
 func TestContainerServiceGetContainerProcessesPodmanFallback(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case dockerTestPath(r.URL.Path) == "/containers/container-1/json":
+			_, _ = io.WriteString(w, `{"Id":"container-1","Platform":"linux","State":{"Running":true},"Config":{},"HostConfig":{},"NetworkSettings":{}}`)
 		case dockerTestPath(r.URL.Path) == "/containers/container-1/top":
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"message":"executing ps(1) in container: crun: executable file 'ps' not found in $PATH"}`)
@@ -948,7 +1035,7 @@ func containerScopeContext(t *testing.T, target string, bodies map[string]any) (
 		IDs:     []string{"a", "b", "c"},
 		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
+			id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")
 			queries.Store(id, r.URL.Query())
 			body, ok := bodies[id]
 			if !ok {
@@ -991,7 +1078,7 @@ func TestAggregateContainersMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by name across environments and pages", func(t *testing.T) {
 		ctx, queries := containerScopeContext(t, "/api/agents/a,b,c/containers?start=2&limit=2&sort=name&order=asc&groupBy=project", bodies)
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc}, Params: pagination.Params{Start: 2, Limit: 2}}, "")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortAsc, Start: 2, Limit: 2}, "")
 		require.NoError(t, err)
 
 		require.True(t, body.Success)
@@ -1029,7 +1116,7 @@ func TestAggregateContainersMergesEnvironments(t *testing.T) {
 				Pagination: types.PaginationResponse{TotalItems: 5},
 			},
 		})
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 1}}, "")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortAsc, Limit: 1}, "")
 		require.NoError(t, err)
 
 		require.Equal(t, []string{"b/alpha"}, rowLabels(body.Data))
@@ -1041,7 +1128,7 @@ func TestAggregateContainersMergesEnvironments(t *testing.T) {
 
 	t.Run("keeps every row when sorting by environment", func(t *testing.T) {
 		ctx, queries := containerScopeContext(t, "/api/agents/a,b,c/containers?limit=1&sort=environment", bodies)
-		_, err := svc.AggregateContainers(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "environment", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 1}}, "")
+		_, err := svc.AggregateContainers(ctx, pagination.QueryParams{Sort: "environment", Order: pagination.SortAsc, Limit: 1}, "")
 		require.NoError(t, err)
 		stored, _ := queries.Load("a")
 		require.Equal(t, "-1", stored.(url.Values).Get("limit"))
@@ -1049,21 +1136,21 @@ func TestAggregateContainersMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by name descending ignoring case", func(t *testing.T) {
 		ctx, _ := containerScopeContext(t, "/api/agents/a,b,c/containers?sort=name&order=desc", bodies)
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortDesc}, Params: pagination.Params{Limit: 20}}, "")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortDesc, Limit: 20}, "")
 		require.NoError(t, err)
 		require.Equal(t, []string{"b/delta", "a/Delta", "b/bravo", "a/alpha"}, rowLabels(body.Data))
 	})
 
 	t.Run("sorts by environment", func(t *testing.T) {
 		ctx, _ := containerScopeContext(t, "/api/agents/a,b,c/containers?sort=environment&order=asc", bodies)
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "environment", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 20}}, "")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Sort: "environment", Order: pagination.SortAsc, Limit: 20}, "")
 		require.NoError(t, err)
 		require.Equal(t, []string{"a/alpha", "a/Delta", "b/bravo", "b/delta"}, rowLabels(body.Data))
 	})
 
 	t.Run("project groups merge across environments and stay whole", func(t *testing.T) {
 		ctx, queries := containerScopeContext(t, "/api/agents/a,b,c/containers?start=0&limit=1&sort=name&order=asc&groupBy=project", bodies)
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 1}}, "project")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortAsc, Limit: 1}, "project")
 		require.NoError(t, err)
 
 		require.Equal(t, []string{"shop"}, groupNamesOf(body.Groups))
@@ -1077,7 +1164,7 @@ func TestAggregateContainersMergesEnvironments(t *testing.T) {
 
 	t.Run("resource sort is supported only when every environment supports it", func(t *testing.T) {
 		ctx, _ := containerScopeContext(t, "/api/agents/a,b,c/containers", map[string]any{"a": bodies["a"]})
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}}, "")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Limit: 20}, "")
 		require.NoError(t, err)
 		require.True(t, body.ResourceSortSupported)
 		require.Len(t, body.FailedEnvironments, 2)
@@ -1085,7 +1172,7 @@ func TestAggregateContainersMergesEnvironments(t *testing.T) {
 
 	t.Run("all environments failing returns empty data", func(t *testing.T) {
 		ctx, _ := containerScopeContext(t, "/api/agents/a,b,c/containers", map[string]any{})
-		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}}, "")
+		body, err := svc.AggregateContainers(ctx, pagination.QueryParams{Limit: 20}, "")
 		require.NoError(t, err)
 		require.True(t, body.Success)
 		require.Empty(t, body.Data)
@@ -1247,7 +1334,7 @@ func TestContainerMutationsRefuseQuadletContainers(t *testing.T) {
 func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	db := setupProjectTestDB(t)
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
-	records := []imageupdateInternal.ImageUpdateRecord{
+	records := []database.SaveImageUpdateParams{
 		{ID: "shared", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"},
 		{ID: "container::first", PolicyKey: imageref.UpdatePolicyKey("app:1.2.3", tagLabels), ContainerID: "first", ImageID: "shared", HasUpdate: true, UpdateType: "tag"},
 		{
@@ -1262,7 +1349,7 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 			UpdateType:  "tag",
 		},
 	}
-	require.NoError(t, db.Create(&records).Error)
+	require.NoError(t, db.InsertRows(t.Context(), (*database.Queries).SaveImageUpdate, records))
 	service := &ContainerService{imageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB: db,
 	})}

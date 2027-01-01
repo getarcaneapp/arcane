@@ -13,8 +13,9 @@
 		"@getarcaneapp/types": "workspace:*",
 		"@types/node": "^26.6.12",
 		"playwright": "^1.66.1",
-		"tsrs": "^7.1.0",
+		"tsrs": "^7.1.1",
 		"vite": "catalog:",
-		"vite-plus": "catalog:"
+		"vite-plus": "catalog:",
+		"vitest": "catalog:"
 	}
 }

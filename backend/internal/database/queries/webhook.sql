@@ -39,11 +39,6 @@ WHERE target_type = 'project' AND environment_id = @source_environment_id AND ta
 -- name: DeleteWebhook :one
 DELETE FROM webhooks WHERE id = @id AND environment_id = @environment_id RETURNING name, token_hash;
 
--- name: ListWebhookProjects :many
-SELECT id, name FROM projects
-WHERE (CAST(sqlc.narg('ids') AS JSON) IS NULL OR id IN (SELECT key FROM json_each(sqlc.narg('ids'))))
-ORDER BY id;
-
 -- name: ListWebhookSyncs :many
 SELECT gitops_syncs.id, gitops_syncs.name, gitops_syncs.repository_id, gitops_syncs.branch, gitops_syncs.mode, gitops_syncs.auto_sync, gitops_syncs.project_id, gitops_syncs.parent_sync_id, git_repositories.enabled AS repository_enabled
 FROM gitops_syncs LEFT JOIN git_repositories ON git_repositories.id = gitops_syncs.repository_id AND CAST(@with_repository AS BOOLEAN)

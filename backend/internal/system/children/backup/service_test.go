@@ -107,7 +107,7 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
 }
 
-func (t *recordingTransport) ProxyJSONRequestForEnvironment(_ context.Context, env environmentInternal.Environment, method, path string, body []byte, _ any) error {
+func (t *recordingTransport) ProxyJSONRequestForEnvironment(_ context.Context, env database.Environment, method, path string, body []byte, _ any) error {
 	var request types.CreateSystemBackupRequest
 	if err := json.Unmarshal(body, &request); err != nil {
 		return err
@@ -127,18 +127,20 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 	recoveryKeys := backupInternal.NewRecoveryKeyStore(db)
 	require.NoError(t, recoveryKeys.Set(t.Context(), backupInternal.RecoveryKeyConfigID, managerKey))
 	for _, id := range []string{"env-new", "env-offline", "env-done"} {
-		require.NoError(t, db.Create(&environmentInternal.Environment{
-			BaseModel: database.BaseModel{ID: id},
-			Name:      id,
-			ApiUrl:    "http://" + id,
-			Enabled:   true,
-		}).Error)
+		_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
+			ID:      id,
+			Name:    id,
+			ApiURL:  "http://" + id,
+			Enabled: true,
+		})
+		require.NoError(t, environmentErr)
 	}
-	require.NoError(t, db.Create(&environmentInternal.Environment{
-		BaseModel: database.BaseModel{ID: "env-disabled"},
-		Name:      "env-disabled",
-		ApiUrl:    "http://env-disabled",
-	}).Error)
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
+		ID:     "env-disabled",
+		Name:   "env-disabled",
+		ApiURL: "http://env-disabled",
+	})
+	require.NoError(t, environmentErr)
 	run := &types.SystemBackupRun{
 		ID:              "system-run",
 		Destination:     types.SystemBackupDestinationLocalS3,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -268,7 +269,7 @@ func RestoreLayout(projectMounts []mobyMount.Mount, parts []RestorePart, capture
 		}
 		restored[part.Snapshot] = part.Target
 		kind := mobyMount.TypeVolume
-		if path.IsAbs(part.Target) {
+		if filepath.IsAbs(part.Target) {
 			if part.Key != part.Target || part.Snapshot != part.Target {
 				return mobyMount.Mount{}, RestoreOptions{}, common.Classify(common.ErrValidation, errors.New("bind mounts can only be restored in place"))
 			}

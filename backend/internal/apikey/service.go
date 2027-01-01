@@ -6,11 +6,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,8 +20,6 @@ import (
 	"sync/atomic"
 	"time"
 	"uuid"
-
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/cache"
@@ -40,7 +40,7 @@ type (
 		userService       *userInternal.UserService
 		roleService       *roleInternal.RoleService
 		argon2Params      *userInternal.Argon2Params
-		validatedKeyCache *cache.Cache[string, ApiKey]
+		validatedKeyCache *cache.Cache[string, database.ApiKey]
 		rejectedKeyCache  *cache.Cache[string, struct{}]
 		lastUsedWrites    map[string]time.Time
 		argon2Match       atomic.Pointer[string]
@@ -63,6 +63,9 @@ type (
 )
 
 const (
+	ApiKeyKindScoped   = "scoped"
+	ApiKeyKindPersonal = "personal"
+
 	apiKeyPrefix              = "arc_"
 	apiKeyLength              = 32
 	apiKeyPrefixLen           = 8
@@ -94,7 +97,7 @@ func NewApiKeyService(db *database.DB, userService *userInternal.UserService, ro
 		userService:    userService,
 		roleService:    roleService,
 		argon2Params:   userInternal.DefaultArgon2Params(),
-		validatedKeyCache: &cache.Cache[string, ApiKey]{
+		validatedKeyCache: &cache.Cache[string, database.ApiKey]{
 			Capacity:        4096,
 			TTL:             15 * time.Second,
 			JanitorInterval: 15 * time.Second,
@@ -109,40 +112,32 @@ func NewApiKeyService(db *database.DB, userService *userInternal.UserService, ro
 }
 
 func (s *ApiKeyService) BackfillApiKeyPermissions(ctx context.Context) error {
-	var keys []ApiKey
-	if err := s.db.WithContext(ctx).Where("user_id IS NULL OR managed_by IS NOT NULL").Find(&keys).Error; err != nil {
+	keys, err := s.db.ListBootstrapApiKeysWithoutPermissions(ctx)
+	if err != nil {
 		return fmt.Errorf("failed to list bootstrap api keys for backfill: %w", err)
 	}
 	if len(keys) == 0 {
 		return nil
 	}
 
-	return s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		keyIDs := make([]string, 0, len(keys))
-		for _, key := range keys {
-			keyIDs = append(keyIDs, key.ID)
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		if lockErr := s.lockManagedKeys(ctx, tx, managedByAdminBootstrap); lockErr != nil {
+			return lockErr
 		}
-		var grantedKeyIDs []string
-		if err := tx.Model(&database.ApiKeyPermission{}).Where("api_key_id IN ?", keyIDs).Distinct().Pluck("api_key_id", &grantedKeyIDs).Error; err != nil {
-			return fmt.Errorf("failed to count permissions for bootstrap api keys: %w", err)
+		if keys, err = tx.ListBootstrapApiKeysWithoutPermissions(ctx); err != nil {
+			return fmt.Errorf("failed to list bootstrap api keys for backfill: %w", err)
 		}
 		for _, key := range keys {
-			if slices.Contains(grantedKeyIDs, key.ID) {
-				continue
+			perms, permsErr := backfillPermsForKey(ctx, tx, key)
+			if permsErr != nil {
+				return permsErr
 			}
-			perms, err := s.backfillPermsForKey(ctx, tx, key)
-			if err != nil {
-				return err
+			grants := make([]types.ApiKeyPermissionGrant, len(perms))
+			for i, p := range perms {
+				grants[i] = types.ApiKeyPermissionGrant{Permission: p, EnvironmentID: key.EnvironmentID}
 			}
-			for _, p := range perms {
-				if createKeyPermissionErr := tx.Create(&database.ApiKeyPermission{
-					ID:            uuid.New().String(),
-					ApiKeyID:      key.ID,
-					Permission:    p,
-					EnvironmentID: key.EnvironmentID,
-				}).Error; createKeyPermissionErr != nil {
-					return fmt.Errorf("failed to seed api key permission: %w", createKeyPermissionErr)
-				}
+			if setErr := s.roleService.SetApiKeyPermissionsInDB(ctx, tx, key.ID, grants); setErr != nil {
+				return fmt.Errorf("failed to seed api key permissions: %w", setErr)
 			}
 			slog.InfoContext(ctx, "Backfilled missing permissions for bootstrap api key", "apiKeyId", key.ID, "permCount", len(perms), "envId", key.EnvironmentID)
 		}
@@ -150,35 +145,18 @@ func (s *ApiKeyService) BackfillApiKeyPermissions(ctx context.Context) error {
 	})
 }
 
-func (s *ApiKeyService) backfillPermsForKey(ctx context.Context, tx *gorm.DB, key ApiKey) ([]string, error) {
+func backfillPermsForKey(ctx context.Context, tx *database.Queries, key database.ListBootstrapApiKeysWithoutPermissionsRow) ([]string, error) {
 	if key.UserID == nil {
 		return authz.AllPermissions(), nil
 	}
-	var owner database.User
-	if err := tx.WithContext(ctx).Where("id = ?", *key.UserID).First(&owner).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("failed to load api key owner: %w", err)
-	}
-	sets, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, database.New(tx.Statement.ConnPool), []string{owner.ID})
+	sets, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, tx, []string{*key.UserID})
 	if err != nil {
 		return nil, err
 	}
-	ps := sets[owner.ID]
-	seen := make(map[string]struct{}, len(ps.Global))
-	for p := range ps.Global {
-		seen[p] = struct{}{}
-	}
-	if key.EnvironmentID != nil {
-		if env, ok := ps.PerEnv[*key.EnvironmentID]; ok {
-			for p := range env {
-				seen[p] = struct{}{}
-			}
-		}
-	}
-	out := slices.Collect(maps.Keys(seen))
-	return out, nil
+	ps := sets[*key.UserID]
+	seen := maps.Clone(ps.Global)
+	maps.Copy(seen, ps.PerEnv[kit.FromPtr(key.EnvironmentID)])
+	return slices.Collect(maps.Keys(seen)), nil
 }
 
 func (s *ApiKeyService) generateApiKey() (string, error) {
@@ -203,18 +181,6 @@ func parseAPIKeyPrefix(rawKey string) (string, error) {
 	return rawKey[:prefixLen], nil
 }
 
-func (s *ApiKeyService) markApiKeyUsed(ctx context.Context, keyID string) error {
-	now := time.Now()
-	cutoff := now.Add(-apiKeyLastUsedWriteWindow)
-	if err := s.db.WithContext(ctx).
-		Model(&ApiKey{}).
-		Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", keyID, cutoff).
-		Update("last_used_at", now).Error; err != nil {
-		return fmt.Errorf("failed to update API key last-used timestamp: %w", err)
-	}
-	return nil
-}
-
 func (s *ApiKeyService) markApiKeyUsedDebounced(ctx context.Context, keyID string) {
 	now := time.Now()
 	s.lastUsedMu.Lock()
@@ -225,7 +191,12 @@ func (s *ApiKeyService) markApiKeyUsedDebounced(ctx context.Context, keyID strin
 	s.lastUsedWrites[keyID] = now
 	s.lastUsedMu.Unlock()
 
-	if err := s.markApiKeyUsed(ctx, keyID); err != nil {
+	if err := s.db.MarkApiKeyUsed(ctx, database.MarkApiKeyUsedParams{
+		ID:         keyID,
+		Now:        &now,
+		UpdatedAt:  new(now.UTC()),
+		UsedBefore: new(now.Add(-apiKeyLastUsedWriteWindow)),
+	}); err != nil {
 		slog.WarnContext(ctx, "failed to persist API key usage", "apiKeyId", keyID, "error", err)
 		s.lastUsedMu.Lock()
 		if last, ok := s.lastUsedWrites[keyID]; ok && last.Equal(now) {
@@ -257,14 +228,15 @@ func (s *ApiKeyService) apiKeyMatches(ctx context.Context, keyHash, rawKey strin
 	return true
 }
 
-func (s *ApiKeyService) upgradeAPIKeyHash(ctx context.Context, apiKey ApiKey, rawKey string) {
+func (s *ApiKeyService) upgradeAPIKeyHash(ctx context.Context, apiKey database.ApiKey, rawKey string) {
 	if strings.HasPrefix(apiKey.KeyHash, apiKeySHA256HashPrefix) || kit.FromPtr(apiKey.ManagedBy) == managedByAdminBootstrap {
 		return
 	}
-	if err := s.db.WithContext(ctx).
-		Model(&ApiKey{}).
-		Where("id = ? AND key_hash = ?", apiKey.ID, apiKey.KeyHash).
-		UpdateColumn("key_hash", apiKeySHA256HashPrefix+kit.SHA256Hex(rawKey)).Error; err != nil {
+	if err := s.db.UpgradeApiKeyHash(ctx, database.UpgradeApiKeyHashParams{
+		ID:              apiKey.ID,
+		KeyHash:         apiKeySHA256HashPrefix + kit.SHA256Hex(rawKey),
+		PreviousKeyHash: apiKey.KeyHash,
+	}); err != nil {
 		slog.WarnContext(ctx, "Failed to upgrade API key hash", "apiKeyId", apiKey.ID, "error", err)
 	}
 }
@@ -287,7 +259,7 @@ func (s *ApiKeyService) invalidateValidatedKeys(ids ...string) {
 	s.cacheFillMu.Lock()
 	s.cacheGen.Add(1)
 	var cacheKeys []string
-	s.validatedKeyCache.Range(func(key string, entry ApiKey) bool {
+	s.validatedKeyCache.Range(func(key string, entry database.ApiKey) bool {
 		if _, ok := idSet[entry.ID]; ok {
 			cacheKeys = append(cacheKeys, key)
 		}
@@ -314,7 +286,7 @@ func (s *ApiKeyService) CreateApiKey(ctx context.Context, userID string, callerP
 	if err := validateGrantsAgainstPermissionSet(callerPerms, grants); err != nil {
 		return nil, err
 	}
-	if err := s.validateGrantsAgainstOwner(ctx, userID, grants); err != nil {
+	if err := validateGrantsAgainstOwner(ctx, s.db.Queries, userID, grants); err != nil {
 		return nil, err
 	}
 	rawKey, err := s.generateApiKey()
@@ -323,37 +295,28 @@ func (s *ApiKeyService) CreateApiKey(ctx context.Context, userID string, callerP
 	}
 
 	var created *types.ApiKeyCreatedDto
-	if createTxErr := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var createErr error
-		if created, createErr = s.createAPIKeyWithRawKey(ctx, tx, &userID, rawKey, req, nil, nil, ApiKeyKindScoped); createErr != nil {
-			return createErr
-		}
-		rows := toApiKeyPermissionRows(created.ID, grants)
-		if setApiKeyPermissionsErr := s.roleService.SetApiKeyPermissionsInDB(ctx, database.New(tx.Statement.ConnPool), created.ID, rows); setApiKeyPermissionsErr != nil {
-			return fmt.Errorf("failed to persist api key permissions: %w", setApiKeyPermissionsErr)
-		}
-		return nil
-	}); createTxErr != nil {
-		return nil, createTxErr
-	}
-	created.Permissions = s.loadKeyGrants(ctx, created.ID)
-	return created, nil
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		created, err = s.createAPIKeyWithRawKey(ctx, tx, &userID, rawKey, types.ApiKey{
+			Name:        req.Name,
+			Description: req.Description,
+			ExpiresAt:   req.ExpiresAt,
+			Permissions: grants,
+		}, nil, nil, ApiKeyKindScoped)
+		return err
+	})
+	return created, err
 }
 
-func (s *ApiKeyService) validateGrantsAgainstOwner(ctx context.Context, ownerID string, grants []types.ApiKeyPermissionGrant) error {
+func validateGrantsAgainstOwner(ctx context.Context, tx *database.Queries, ownerID string, grants []types.ApiKeyPermissionGrant) error {
 	if len(grants) == 0 {
 		return nil
 	}
-	localUser, err := s.userService.GetUserByID(ctx, ownerID)
-	if err != nil {
-		return fmt.Errorf("load owner for permission validation: %w", err)
-	}
-	ps, err := s.roleService.ResolvePermissions(ctx, localUser.ID)
+	sets, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, tx, []string{ownerID})
 	if err != nil {
 		return fmt.Errorf("resolve owner permissions: %w", err)
 	}
-	if validateGrantsAgainstPermissionSetErr := validateGrantsAgainstPermissionSet(ps, grants); validateGrantsAgainstPermissionSetErr != nil {
-		return fmt.Errorf("owner's roles do not allow this grant: %w", validateGrantsAgainstPermissionSetErr)
+	if validateErr := validateGrantsAgainstPermissionSet(sets[ownerID], grants); validateErr != nil {
+		return fmt.Errorf("owner's roles do not allow this grant: %w", validateErr)
 	}
 	return nil
 }
@@ -392,18 +355,6 @@ func expandApiKeyGrants(grants []types.ApiKeyPermissionGrant) []types.ApiKeyPerm
 	return out
 }
 
-func toApiKeyPermissionRows(apiKeyID string, grants []types.ApiKeyPermissionGrant) []database.ApiKeyPermission {
-	out := make([]database.ApiKeyPermission, len(grants))
-	for i, g := range grants {
-		out[i] = database.ApiKeyPermission{
-			ApiKeyID:      apiKeyID,
-			Permission:    g.Permission,
-			EnvironmentID: g.EnvironmentID,
-		}
-	}
-	return out
-}
-
 func (s *ApiKeyService) CreatePersonalApiKey(ctx context.Context, userID string, req types.ApiKey) (*types.ApiKeyCreatedDto, error) {
 	if err := normalization.Normalize(&req); err != nil {
 		return nil, common.Classify(common.ErrValidation, err)
@@ -420,12 +371,16 @@ func (s *ApiKeyService) CreatePersonalApiKey(ctx context.Context, userID string,
 		return nil, err
 	}
 
-	return s.createAPIKeyWithRawKey(ctx, s.db.DB, &userID, rawKey, req, nil, nil, ApiKeyKindPersonal)
+	return s.createAPIKeyWithRawKey(ctx, s.db.Queries, &userID, rawKey, types.ApiKey{
+		Name:        req.Name,
+		Description: req.Description,
+		ExpiresAt:   req.ExpiresAt,
+	}, nil, nil, ApiKeyKindPersonal)
 }
 
 func (s *ApiKeyService) createAPIKeyWithRawKey(
 	ctx context.Context,
-	db *gorm.DB,
+	tx *database.Queries,
 	userID *string,
 	rawKey string,
 	req types.ApiKey,
@@ -447,52 +402,44 @@ func (s *ApiKeyService) createAPIKeyWithRawKey(
 		return nil, fmt.Errorf("failed to hash API key: %w", err)
 	}
 
-	ak := &ApiKey{
+	if req.ExpiresAt != nil {
+		req.ExpiresAt = new(req.ExpiresAt.UTC())
+	}
+	now := time.Now()
+	//exhaustruct:enforce
+	ak := database.ApiKey{
+		ID:            uuid.New().String(),
 		Name:          req.Name,
 		Description:   req.Description,
 		KeyHash:       keyHash,
 		KeyPrefix:     keyPrefix,
+		UserID:        userID,
+		ExpiresAt:     req.ExpiresAt,
+		LastUsedAt:    nil,
+		CreatedAt:     now,
+		UpdatedAt:     new(now.UTC()),
+		EnvironmentID: environmentID,
 		ManagedBy:     managedBy,
 		Kind:          kind,
-		UserID:        userID,
-		EnvironmentID: environmentID,
-		ExpiresAt:     req.ExpiresAt,
 	}
-	if createAPIKeyErr := db.WithContext(ctx).Create(ak).Error; createAPIKeyErr != nil {
-		return nil, fmt.Errorf("failed to create API key: %w", createAPIKeyErr)
+	if createErr := tx.SaveApiKey(ctx, database.SaveApiKeyParams(ak)); createErr != nil {
+		return nil, fmt.Errorf("failed to create API key: %w", createErr)
+	}
+	if len(req.Permissions) > 0 {
+		if permissionsErr := s.roleService.SetApiKeyPermissionsInDB(ctx, tx, ak.ID, req.Permissions); permissionsErr != nil {
+			return nil, fmt.Errorf("failed to persist api key permissions: %w", permissionsErr)
+		}
 	}
 	s.rejectedKeyCache.Delete(s.hashRawAPIKey(rawKey))
 	// A just-minted environment key is about to be linked as the
 	// environment's pairing key, so present it as bootstrap already.
 	return &types.ApiKeyCreatedDto{
-		ApiKey: toAPIKeyDTO(ak, environmentID != nil, nil),
+		ApiKey: toAPIKeyDTO(&ak, environmentID != nil, req.Permissions),
 		Key:    rawKey,
 	}, nil
 }
 
-func (s *ApiKeyService) isEnvironmentReferencedApiKey(ctx context.Context, keyID string) (bool, error) {
-	var count int64
-	if err := s.db.WithContext(ctx).Table("environments").
-		Where("api_key_id = ?", keyID).Count(&count).Error; err != nil {
-		return false, fmt.Errorf("failed to check environment references for API key: %w", err)
-	}
-	return count > 0, nil
-}
-
-func (s *ApiKeyService) environmentReferencedApiKeyIDs(ctx context.Context) (map[string]struct{}, error) {
-	var ids []string
-	if err := s.db.WithContext(ctx).Table("environments").
-		Where("api_key_id IS NOT NULL").Pluck("api_key_id", &ids).Error; err != nil {
-		return nil, fmt.Errorf("failed to list environment-referenced API key ids: %w", err)
-	}
-	set := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		set[id] = struct{}{}
-	}
-	return set, nil
-}
-
-func toAPIKeyDTO(ak *ApiKey, isBootstrap bool, permissions []types.ApiKeyPermissionGrant) types.ApiKey {
+func toAPIKeyDTO(ak *database.ApiKey, isBootstrap bool, permissions []types.ApiKeyPermissionGrant) types.ApiKey {
 	return types.ApiKey{
 		ID:          ak.ID,
 		Name:        ak.Name,
@@ -510,22 +457,49 @@ func toAPIKeyDTO(ak *ApiKey, isBootstrap bool, permissions []types.ApiKeyPermiss
 	}
 }
 
-func toAPIKeyDTOWithPermissions(ak *ApiKey, isBootstrap bool) types.ApiKey {
-	permissions := make([]types.ApiKeyPermissionGrant, len(ak.PermissionGrants))
-	for i, grant := range ak.PermissionGrants {
-		permissions[i] = types.ApiKeyPermissionGrant{
-			Permission:    grant.Permission,
-			EnvironmentID: grant.EnvironmentID,
-		}
+func (s *ApiKeyService) toAPIKeyDTOs(ctx context.Context, keys []database.ApiKey) ([]types.ApiKey, error) {
+	ids := make(database.IDs, len(keys))
+	for i := range keys {
+		ids[i] = keys[i].ID
 	}
-	return toAPIKeyDTO(ak, isBootstrap, permissions)
+	result := make([]types.ApiKey, len(keys))
+	if len(keys) == 0 {
+		return result, nil
+	}
+	grants, err := apiKeyGrants(ctx, s.db.Queries, ids)
+	if err != nil {
+		return nil, err
+	}
+	bootstrapIDs, err := s.db.ListEnvironmentApiKeyIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list environment-referenced API key ids: %w", err)
+	}
+	bootstrap := make(map[string]bool, len(bootstrapIDs))
+	for _, id := range bootstrapIDs {
+		bootstrap[kit.FromPtr(id)] = true
+	}
+	for i := range keys {
+		result[i] = toAPIKeyDTO(&keys[i], bootstrap[keys[i].ID], grants[keys[i].ID])
+	}
+	return result, nil
 }
 
-func (s *ApiKeyService) CreateDefaultAdminAPIKey(ctx context.Context, userID, rawKey string) (*types.ApiKeyCreatedDto, error) {
-	return s.createAPIKeyWithRawKey(ctx, s.db.DB, &userID, rawKey, types.ApiKey{
-		Name:        defaultAdminAPIKeyName,
-		Description: defaultAdminAPIKeyDescription,
-	}, new(managedByAdminBootstrap), nil, ApiKeyKindScoped)
+func apiKeyGrants(ctx context.Context, tx *database.Queries, ids database.IDs) (map[string][]types.ApiKeyPermissionGrant, error) {
+	rows, err := tx.ListApiKeyGrants(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load api key permission grants: %w", err)
+	}
+	grants := make(map[string][]types.ApiKeyPermissionGrant, len(ids))
+	for _, id := range ids {
+		grants[id] = []types.ApiKeyPermissionGrant{}
+	}
+	for _, row := range rows {
+		grants[row.ApiKeyID] = append(grants[row.ApiKeyID], types.ApiKeyPermissionGrant{
+			Permission:    row.Permission,
+			EnvironmentID: row.EnvironmentID,
+		})
+	}
+	return grants, nil
 }
 
 func (s *ApiKeyService) getDefaultAdminUser(ctx context.Context, username string) (*database.User, error) {
@@ -552,122 +526,6 @@ func (s *ApiKeyService) getDefaultAdminUser(ctx context.Context, username string
 	return adminUser, nil
 }
 
-func (s *ApiKeyService) listManagedAPIKeys(tx *gorm.DB, userID string) ([]ApiKey, error) {
-	var managedKeys []ApiKey
-	if err := tx.Where("user_id = ? AND managed_by = ?", userID, managedByAdminBootstrap).
-		Order("created_at asc, id asc").
-		Find(&managedKeys).Error; err != nil {
-		return nil, fmt.Errorf("failed to load managed API keys: %w", err)
-	}
-	return managedKeys, nil
-}
-
-func (s *ApiKeyService) deleteManagedAPIKeysByIDs(tx *gorm.DB, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	if err := tx.Delete(&ApiKey{}, "id IN ?", ids).Error; err != nil {
-		return fmt.Errorf("failed to delete managed API keys: %w", err)
-	}
-	return nil
-}
-
-func (s *ApiKeyService) findMatchingManagedAPIKey(ctx context.Context, rawKey string, managedKeys []ApiKey) (int, error) {
-	for i, managedKey := range managedKeys {
-		if s.apiKeyMatches(ctx, managedKey.KeyHash, rawKey) {
-			return i, nil
-		}
-		if ctx.Err() != nil {
-			return -1, ctx.Err()
-		}
-	}
-	return -1, nil
-}
-
-func managedAPIKeyDeleteIDs(managedKeys []ApiKey, keepIndex int) []string {
-	deleteIDs := make([]string, 0, len(managedKeys))
-	for i, managedKey := range managedKeys {
-		if i == keepIndex {
-			continue
-		}
-		deleteIDs = append(deleteIDs, managedKey.ID)
-	}
-	return deleteIDs
-}
-
-func (s *ApiKeyService) updateMatchingManagedAPIKey(tx *gorm.DB, apiKeyID string) error {
-	if err := tx.Model(&ApiKey{}).
-		Where("id = ?", apiKeyID).
-		Updates(map[string]any{
-			"name":        defaultAdminAPIKeyName,
-			"description": defaultAdminAPIKeyDescription,
-			"managed_by":  managedByAdminBootstrap,
-		}).Error; err != nil {
-		return fmt.Errorf("failed to update managed API key metadata: %w", err)
-	}
-	return nil
-}
-
-func (s *ApiKeyService) createManagedDefaultAdminAPIKey(ctx context.Context, tx *gorm.DB, userID, rawKey string) error {
-	keyPrefix, err := parseAPIKeyPrefix(rawKey)
-	if err != nil {
-		return err
-	}
-
-	keyHash, err := s.hashAPIKey(ctx, rawKey, true)
-	if err != nil {
-		return fmt.Errorf("failed to hash API key: %w", err)
-	}
-
-	ak := &ApiKey{
-		Name:        defaultAdminAPIKeyName,
-		Description: defaultAdminAPIKeyDescription,
-		KeyHash:     keyHash,
-		KeyPrefix:   keyPrefix,
-		ManagedBy:   new(managedByAdminBootstrap),
-		UserID:      &userID,
-	}
-	if createManagedKeyErr := tx.Create(ak).Error; createManagedKeyErr != nil {
-		return fmt.Errorf("failed to create managed API key: %w", createManagedKeyErr)
-	}
-	return nil
-}
-
-func (s *ApiKeyService) reconcileManagedAPIKeys(ctx context.Context, tx *gorm.DB, userID, rawKey string) ([]string, error) {
-	managedKeys, err := s.listManagedAPIKeys(tx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	if rawKey == "" {
-		deleteIDs := managedAPIKeyDeleteIDs(managedKeys, -1)
-		return deleteIDs, s.deleteManagedAPIKeysByIDs(tx, deleteIDs)
-	}
-
-	matchingIndex, err := s.findMatchingManagedAPIKey(ctx, rawKey, managedKeys)
-	if err != nil {
-		return nil, err
-	}
-	if matchingIndex >= 0 {
-		if updateMatchingManagedAPIKeyErr := s.updateMatchingManagedAPIKey(tx, managedKeys[matchingIndex].ID); updateMatchingManagedAPIKeyErr != nil {
-			return nil, updateMatchingManagedAPIKeyErr
-		}
-		deleteIDs := managedAPIKeyDeleteIDs(managedKeys, matchingIndex)
-		if deleteManagedAPIKeysByIDsErr := s.deleteManagedAPIKeysByIDs(tx, deleteIDs); deleteManagedAPIKeysByIDsErr != nil {
-			return nil, deleteManagedAPIKeysByIDsErr
-		}
-		// The kept key's metadata changed too; its cached copy is stale.
-		return append(deleteIDs, managedKeys[matchingIndex].ID), nil
-	}
-
-	deleteIDs := managedAPIKeyDeleteIDs(managedKeys, -1)
-	if deleteRemovedManagedKeysErr := s.deleteManagedAPIKeysByIDs(tx, deleteIDs); deleteRemovedManagedKeysErr != nil {
-		return nil, deleteRemovedManagedKeysErr
-	}
-
-	return deleteIDs, s.createManagedDefaultAdminAPIKey(ctx, tx, userID, rawKey)
-}
-
 func (s *ApiKeyService) ReconcileDefaultAdminAPIKey(ctx context.Context, username, rawKey string) error {
 	rawKey = strings.TrimSpace(rawKey)
 
@@ -676,22 +534,66 @@ func (s *ApiKeyService) ReconcileDefaultAdminAPIKey(ctx context.Context, usernam
 		return err
 	}
 
-	var affectedIDs []string
-	if transactionErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if pluckErr := tx.Model(&ApiKey{}).
-			Where("managed_by = ? AND user_id <> ?", managedByAdminBootstrap, kit.FromPtr(adminUser).ID).
-			Pluck("id", &affectedIDs).Error; pluckErr != nil {
-			return fmt.Errorf("failed to load managed API keys of previous owners: %w", pluckErr)
+	if adminUser == nil {
+		rawKey = ""
+	}
+
+	var affectedIDs database.IDs
+	if transactionErr := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if lockErr := s.lockManagedKeys(ctx, tx, managedByAdminBootstrap); lockErr != nil {
+			return lockErr
 		}
-		if deleteErr := s.deleteManagedAPIKeysByIDs(tx, affectedIDs); deleteErr != nil {
-			return deleteErr
+		managedKeys, listErr := tx.ListManagedApiKeysForUpdate(ctx, new(managedByAdminBootstrap))
+		if listErr != nil {
+			return fmt.Errorf("failed to load managed API keys: %w", listErr)
 		}
-		if adminUser == nil {
+		var current *database.ApiKey
+		for i, key := range managedKeys {
+			if rawKey != "" && current == nil && kit.FromPtr(key.UserID) == adminUser.ID && s.apiKeyMatches(ctx, key.KeyHash, rawKey) {
+				current = &managedKeys[i]
+				continue
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			affectedIDs = append(affectedIDs, key.ID)
+		}
+		if len(affectedIDs) > 0 {
+			if deleteErr := tx.DeleteApiKeys(ctx, affectedIDs); deleteErr != nil {
+				return fmt.Errorf("failed to delete managed API keys: %w", deleteErr)
+			}
+		}
+		if current != nil {
+			// The kept key's metadata changed too; its cached copy is stale.
+			affectedIDs = append(affectedIDs, current.ID)
+			//exhaustruct:enforce
+			if saveErr := tx.SaveApiKey(ctx, database.SaveApiKeyParams{
+				ID:            current.ID,
+				Name:          defaultAdminAPIKeyName,
+				Description:   defaultAdminAPIKeyDescription,
+				KeyHash:       current.KeyHash,
+				KeyPrefix:     current.KeyPrefix,
+				UserID:        current.UserID,
+				ExpiresAt:     current.ExpiresAt,
+				LastUsedAt:    current.LastUsedAt,
+				CreatedAt:     current.CreatedAt,
+				UpdatedAt:     new(time.Now().UTC()),
+				EnvironmentID: current.EnvironmentID,
+				ManagedBy:     current.ManagedBy,
+				Kind:          current.Kind,
+			}); saveErr != nil {
+				return fmt.Errorf("failed to update managed API key metadata: %w", saveErr)
+			}
 			return nil
 		}
-		reconciledIDs, reconcileErr := s.reconcileManagedAPIKeys(ctx, tx, adminUser.ID, rawKey)
-		affectedIDs = append(affectedIDs, reconciledIDs...)
-		return reconcileErr
+		if rawKey == "" {
+			return nil
+		}
+		_, createErr := s.createAPIKeyWithRawKey(ctx, tx, &adminUser.ID, rawKey, types.ApiKey{
+			Name:        defaultAdminAPIKeyName,
+			Description: defaultAdminAPIKeyDescription,
+		}, new(managedByAdminBootstrap), nil, ApiKeyKindScoped)
+		return createErr
 	}); transactionErr != nil {
 		// Rolled back: the DB is unchanged, so cached entries are still valid.
 		return transactionErr
@@ -701,17 +603,35 @@ func (s *ApiKeyService) ReconcileDefaultAdminAPIKey(ctx context.Context, usernam
 	return nil
 }
 
-func (s *ApiKeyService) revokeManagedKeys(tx *gorm.DB, managedBy string) ([]string, error) {
-	if tx.Name() == "postgres" {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('api_keys.managed_by'), hashtext(?))", managedBy).Error; err != nil {
-			return nil, fmt.Errorf("failed to lock managed API keys: %w", err)
-		}
+func (s *ApiKeyService) lockManagedKeys(ctx context.Context, tx *database.Queries, managedBy string) error {
+	if s.db.Provider != "postgres" {
+		return nil
 	}
-	var ids []string
-	if err := tx.Model(&ApiKey{}).Where("managed_by = ?", managedBy).Pluck("id", &ids).Error; err != nil {
+	if err := tx.LockManagedApiKeys(ctx, managedBy); err != nil {
+		return fmt.Errorf("failed to lock managed API keys: %w", err)
+	}
+	return nil
+}
+
+func (s *ApiKeyService) revokeManagedKeys(ctx context.Context, tx *database.Queries, managedBy string) (database.IDs, error) {
+	if err := s.lockManagedKeys(ctx, tx, managedBy); err != nil {
+		return nil, err
+	}
+	keys, err := tx.ListManagedApiKeysForUpdate(ctx, &managedBy)
+	if err != nil {
 		return nil, fmt.Errorf("failed to load managed API keys: %w", err)
 	}
-	return ids, s.deleteManagedAPIKeysByIDs(tx, ids)
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	ids := make(database.IDs, len(keys))
+	for i := range keys {
+		ids[i] = keys[i].ID
+	}
+	if deleteErr := tx.DeleteApiKeys(ctx, ids); deleteErr != nil {
+		return nil, fmt.Errorf("failed to delete managed API keys: %w", deleteErr)
+	}
+	return ids, nil
 }
 
 func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedApiKey) (*types.ApiKeyCreatedDto, error) {
@@ -719,35 +639,32 @@ func (s *ApiKeyService) ReplaceManagedApiKey(ctx context.Context, opts ManagedAp
 	if err != nil {
 		return nil, err
 	}
+	grants := make([]types.ApiKeyPermissionGrant, len(opts.Permissions))
+	for i, permission := range opts.Permissions {
+		grants[i] = types.ApiKeyPermissionGrant{Permission: permission}
+	}
 	var created *types.ApiKeyCreatedDto
-	var revokedIDs []string
-	if txErr := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var revokedIDs database.IDs
+	if txErr := s.db.InTx(ctx, func(tx *database.Queries) error {
 		var revokeErr error
-		if revokedIDs, revokeErr = s.revokeManagedKeys(tx, opts.ManagedBy); revokeErr != nil {
+		if revokedIDs, revokeErr = s.revokeManagedKeys(ctx, tx, opts.ManagedBy); revokeErr != nil {
 			return revokeErr
 		}
 		var createErr error
-		if created, createErr = s.createAPIKeyWithRawKey(ctx, tx, nil, rawKey, types.ApiKey{Name: opts.Name}, &opts.ManagedBy, nil, ApiKeyKindScoped); createErr != nil {
-			return createErr
-		}
-		grants := make([]database.ApiKeyPermission, len(opts.Permissions))
-		for i, permission := range opts.Permissions {
-			grants[i] = database.ApiKeyPermission{ApiKeyID: created.ID, Permission: permission}
-		}
-		return s.roleService.SetApiKeyPermissionsInDB(ctx, database.New(tx.Statement.ConnPool), created.ID, grants)
+		created, createErr = s.createAPIKeyWithRawKey(ctx, tx, nil, rawKey, types.ApiKey{Name: opts.Name, Permissions: grants}, &opts.ManagedBy, nil, ApiKeyKindScoped)
+		return createErr
 	}); txErr != nil {
 		return nil, txErr
 	}
 	s.invalidateValidatedKeys(revokedIDs...)
-	created.Permissions = s.loadKeyGrants(ctx, created.ID)
 	return created, nil
 }
 
 func (s *ApiKeyService) DeleteManagedApiKeys(ctx context.Context, managedBy string) error {
-	var ids []string
-	if err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var ids database.IDs
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
 		var revokeErr error
-		ids, revokeErr = s.revokeManagedKeys(tx, managedBy)
+		ids, revokeErr = s.revokeManagedKeys(ctx, tx, managedBy)
 		return revokeErr
 	}); err != nil {
 		return err
@@ -757,14 +674,18 @@ func (s *ApiKeyService) DeleteManagedApiKeys(ctx context.Context, managedBy stri
 }
 
 func (s *ApiKeyService) GetManagedApiKey(ctx context.Context, managedBy string) (*types.ApiKey, error) {
-	var keys []ApiKey
-	if err := s.db.WithContext(ctx).Preload("PermissionGrants").Where("managed_by = ?", managedBy).Order("created_at DESC").Limit(1).Find(&keys).Error; err != nil {
-		return nil, fmt.Errorf("failed to load managed API key: %w", err)
-	}
-	if len(keys) == 0 {
+	key, err := s.db.GetManagedApiKey(ctx, &managedBy)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return new(toAPIKeyDTOWithPermissions(&keys[0], false)), nil
+	if err != nil {
+		return nil, fmt.Errorf("failed to load managed API key: %w", err)
+	}
+	grants, err := apiKeyGrants(ctx, s.db.Queries, database.IDs{key.ID})
+	if err != nil {
+		return nil, err
+	}
+	return new(toAPIKeyDTO(&key, false, grants[key.ID])), nil
 }
 
 func (s *ApiKeyService) CreateEnvironmentApiKey(ctx context.Context, environmentID string) (*types.ApiKeyCreatedDto, error) {
@@ -777,233 +698,202 @@ func (s *ApiKeyService) CreateEnvironmentApiKey(ctx context.Context, environment
 	if len(environmentID) > 8 {
 		envIDShort = environmentID[:8]
 	}
-	name := "Agent Bootstrap Key - " + envIDShort
-	created, err := s.createAPIKeyWithRawKey(ctx, s.db.DB, nil, rawKey, types.ApiKey{
-		Name:        name,
-		Description: new("Auto-generated key for agent pairing"),
-	}, nil, &environmentID, ApiKeyKindScoped)
-	if err != nil {
-		return nil, err
-	}
 	all := authz.AllPermissions()
-	grants := make([]database.ApiKeyPermission, len(all))
+	grants := make([]types.ApiKeyPermissionGrant, len(all))
 	for i, p := range all {
-		grants[i] = database.ApiKeyPermission{
-			ApiKeyID:      created.ID,
-			Permission:    p,
-			EnvironmentID: &environmentID,
-		}
+		grants[i] = types.ApiKeyPermissionGrant{Permission: p, EnvironmentID: &environmentID}
 	}
-	if setApiKeyPermissionsErr := s.roleService.SetApiKeyPermissions(ctx, created.ID, grants); setApiKeyPermissionsErr != nil {
-		return nil, fmt.Errorf("failed to persist environment bootstrap key permissions: %w", setApiKeyPermissionsErr)
-	}
-	// Re-load grants into the response DTO so callers see the seeded
-	// permissions immediately, not null.
-	created.Permissions = s.loadKeyGrants(ctx, created.ID)
-	return created, nil
+	var created *types.ApiKeyCreatedDto
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		created, err = s.createAPIKeyWithRawKey(ctx, tx, nil, rawKey, types.ApiKey{
+			Name:        "Agent Bootstrap Key - " + envIDShort,
+			Description: new("Auto-generated key for agent pairing"),
+			Permissions: grants,
+		}, nil, &environmentID, ApiKeyKindScoped)
+		return err
+	})
+	return created, err
 }
 
 func (s *ApiKeyService) GetApiKey(ctx context.Context, id string) (*types.ApiKey, error) {
-	var ak ApiKey
-	if err := s.db.WithContext(ctx).Preload("PermissionGrants").Where("id = ?", id).First(&ak).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrApiKeyNotFound
-		}
+	ak, err := s.db.GetApiKey(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrApiKeyNotFound
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to get API key: %w", err)
 	}
-	isBootstrap, err := s.isEnvironmentReferencedApiKey(ctx, ak.ID)
+	result, err := s.toAPIKeyDTOs(ctx, []database.ApiKey{ak})
 	if err != nil {
 		return nil, err
 	}
-	return new(toAPIKeyDTOWithPermissions(&ak, isBootstrap)), nil
+	return &result[0], nil
 }
 
 func (s *ApiKeyService) ListApiKeys(ctx context.Context, params pagination.QueryParams) ([]types.ApiKey, pagination.Response, error) {
-	var apiKeys []ApiKey
-	query := s.db.WithContext(ctx).Model(&ApiKey{}).Preload("PermissionGrants")
-
+	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
-		searchPattern := "%" + term + "%"
-		query = query.Where(
-			"name LIKE ? OR COALESCE(description, '') LIKE ?",
-			searchPattern, searchPattern,
-		)
+		search = new("%" + term + "%")
 	}
+	var expiresBefore *time.Time
 	if days, _ := strconv.Atoi(params.Filters["expiresWithinDays"]); days > 0 {
-		query = query.Where("expires_at IS NOT NULL AND expires_at <= ?", time.Now().AddDate(0, 0, days))
+		expiresBefore = new(time.Now().UTC().AddDate(0, 0, days))
 	}
-
-	paginationResp, err := pagination.PaginateAndSortDB(params, query, &apiKeys)
+	offset, limit := params.OffsetLimit()
+	apiKeys, err := s.db.ListApiKeys(ctx, database.ListApiKeysParams{
+		Search:        search,
+		ExpiresBefore: expiresBefore,
+		SortDesc:      kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
+		SortAsc:       kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
+		PageSize:      kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
+		PageStart:     int64(offset),
+	})
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate API keys: %w", err)
 	}
-
-	referenced, err := s.environmentReferencedApiKeyIDs(ctx)
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		totalItems = int64(len(apiKeys))
+		if offset > 0 || len(apiKeys) == limit {
+			if totalItems, err = s.db.CountApiKeys(ctx, database.CountApiKeysParams{Search: search, ExpiresBefore: expiresBefore}); err != nil {
+				return nil, pagination.Response{}, fmt.Errorf("failed to paginate API keys: %w", err)
+			}
+		}
+	}
+	apiKeys, paginationResp := pagination.Page(params.Params, apiKeys, totalItems)
+	result, err := s.toAPIKeyDTOs(ctx, apiKeys)
 	if err != nil {
 		return nil, pagination.Response{}, err
 	}
-
-	result := make([]types.ApiKey, len(apiKeys))
-	for i := range apiKeys {
-		_, isBootstrap := referenced[apiKeys[i].ID]
-		result[i] = toAPIKeyDTOWithPermissions(&apiKeys[i], isBootstrap)
-	}
-
 	return result, paginationResp, nil
 }
 
 func (s *ApiKeyService) ListApiKeysByUser(ctx context.Context, userID string) ([]types.ApiKey, error) {
-	var apiKeys []ApiKey
-	if err := s.db.WithContext(ctx).Preload("PermissionGrants").
-		Where("user_id = ?", userID).
-		Order("created_at DESC").
-		Find(&apiKeys).Error; err != nil {
+	apiKeys, err := s.db.ListUserApiKeys(ctx, &userID)
+	if err != nil {
 		return nil, fmt.Errorf("failed to list user api keys: %w", err)
 	}
-
-	referenced, err := s.environmentReferencedApiKeyIDs(ctx)
+	result, err := s.toAPIKeyDTOs(ctx, apiKeys)
 	if err != nil {
 		return nil, err
 	}
-
-	result := make([]types.ApiKey, 0, len(apiKeys))
-	for i := range apiKeys {
-		if _, isBootstrap := referenced[apiKeys[i].ID]; isBootstrap || kit.FromPtr(apiKeys[i].ManagedBy) == managedByAdminBootstrap {
-			continue
-		}
-		result = append(result, toAPIKeyDTOWithPermissions(&apiKeys[i], false))
-	}
-	return result, nil
+	return slices.DeleteFunc(result, func(key types.ApiKey) bool {
+		return key.IsBootstrap || key.IsStatic
+	}), nil
 }
 
-func (s *ApiKeyService) UpdateApiKey(ctx context.Context, callerPerms *authz.PermissionSet, id string, change ApiKeyUpdate) (*types.ApiKey, error) {
-	var ak ApiKey
-	if err := s.db.WithContext(ctx).Where("id = ?", id).First(&ak).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrApiKeyNotFound
-		}
-		return nil, fmt.Errorf("failed to get API key: %w", err)
+func loadEditableApiKey(ctx context.Context, tx *database.Queries, id string) (*database.ApiKey, error) {
+	ak, err := tx.GetApiKeyForUpdate(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrApiKeyNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to load API key: %w", err)
 	}
 	if kit.FromPtr(ak.ManagedBy) == managedByAdminBootstrap {
 		return nil, ErrApiKeyProtected
 	}
-	if referenced, err := s.isEnvironmentReferencedApiKey(ctx, ak.ID); err != nil {
-		return nil, err
-	} else if referenced {
-		return nil, ErrApiKeyProtected
-	}
+	return &ak, nil
+}
 
-	change.Request = types.ApiKey{
-		Name:        kit.Ternary(change.Submitted["name"], change.Request.Name, ak.Name),
-		Description: kit.Ternary(change.Submitted["description"], change.Request.Description, ak.Description),
-		ExpiresAt:   kit.Ternary(change.Submitted["expiresAt"], change.Request.ExpiresAt, ak.ExpiresAt),
-		Permissions: change.Request.Permissions,
-	}
-	if err := normalization.Normalize(&change.Request); err != nil {
-		return nil, common.Classify(common.ErrValidation, err)
-	}
-	grants := expandApiKeyGrants(change.Request.Permissions)
-
-	if change.Submitted["permissions"] {
-		if ak.Kind == ApiKeyKindPersonal {
-			return nil, ErrApiKeyPersonalNoGrants
+func (s *ApiKeyService) UpdateApiKey(ctx context.Context, callerPerms *authz.PermissionSet, id string, change ApiKeyUpdate) (*types.ApiKey, error) {
+	var out types.ApiKey
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		existing, err := loadEditableApiKey(ctx, tx, id)
+		if err != nil {
+			return err
 		}
-		if err := validateGrantsAgainstPermissionSet(callerPerms, grants); err != nil {
-			return nil, err
+		linked, err := tx.IsEnvironmentApiKey(ctx, &id)
+		if err != nil {
+			return fmt.Errorf("failed to check environment references for API key: %w", err)
 		}
-		if ak.UserID == nil {
-			return nil, ErrApiKeyProtected
+		if linked {
+			return ErrApiKeyProtected
 		}
-		if err := s.validateGrantsAgainstOwner(ctx, *ak.UserID, grants); err != nil {
-			return nil, err
+		input := types.ApiKey{
+			Name:        kit.Ternary(change.Submitted["name"], change.Request.Name, existing.Name),
+			Description: kit.Ternary(change.Submitted["description"], change.Request.Description, existing.Description),
+			ExpiresAt:   kit.Ternary(change.Submitted["expiresAt"], change.Request.ExpiresAt, existing.ExpiresAt),
+			Permissions: change.Request.Permissions,
 		}
-	}
-
-	changes := ApiKey{
-		BaseModel: database.BaseModel{
-			UpdatedAt: new(time.Now()),
-		},
-		Name:        change.Request.Name,
-		Description: change.Request.Description,
-		ExpiresAt:   change.Request.ExpiresAt,
-	}
-
-	permissionsUpdated := false
-	if err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&ApiKey{}).
-			Where("id = ?", ak.ID).
-			Select("name", "description", "expires_at", "updated_at").
-			Updates(&changes).Error; err != nil {
-			return fmt.Errorf("failed to update API key: %w", err)
+		if normalizeErr := normalization.Normalize(&input); normalizeErr != nil {
+			return common.Classify(common.ErrValidation, normalizeErr)
+		}
+		if input.ExpiresAt != nil {
+			input.ExpiresAt = new(input.ExpiresAt.UTC())
+		}
+		grants := expandApiKeyGrants(input.Permissions)
+		if change.Submitted["permissions"] {
+			if existing.Kind == ApiKeyKindPersonal {
+				return ErrApiKeyPersonalNoGrants
+			}
+			if validateErr := validateGrantsAgainstPermissionSet(callerPerms, grants); validateErr != nil {
+				return validateErr
+			}
+			if existing.UserID == nil {
+				return ErrApiKeyProtected
+			}
+			if validateErr := validateGrantsAgainstOwner(ctx, tx, *existing.UserID, grants); validateErr != nil {
+				return validateErr
+			}
+		}
+		//exhaustruct:enforce
+		updated := database.ApiKey{
+			ID:            existing.ID,
+			Name:          input.Name,
+			Description:   input.Description,
+			KeyHash:       existing.KeyHash,
+			KeyPrefix:     existing.KeyPrefix,
+			UserID:        existing.UserID,
+			ExpiresAt:     input.ExpiresAt,
+			LastUsedAt:    existing.LastUsedAt,
+			CreatedAt:     existing.CreatedAt,
+			UpdatedAt:     new(time.Now().UTC()),
+			EnvironmentID: existing.EnvironmentID,
+			ManagedBy:     existing.ManagedBy,
+			Kind:          existing.Kind,
+		}
+		if saveErr := tx.SaveApiKey(ctx, database.SaveApiKeyParams(updated)); saveErr != nil {
+			return fmt.Errorf("failed to update API key: %w", saveErr)
 		}
 		if change.Submitted["permissions"] {
-			if err := s.roleService.SetApiKeyPermissionsInDB(ctx, database.New(tx.Statement.ConnPool), ak.ID, toApiKeyPermissionRows(ak.ID, grants)); err != nil {
-				return fmt.Errorf("failed to update api key permissions: %w", err)
+			if setErr := s.roleService.SetApiKeyPermissionsInDB(ctx, tx, id, grants); setErr != nil {
+				return fmt.Errorf("failed to update api key permissions: %w", setErr)
 			}
-			permissionsUpdated = true
+		} else {
+			stored, grantsErr := apiKeyGrants(ctx, tx, database.IDs{id})
+			if grantsErr != nil {
+				return grantsErr
+			}
+			grants = stored[id]
 		}
+		out = toAPIKeyDTO(&updated, false, grants)
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	if permissionsUpdated {
-		s.roleService.InvalidateApiKey(ak.ID)
+	if change.Submitted["permissions"] {
+		s.roleService.InvalidateApiKey(id)
 	}
-	s.invalidateValidatedKeys(ak.ID)
-
-	return &types.ApiKey{
-		ID:          ak.ID,
-		Name:        changes.Name,
-		Description: changes.Description,
-		KeyPrefix:   ak.KeyPrefix,
-		UserID:      ak.UserID,
-		Kind:        ak.Kind,
-		IsStatic:    kit.FromPtr(ak.ManagedBy) == managedByAdminBootstrap,
-		IsBootstrap: false, // an environment-referenced key can't reach this return
-		ExpiresAt:   changes.ExpiresAt,
-		LastUsedAt:  ak.LastUsedAt,
-		CreatedAt:   ak.CreatedAt,
-		UpdatedAt:   changes.UpdatedAt,
-		Permissions: s.loadKeyGrants(ctx, ak.ID),
-	}, nil
-}
-
-func (s *ApiKeyService) loadKeyGrants(ctx context.Context, apiKeyID string) []types.ApiKeyPermissionGrant {
-	var rows []database.ApiKeyPermission
-	if err := s.db.WithContext(ctx).Where("api_key_id = ?", apiKeyID).Find(&rows).Error; err != nil {
-		slog.WarnContext(ctx, "failed to load api key permission grants", "apiKeyId", apiKeyID, "error", err)
-		return nil
-	}
-	out := make([]types.ApiKeyPermissionGrant, len(rows))
-	for i, r := range rows {
-		out[i] = types.ApiKeyPermissionGrant{Permission: r.Permission, EnvironmentID: r.EnvironmentID}
-	}
-	return out
+	s.invalidateValidatedKeys(id)
+	return &out, nil
 }
 
 func (s *ApiKeyService) DeleteApiKey(ctx context.Context, id string) error {
-	var apiKey ApiKey
-	if err := s.db.WithContext(ctx).Where("id = ?", id).First(&apiKey).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrApiKeyNotFound
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, err := loadEditableApiKey(ctx, tx, id); err != nil {
+			return err
 		}
-		return fmt.Errorf("failed to load API key: %w", err)
-	}
-	if kit.FromPtr(apiKey.ManagedBy) == managedByAdminBootstrap {
-		return ErrApiKeyProtected
-	}
-	if referenced, err := s.isEnvironmentReferencedApiKey(ctx, apiKey.ID); err != nil {
+		deleted, err := tx.DeleteUnlinkedApiKey(ctx, id)
+		if err != nil {
+			return fmt.Errorf("failed to delete API key: %w", err)
+		}
+		if deleted == 0 {
+			return ErrApiKeyProtected
+		}
+		return nil
+	}); err != nil {
 		return err
-	} else if referenced {
-		return ErrApiKeyProtected
-	}
-
-	result := s.db.WithContext(ctx).Delete(&ApiKey{}, "id = ?", id)
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete API key: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return ErrApiKeyNotFound
 	}
 	s.invalidateValidatedKeys(id)
 	return nil
@@ -1014,12 +904,7 @@ func (s *ApiKeyService) Stop() {
 	s.rejectedKeyCache.Close()
 }
 
-func (s *ApiKeyService) ValidateApiKey(ctx context.Context, rawKey string) (*database.User, error) {
-	localUser, _, err := s.ValidateApiKeyWithID(ctx, rawKey)
-	return localUser, err
-}
-
-func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *ApiKey, error) {
+func (s *ApiKeyService) ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *database.ApiKey, error) {
 	apiKey, err := s.ValidateRawApiKey(ctx, rawKey)
 	if err != nil {
 		return nil, nil, err
@@ -1051,7 +936,7 @@ func (s *ApiKeyService) GetEnvironmentByApiKey(ctx context.Context, rawKey strin
 	return apiKey.EnvironmentID, nil
 }
 
-func (s *ApiKeyService) ValidateRawApiKey(ctx context.Context, rawKey string) (*ApiKey, error) {
+func (s *ApiKeyService) ValidateRawApiKey(ctx context.Context, rawKey string) (*database.ApiKey, error) {
 	rawKey = strings.TrimSpace(rawKey)
 	keyPrefix, err := parseAPIKeyPrefix(rawKey)
 	if err != nil {
@@ -1074,8 +959,8 @@ func (s *ApiKeyService) ValidateRawApiKey(ctx context.Context, rawKey string) (*
 	// Snapshot before the read: if a revocation lands between this read and the
 	// publish below, the generation will have moved and the publish is dropped.
 	gen := s.cacheGen.Load()
-	var apiKeys []ApiKey
-	if findAPIKeysErr := s.db.WithContext(ctx).Where("key_prefix = ?", keyPrefix).Find(&apiKeys).Error; findAPIKeysErr != nil {
+	apiKeys, findAPIKeysErr := s.db.ListApiKeysByPrefix(ctx, keyPrefix)
+	if findAPIKeysErr != nil {
 		return nil, fmt.Errorf("failed to find API keys: %w", findAPIKeysErr)
 	}
 
@@ -1103,11 +988,11 @@ func (s *ApiKeyService) ValidateRawApiKey(ctx context.Context, rawKey string) (*
 	return nil, ErrApiKeyInvalid
 }
 
-func (s *ApiKeyService) storeValidatedKey(gen uint64, cacheKey string, apiKey ApiKey) {
+func (s *ApiKeyService) storeValidatedKey(gen uint64, cacheKey string, apiKey database.ApiKey) {
 	s.cacheFillMu.Lock()
 	defer s.cacheFillMu.Unlock()
 	if s.cacheGen.Load() == gen {
-		s.validatedKeyCache.Set(cache.Entry[string, ApiKey]{
+		s.validatedKeyCache.Set(cache.Entry[string, database.ApiKey]{
 			Key:   cacheKey,
 			Value: apiKey,
 		})

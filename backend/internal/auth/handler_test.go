@@ -23,7 +23,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
@@ -42,7 +41,7 @@ type (
 	}
 
 	testEnvironmentAccessResolver struct {
-		env *environmentInternal.Environment
+		env *database.Environment
 	}
 
 	staticPermissionResolver struct {
@@ -54,12 +53,12 @@ type (
 	}
 
 	testEnvironmentTokenResolver struct {
-		env *environmentInternal.Environment
+		env *database.Environment
 	}
 
 	testApiKeyValidator struct {
 		user *database.User
-		key  *apikeyInternal.ApiKey
+		key  *database.ApiKey
 	}
 
 	testPermissionResolver struct{}
@@ -86,8 +85,9 @@ func TestNewHumaMiddleware_AcceptsEnvironmentAccessTokenViaAPIKey(t *testing.T) 
 		API:         api,
 		AuthService: &AuthService{},
 		EnvTokenResolver: testEnvironmentAccessResolver{
-			env: &environmentInternal.Environment{
+			env: &database.Environment{
 				ID:          "env-self",
+				Enabled:     true,
 				Name:        "Self Target",
 				AccessToken: &token,
 			},
@@ -165,8 +165,9 @@ func TestNewHumaMiddleware_UsesBearerWhenLoopbackProxySendsEnvironmentAccessToke
 		AuthService:  authSvc,
 		PermResolver: staticPermissionResolver{ps: ps},
 		EnvTokenResolver: testEnvironmentAccessResolver{
-			env: &environmentInternal.Environment{
+			env: &database.Environment{
 				ID:          "remote-env",
+				Enabled:     true,
 				Name:        "Remote Env",
 				AccessToken: &envToken,
 			},
@@ -492,7 +493,7 @@ func TestNewHumaMiddleware_VersionMismatchIsRecoverable(t *testing.T) {
 	})
 }
 
-func (r testEnvironmentAccessResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environmentInternal.Environment, error) {
+func (r testEnvironmentAccessResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*database.Environment, error) {
 	if r.env != nil && r.env.AccessToken != nil && *r.env.AccessToken == token {
 		return r.env, nil
 	}
@@ -541,14 +542,14 @@ func (p testOperationProvider) Operation() *huma.Operation {
 	return p.operation
 }
 
-func (r testEnvironmentTokenResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*environmentInternal.Environment, error) {
+func (r testEnvironmentTokenResolver) ResolveEnvironmentByAccessToken(_ context.Context, token string) (*database.Environment, error) {
 	if r.env != nil && r.env.AccessToken != nil && *r.env.AccessToken == token {
 		return r.env, nil
 	}
 	return nil, ErrInvalidEnvironmentAccessTokenForTest
 }
 
-func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*database.User, *apikeyInternal.ApiKey, error) {
+func (v testApiKeyValidator) ValidateApiKeyWithID(_ context.Context, rawKey string) (*database.User, *database.ApiKey, error) {
 	if rawKey == "valid-key" {
 		return v.user, v.key, nil
 	}
@@ -588,7 +589,7 @@ func TestAuthMiddleware_ManagerAuthResolvesPermissionsByKeyKind(t *testing.T) {
 				NewAuthMiddleware(nil, &config.Config{}).
 					WithApiKeyValidator(testApiKeyValidator{
 						user: owner,
-						key:  &apikeyInternal.ApiKey{ID: "key-1", Kind: tc.kind, UserID: &userID},
+						key:  &database.ApiKey{ID: "key-1", Kind: tc.kind, UserID: &userID},
 					}).
 					WithPermissionResolver(testPermissionResolver{}).
 					Add(),
@@ -680,8 +681,9 @@ func TestAuthMiddleware_ManagerAuthEnvironmentAccessToken(t *testing.T) {
 			authMiddleware := NewAuthMiddleware(nil, &config.Config{}).
 				WithApiKeyValidator(testApiKeyValidator{}).
 				WithEnvironmentAccessTokenResolver(testEnvironmentTokenResolver{
-					env: &environmentInternal.Environment{
+					env: &database.Environment{
 						ID:          "env-self",
+						Enabled:     true,
 						Name:        "Self Target",
 						AccessToken: &token,
 					},

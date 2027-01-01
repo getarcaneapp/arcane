@@ -70,6 +70,8 @@ type (
 		Label         string `query:"label" doc:"Filter by label key or key=value"`
 		Start         int    `query:"start" default:"0" doc:"Start index for pagination"`
 		Limit         int    `query:"limit" default:"20" doc:"Number of items per page"`
+
+		IncludeInternal bool `query:"includeInternal" default:"false" doc:"Include internal images"`
 	}
 
 	GetImageInput struct {
@@ -177,7 +179,7 @@ func (h *ImageHandler) ListImages(ctx context.Context, input *ListImagesInput) (
 		return &ListImagesOutput{Body: body}, nil
 	}
 
-	images, paginationResp, err := h.imageService.ListImagesPaginated(ctx, params)
+	images, paginationResp, err := h.imageService.ListImagesPaginated(ctx, params, input.IncludeInternal)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to list images: " + err.Error())
 	}
@@ -584,7 +586,7 @@ func (h *ImageHandler) GetImageUsageCounts(ctx context.Context, input *types.Env
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesList)
 	}
 
-	_, counts, err := h.dockerService.GetAllImages(ctx)
+	_, counts, err := h.dockerService.GetAllImages(ctx, true)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to get image usage counts: " + err.Error())
 	}

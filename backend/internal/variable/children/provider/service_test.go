@@ -13,8 +13,8 @@ import (
 
 	"kit.getarcane.app/sys/crypto"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
@@ -40,12 +40,13 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 		Environment:   "test",
 	})
-	require.NoError(t, db.Create(&environmentInternal.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:      "1",
 		Name:    "one",
-		ApiUrl:  "http://one",
+		ApiURL:  "http://one",
 		Enabled: true,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	server := httptest.NewServer(http.HandlerFunc(serveSecrets))
 	t.Cleanup(server.Close)
 	service := NewService(ServiceParams{
@@ -138,8 +139,8 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 	require.Equal(t, []string{"APP_DB_PASSWORD"}, preview.Keys)
 	require.Equal(t, 2, preview.SkippedKeyCount)
 
-	var stored Provider
-	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetProvider(ctx, created.ID)
+	require.NoError(t, err)
 	require.NotContains(t, stored.Credentials, "secret-token")
 
 	layers, unavailable, err := service.EffectiveLayers(ctx, "1")

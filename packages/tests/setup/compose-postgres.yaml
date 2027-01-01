@@ -17,7 +17,7 @@ services:
       retries: 30
 
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: arcane_test
       POSTGRES_USER: arcane
@@ -35,7 +35,7 @@ services:
     user: '0:0'
     command:
       - '-listenip=0.0.0.0'
-      - '-allowfrom=arcane,arcane-upgrader'
+      - '-allowfrom=arcane,arcane-upgrader,arcane-trivy'
       - '-allowhealthcheck'
       - '-allowGET=(/v[\d.]+)?/_ping'
       - '-allowGET=(/v[\d.]+)?/version'

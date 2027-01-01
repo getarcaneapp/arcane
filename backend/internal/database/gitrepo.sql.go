@@ -445,6 +445,52 @@ func (q *Queries) ListGitRepositories(ctx context.Context, arg ListGitRepositori
 	return items, nil
 }
 
+const listGitRepositoriesByID = `-- name: ListGitRepositoriesByID :many
+SELECT id, name, url, auth_type, username, token, ssh_key, description, enabled, created_at, updated_at, ssh_host_key_verification, commit_author_name, commit_author_email, signing_key, signing_key_passphrase, provider, credential_id FROM git_repositories WHERE id IN (SELECT key FROM json_each($1))
+`
+
+func (q *Queries) ListGitRepositoriesByID(ctx context.Context, ids IDs) ([]GitRepository, error) {
+	rows, err := q.db.QueryContext(ctx, listGitRepositoriesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GitRepository
+	for rows.Next() {
+		var i GitRepository
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.URL,
+			&i.AuthType,
+			&i.Username,
+			&i.Token,
+			&i.SSHKey,
+			&i.Description,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SSHHostKeyVerification,
+			&i.CommitAuthorName,
+			&i.CommitAuthorEmail,
+			&i.SigningKey,
+			&i.SigningKeyPassphrase,
+			&i.Provider,
+			&i.CredentialID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGitRepositoriesInUse = `-- name: ListGitRepositoriesInUse :many
 SELECT DISTINCT repository_id FROM gitops_syncs WHERE repository_id IN (SELECT key FROM json_each($1)) ORDER BY repository_id
 `
@@ -527,7 +573,7 @@ type SaveGitCredentialParams struct {
 	Name      string
 	Host      string
 	AuthType  string
-	Secret    string
+	Secret    string `json:"-"`
 	Managed   bool
 }
 
@@ -560,8 +606,8 @@ type SaveGitRepositoryParams struct {
 	URL                    string
 	AuthType               string
 	Username               *string
-	Token                  *string
-	SSHKey                 *string
+	Token                  *string `json:"-"`
+	SSHKey                 *string `json:"-"`
 	Description            *string
 	Enabled                bool
 	CreatedAt              time.Time
@@ -569,8 +615,8 @@ type SaveGitRepositoryParams struct {
 	SSHHostKeyVerification string
 	CommitAuthorName       string
 	CommitAuthorEmail      string
-	SigningKey             string
-	SigningKeyPassphrase   string
+	SigningKey             string `json:"-"`
+	SigningKeyPassphrase   string `json:"-"`
 	Provider               string
 	CredentialID           *string
 }
@@ -623,21 +669,21 @@ type UpdateGitRepositoryParams struct {
 	URL                           string
 	AuthType                      string
 	CredentialID                  *string
-	Token                         *string
-	SSHKey                        *string
+	Token                         *string `json:"-"`
+	SSHKey                        *string `json:"-"`
 	SSHHostKeyVerification        string
-	SigningKey                    string
-	SigningKeyPassphrase          string
+	SigningKey                    string `json:"-"`
+	SigningKeyPassphrase          string `json:"-"`
 	UpdatedAt                     *time.Time
 	ID                            string
 	CheckedURL                    string
 	CheckedAuthType               string
 	CheckedCredentialID           *string
-	CheckedToken                  *string
-	CheckedSSHKey                 *string
+	CheckedToken                  *string `json:"-"`
+	CheckedSSHKey                 *string `json:"-"`
 	CheckedSSHHostKeyVerification string
-	CheckedSigningKey             string
-	CheckedSigningKeyPassphrase   string
+	CheckedSigningKey             string `json:"-"`
+	CheckedSigningKeyPassphrase   string `json:"-"`
 }
 
 func (q *Queries) UpdateGitRepository(ctx context.Context, arg UpdateGitRepositoryParams) (GitRepository, error) {

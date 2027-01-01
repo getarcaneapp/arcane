@@ -233,6 +233,9 @@ func (s *NotificationService) DispatchNotification(ctx context.Context, accessTo
 		}
 		return types.NotificationDispatchResponse{}, err
 	}
+	if !env.Enabled {
+		return types.NotificationDispatchResponse{}, ErrUnauthorizedNotificationDispatch
+	}
 
 	target := NotificationTarget{
 		EnvironmentID:   env.ID,

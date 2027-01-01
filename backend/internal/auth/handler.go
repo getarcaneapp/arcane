@@ -26,7 +26,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
@@ -131,11 +130,11 @@ type (
 	}
 
 	ApiKeyValidator interface {
-		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *apikeyInternal.ApiKey, error)
+		ValidateApiKeyWithID(ctx context.Context, rawKey string) (*database.User, *database.ApiKey, error)
 	}
 
 	EnvironmentAccessTokenResolver interface {
-		ResolveEnvironmentByAccessToken(ctx context.Context, token string) (*environmentInternal.Environment, error)
+		ResolveEnvironmentByAccessToken(ctx context.Context, token string) (*database.Environment, error)
 	}
 
 	PermissionResolver interface {
@@ -697,13 +696,13 @@ func tryBearerAuth(ctx huma.Context, authService *AuthService) (*database.User, 
 	return kit.Ternary(fromCookie, authService.VerifyBrowserToken, authService.VerifyToken)(ctx.Context(), token)
 }
 
-func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*database.User, *environmentInternal.Environment, bool) {
+func tryEnvironmentAccessTokenAuth(ctx huma.Context, resolver EnvironmentAccessTokenResolver, token string) (*database.User, *database.Environment, bool) {
 	if resolver == nil || strings.TrimSpace(token) == "" {
 		return nil, nil, false
 	}
 
 	env, err := resolver.ResolveEnvironmentByAccessToken(ctx.Context(), token)
-	if err != nil || env == nil {
+	if err != nil || !kit.FromPtr(env).Enabled {
 		return nil, nil, false
 	}
 
@@ -729,13 +728,13 @@ func applyProxiedIconCatalog(ctx huma.Context, authenticatedUser *database.User)
 	authenticatedUser.Preferences.IconCatalog = &catalog
 }
 
-func environmentAuthContext(ctx huma.Context, user *database.User, env *environmentInternal.Environment) huma.Context {
+func environmentAuthContext(ctx huma.Context, user *database.User, env *database.Environment) huma.Context {
 	applyProxiedIconCatalog(ctx, user)
 	authenticated := setUserInContext(ctx.Context(), user, authz.EnvironmentPermissionSet(env.ID))
 	return huma.WithContext(ctx, context.WithValue(authenticated, middleware.ContextKeyEnvironmentTokenHash, kit.SHA256Hex(kit.FromPtr(env.AccessToken))))
 }
 
-func createEnvironmentUser(env *environmentInternal.Environment) *database.User {
+func createEnvironmentUser(env *database.Environment) *database.User {
 	return &database.User{
 		ID:       "environment:" + env.ID,
 		Username: env.Name,
@@ -1148,10 +1147,10 @@ func (m *AuthMiddleware) resolvePermissionsOrDeny(ctx context.Context, authentic
 	return ps
 }
 
-func (m *AuthMiddleware) resolveEnvironmentAccessToken(ctx context.Context, token string) kit.Option[*environmentInternal.Environment] {
+func (m *AuthMiddleware) resolveEnvironmentAccessToken(ctx context.Context, token string) kit.Option[*database.Environment] {
 	env, err := m.envTokenResolver.ResolveEnvironmentByAccessToken(ctx, token)
-	if err != nil || env == nil {
-		return kit.None[*environmentInternal.Environment]()
+	if err != nil || !kit.FromPtr(env).Enabled {
+		return kit.None[*database.Environment]()
 	}
 
 	return kit.Some(env)
@@ -1177,7 +1176,7 @@ func agentPermissions(ctx context.Context, forwarded string) *authz.PermissionSe
 	return perms.PermissionSet(types.LocalDockerEnvironmentID)
 }
 
-func environmentScoped(c *echo.Context, env *environmentInternal.Environment) *authz.PermissionSet {
+func environmentScoped(c *echo.Context, env *database.Environment) *authz.PermissionSet {
 	envUser := createEnvironmentUser(env)
 	c.Set(string(middleware.ContextKeyUserID), envUser.ID)
 	c.Set(string(middleware.ContextKeyCurrentUser), envUser)

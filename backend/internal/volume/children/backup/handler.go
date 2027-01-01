@@ -36,8 +36,9 @@ type (
 	}
 
 	ListBackupsInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 		Search        string `query:"search" doc:"Search query"`
 		Sort          string `query:"sort" doc:"Column to sort by"`
 		Order         string `query:"order" default:"asc" doc:"Sort direction"`
@@ -52,9 +53,10 @@ type (
 	}
 
 	CreateBackupInput struct {
+		handlerutil.VolumeInput
+
 		Body          *types.CreateVolumeBackupRequest `json:"body,omitempty"`
 		EnvironmentID string                           `path:"id" doc:"Environment ID"`
-		VolumeName    string                           `path:"volumeName" doc:"Volume name"`
 	}
 
 	DiscoverVolumeBackupsInput struct {
@@ -77,8 +79,9 @@ type (
 	}
 
 	ExportVolumeArchiveInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 	}
 
 	UploadBackupInput struct {
@@ -116,7 +119,7 @@ func (h *Handler) requireBackupAccess(ctx context.Context, envID, perm, backupID
 	if !ok || ps.Allows(perm, envID) {
 		return nil
 	}
-	entry, err := h.service.deps.Store.Run(ctx, backupID)
+	entry, err := h.service.backup(ctx, backupID)
 	if err != nil || entry == nil {
 		return huma.Error403Forbidden("permission denied: " + perm)
 	}

@@ -227,7 +227,7 @@ func (s *RoleService) AssertGlobalAdminExists(ctx context.Context, tx *database.
 }
 
 func (s *RoleService) LockGlobalAdminGuard(ctx context.Context, tx *database.Queries) error {
-	if s.db.Name() != "postgres" {
+	if s.db.Provider != "postgres" {
 		return nil
 	}
 	if err := tx.LockGlobalAdmins(ctx, globalAdminGuardLockKey); err != nil {
@@ -242,13 +242,25 @@ func (s *RoleService) ListRoles(ctx context.Context, params pagination.QueryPara
 		search = new("%" + term + "%")
 	}
 	offset, limit := params.OffsetLimit()
-	roles, err := s.db.ListRoles(ctx, database.ListRolesParams{
-		Search:    search,
-		SortDesc:  kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
-		SortAsc:   kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
-		PageSize:  kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
-		PageStart: int64(offset),
-	})
+	pageSize := kit.Ternary(limit < 0, math.MaxInt64, int64(limit))
+	var roles []database.Role
+	var err error
+	if params.Sort == "assignedUsers" {
+		roles, err = s.db.ListRolesByAssignedUsers(ctx, database.ListRolesByAssignedUsersParams{ //exhaustruct:enforce
+			Search:     search,
+			Descending: params.Order == pagination.SortDesc,
+			PageSize:   pageSize,
+			PageStart:  int64(offset),
+		})
+	} else {
+		roles, err = s.db.ListRoles(ctx, database.ListRolesParams{
+			Search:    search,
+			SortDesc:  kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
+			SortAsc:   kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
+			PageSize:  pageSize,
+			PageStart: int64(offset),
+		})
+	}
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to paginate roles: %w", err)
 	}
@@ -302,7 +314,7 @@ func (s *RoleService) CreateRole(ctx context.Context, name string, description *
 		UpdatedAt:   new(now.UTC()),
 	}
 	if err := s.db.SaveRole(ctx, database.SaveRoleParams(role)); err != nil {
-		if database.IsDuplicateKeyError(s.db.DB, err) {
+		if database.IsDuplicateKeyError(err) {
 			return nil, common.ErrRoleNameTaken
 		}
 		return nil, fmt.Errorf("failed to create role: %w", err)
@@ -363,7 +375,7 @@ func (s *RoleService) UpdateRole(ctx context.Context, id string, update types.Ro
 			UpdatedAt:   new(time.Now().UTC()),
 		}
 		if updateErr := tx.SaveRole(ctx, database.SaveRoleParams(out)); updateErr != nil {
-			if database.IsDuplicateKeyError(s.db.DB, updateErr) {
+			if database.IsDuplicateKeyError(updateErr) {
 				return common.ErrRoleNameTaken
 			}
 			return fmt.Errorf("failed to update role: %w", updateErr)
@@ -446,6 +458,9 @@ func (s *RoleService) ListUserAssignments(ctx context.Context, userIDs ...string
 
 func (s *RoleService) ReplaceUserAssignments(ctx context.Context, userID, source string, desired []database.UserRoleAssignment) error {
 	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if err := s.LockGlobalAdminGuard(ctx, tx); err != nil {
+			return err
+		}
 		if err := s.ReplaceUserAssignmentsInDB(ctx, tx, userID, source, desired); err != nil {
 			return err
 		}
@@ -480,9 +495,6 @@ func (s *RoleService) ReplaceUserAssignmentsInDB(ctx context.Context, tx *databa
 			ResourceType:  a.ResourceType,
 			ResourceID:    a.ResourceID,
 		})
-	}
-	if err := s.LockGlobalAdminGuard(ctx, tx); err != nil {
-		return err
 	}
 	// Lock the user row so assignment swaps serialize with user-domain privilege checks.
 	if _, err := tx.GetUserIDForUpdate(ctx, userID); err != nil {
@@ -615,21 +627,8 @@ func GlobalAdminsInDB(ctx context.Context, tx *database.Queries, filter database
 	return admins, nil
 }
 
-// RefreshUser checks only the changed user while the transaction holds the global admin guard.
-func (admins GlobalAdminSet) RefreshUser(ctx context.Context, tx *database.Queries, userID string) error {
-	current, err := GlobalAdminsInDB(ctx, tx, database.ListGlobalGrantsParams{UserID: &userID})
-	if err != nil {
-		return err
-	}
-	if _, ok := current[userID]; !ok {
-		return admins.Remove(userID)
-	}
-	admins[userID] = struct{}{}
-	return nil
-}
-
 func (admins GlobalAdminSet) Remove(userID string) error {
-	// Rejected changes roll back to a savepoint, so keep the previous set intact.
+	// Rejected changes are not written, so keep the previous set intact.
 	if _, ok := admins[userID]; len(admins) == 0 || (ok && len(admins) == 1) {
 		return common.ErrNoGlobalAdminRemains
 	}
@@ -844,18 +843,7 @@ func (s *RoleService) resolveApiKeyPermissionsInDB(ctx context.Context, apiKeyID
 	return permissions, nil
 }
 
-func (s *RoleService) SetApiKeyPermissions(ctx context.Context, apiKeyID string, grants []database.ApiKeyPermission) error {
-	err := s.db.InTx(ctx, func(tx *database.Queries) error {
-		return s.SetApiKeyPermissionsInDB(ctx, tx, apiKeyID, grants)
-	})
-	if err != nil {
-		return err
-	}
-	s.InvalidateApiKey(apiKeyID)
-	return nil
-}
-
-func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *database.Queries, apiKeyID string, grants []database.ApiKeyPermission) error {
+func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *database.Queries, apiKeyID string, grants []types.ApiKeyPermissionGrant) error {
 	now := time.Now()
 	rows := make([]database.CreateApiKeyPermissionParams, len(grants))
 	for i, grant := range grants {
@@ -873,7 +861,7 @@ func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *database
 		return fmt.Errorf("failed to clear api key permissions: %w", err)
 	}
 	if err := tx.InsertRows(ctx, (*database.Queries).CreateApiKeyPermission, rows); err != nil {
-		if database.IsForeignKeyError(s.db.DB, err) {
+		if database.IsForeignKeyError(err) {
 			return common.Classify(common.ErrValidation, errors.New("a permission grant references an agent that does not exist"))
 		}
 		return fmt.Errorf("failed to insert api key permissions: %w", err)

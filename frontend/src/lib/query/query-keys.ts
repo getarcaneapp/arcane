@@ -1,6 +1,7 @@
 import type { GetHostMetricsRange, User } from '@getarcaneapp/types';
 
 import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
+import type { HelperImage } from '#lib/utils/registry.js';
 
 function stableSerialize(value: unknown): string {
 	if (value === null || value === undefined) return 'null';
@@ -159,8 +160,8 @@ export const queryKeys = {
 		all: ['container-registries'] as const,
 		list: (options: SearchPaginationSortRequest) => ['container-registries', stableSerialize(options)] as const,
 		pullUsage: () => ['container-registries', 'pull-usage'] as const,
-		toolsVersions: (environmentId: string, registry: string) =>
-			['container-registries', 'tools-versions', environmentId, registry] as const,
+		helperImageVersions: (environmentId: string, image: HelperImage, registry: string) =>
+			['container-registries', 'helper-image-versions', environmentId, image, registry] as const,
 		detail: (registryId: string) => ['container-registries', 'detail', registryId] as const,
 		repositoriesPrefix: (registryId: string) => ['container-registries', 'repositories', registryId] as const,
 		repositories: (registryId: string, options: SearchPaginationSortRequest) =>

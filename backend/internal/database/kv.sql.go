@@ -16,10 +16,10 @@ WHERE key = $3 AND value = $4
 `
 
 type CompareAndSwapKVEntryParams struct {
-	Next     string
+	Next     string `json:"-"`
 	Now      *time.Time
 	Key      string
-	Previous string
+	Previous string `json:"-"`
 }
 
 func (q *Queries) CompareAndSwapKVEntry(ctx context.Context, arg CompareAndSwapKVEntryParams) (int64, error) {
@@ -43,7 +43,7 @@ ON CONFLICT DO NOTHING
 
 type CreateKVEntryIfAbsentParams struct {
 	Key   string
-	Value string
+	Value string `json:"-"`
 	Now   time.Time
 }
 
@@ -136,7 +136,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.up
 
 type SetKVEntryParams struct {
 	Key   string
-	Value string
+	Value string `json:"-"`
 	Now   time.Time
 }
 

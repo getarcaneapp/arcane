@@ -35,13 +35,15 @@ type (
 	}
 
 	GetVolumeBackupPolicyInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string `path:"id" doc:"Environment ID"`
-		VolumeName    string `path:"volumeName" doc:"Volume name"`
 	}
 
 	UpdateVolumeBackupPolicyInput struct {
+		handlerutil.VolumeInput
+
 		EnvironmentID string                           `path:"id" doc:"Environment ID"`
-		VolumeName    string                           `path:"volumeName" doc:"Volume name"`
 		Body          types.UpdateVolumeBackupPolicies `doc:"Scheduled volume backup policies"`
 	}
 )
@@ -148,7 +150,7 @@ func (h *Handler) UpdateBackupPolicy(ctx context.Context, input *UpdateVolumeBac
 		if errorStatus == http.StatusBadGateway {
 			return nil, huma.NewError(errorStatus, err.Error())
 		}
-		if errors.Is(err, common.ErrValidation) {
+		if errors.Is(err, common.ErrValidation) || errors.Is(err, common.ErrConflict) {
 			return nil, handlerutil.APIError(err)
 		}
 		return nil, huma.Error400BadRequest(err.Error())

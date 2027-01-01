@@ -17,10 +17,15 @@ sql:
         package: database
         out: internal/database
         omit_unused_structs: true
-        initialisms: [id, url, aws, ecr, ssl, cpu, ssh, ttl]
+        initialisms: [id, url, aws, ecr, ssl, cpu, ssh, ttl, cve, cvss, epss, kev]
         rename:
           kv: KVEntry
           s3_destination: RemoteDestination
+          environment_update_job: UpgradeJob
+          gitops_managed_by: GitOpsManagedBy
+          gitops_sync: GitOpsSync
+          image_refs_json: ImageRefsJSON
+          build_image_refs_json: BuildImageRefsJSON
         overrides:
           - db_type: pg_catalog.timestamptz
             nullable: true
@@ -46,6 +51,12 @@ sql:
             nullable: true
             go_type:
               type: IDs
+          - db_type: json
+            go_type:
+              type: JSON
+          - db_type: pg_catalog.json
+            go_type:
+              type: JSON
           - db_type: pg_catalog.int8
             nullable: true
             go_type:
@@ -81,6 +92,7 @@ sql:
           - column: notification_settings.config
             go_type:
               type: JSON
+            go_struct_tag: 'json:"-"'
           - column: image_builds.tags
             go_type:
               type: StringSlice
@@ -138,3 +150,184 @@ sql:
           - column: federated_credentials.token_ttl_seconds
             go_type:
               type: int
+          - column: passkeys.transports
+            go_type:
+              type: StringSlice
+          - column: passkeys.sign_count
+            go_type:
+              type: uint32
+          - column: totp_credentials.last_used_step
+            go_type:
+              type: uint64
+          - column: providers.last_key_count
+            go_type:
+              type: int
+          - column: providers.last_skipped_key_count
+            go_type:
+              type: int
+          - column: image_patches.packages_updated
+            go_type:
+              type: int
+              pointer: true
+          - column: image_updates.response_time_ms
+            go_type:
+              type: int
+          - column: auto_update_records.old_image_versions
+            go_type:
+              type: JSON
+          - column: auto_update_records.new_image_versions
+            go_type:
+              type: JSON
+          - column: auto_update_records.details
+            go_type:
+              type: JSON
+          - column: environment_update_jobs.results
+            go_type:
+              type: UpgradeJobResults
+          - column: activities.progress
+            go_type:
+              type: int
+              pointer: true
+          - column: activities.metadata
+            go_type:
+              type: JSON
+          - column: activity_messages.payload
+            go_type:
+              type: JSON
+          - column: vulnerability_scans.vulnerabilities
+            go_type:
+              type: StringSlice
+          - column: vulnerability_scans.fixable_count
+            go_type:
+              type: int
+              pointer: true
+          - column: vulnerability_risk_snapshots.*exploited_running_images
+            go_type:
+              type: int
+              pointer: true
+          - column: vulnerability_*.*_count
+            go_type:
+              type: int
+          - column: vulnerability_scan_items.severity_rank
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.images_*
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.scored_images
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.scoring_version
+            go_type:
+              type: int
+          - column: vulnerability_risk_snapshots.risk_score
+            go_type:
+              type: int
+          - column: project_backups.destination
+            go_type:
+              import: getarcane.dev/types/v3
+              package: types
+              type: VolumeBackupDestination
+          - column: project_backups.volumes
+            go_type:
+              type: ProjectBackupVolumes
+          - column: backup_policies.options
+            go_type:
+              type: BackupPolicyOptions
+          - column: backup_policies.retention_count
+            go_type:
+              type: int
+          - column: projects.*_count
+            go_type:
+              type: int
+          - column: gitops_syncs.sync_interval
+            go_type:
+              type: int
+          - column: gitops_syncs.max_sync_files
+            go_type:
+              type: int
+          - column: gitops_syncs.pre_deploy_timeout_sec
+            go_type:
+              type: int
+          - column: gitops_syncs.backup_paths
+            go_type:
+              type: StringSlice
+          - column: gitops_syncs.discover_*clude
+            go_type:
+              type: StringSlice
+          - column: gitops_syncs.managed_hashes
+            go_type:
+              type: StringMap
+          - column: api_keys.key_hash
+            go_struct_tag: 'json:"-"'
+          - column: apns_outbox.envelope
+            go_struct_tag: 'json:"-"'
+          - column: auth_transactions.secret_hash
+            go_struct_tag: 'json:"-"'
+          - column: container_registries.aws_secret_access_key
+            go_struct_tag: 'json:"-"'
+          - column: container_registries.ecr_token
+            go_struct_tag: 'json:"-"'
+          - column: container_registries.token
+            go_struct_tag: 'json:"-"'
+          - column: enrollment_tokens.max_uses
+            go_type:
+              type: int
+              pointer: true
+          - column: enrollment_tokens.use_count
+            go_type:
+              type: int
+          - column: enrollment_tokens.token_encrypted
+            go_struct_tag: 'json:"-"'
+          - column: enrollment_tokens.token_hash
+            go_struct_tag: 'json:"-"'
+          - column: environments.access_token
+            go_struct_tag: 'json:"-"'
+          - column: environments.enrollment_request_hash
+            go_struct_tag: 'json:"-"'
+          - column: federated_token_replays.token_hash
+            go_struct_tag: 'json:"-"'
+          - column: git_credentials.secret
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.signing_key
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.signing_key_passphrase
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.ssh_key
+            go_struct_tag: 'json:"-"'
+          - column: git_repositories.token
+            go_struct_tag: 'json:"-"'
+          - column: gitops_syncs.applied_env_content
+            go_struct_tag: 'json:"-"'
+          - column: gitops_syncs.env_content
+            go_struct_tag: 'json:"-"'
+          - column: gitops_syncs.pre_deploy_env
+            go_struct_tag: 'json:"-"'
+          - column: global_variables.value
+            go_struct_tag: 'json:"-"'
+          - column: kv.value
+            go_struct_tag: 'json:"-"'
+          - column: passkey_ceremonies.session_data
+            go_struct_tag: 'json:"-"'
+          - column: passkey_recovery_codes.code_hash
+            go_struct_tag: 'json:"-"'
+          - column: providers.credentials
+            go_struct_tag: 'json:"-"'
+          - column: s3_destinations.secret_access_key
+            go_struct_tag: 'json:"-"'
+          - column: settings.value
+            go_struct_tag: 'json:"-"'
+          - column: system_backup_recovery_config.encrypted_recovery_key
+            go_struct_tag: 'json:"-"'
+          - column: totp_credentials.secret
+            go_struct_tag: 'json:"-"'
+          - column: user_sessions.refresh_token_hash
+            go_struct_tag: 'json:"-"'
+          - column: users.oidc_access_token
+            go_struct_tag: 'json:"-"'
+          - column: users.oidc_refresh_token
+            go_struct_tag: 'json:"-"'
+          - column: users.password_hash
+            go_struct_tag: 'json:"-"'
+          - column: webhooks.token_hash
+            go_struct_tag: 'json:"-"'

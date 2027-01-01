@@ -57,9 +57,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/registry"
-	"getarcane.dev/arcane/v3/pkg/rustic"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
-	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -376,13 +374,13 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 		return nil, waitErr
 	}
 
-	var updateRecords []imageupdateInternal.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("id = ? OR image_id = ?", inspect.ID, inspect.ID).Find(&updateRecords).Error; err != nil {
+	updateRecords, err := s.db.ListImageUpdatesByImage(ctx, database.ListImageUpdatesByImageParams{ImageIds: database.IDs{inspect.ID}})
+	if err != nil {
 		return nil, fmt.Errorf("failed to fetch image update records: %w", err)
 	}
 
 	out := types.NewImageDetailSummary(&inspect)
-	if updateRecord := buildUpdateMap(updateRecords)[inspect.ID]; updateRecord != nil {
+	if updateRecord, found := buildUpdateMap(updateRecords)[inspect.ID]; found {
 		out.UpdateInfo = updateRecord.UpdateInfo() // keep: DetailSummary is mapped from the inspect response by imagetypes.NewDetailSummary
 	}
 	if listSize > 0 {
@@ -515,10 +513,10 @@ func (s *ImageService) CleanupRemovedImages(ctx context.Context, deleted []mobyI
 		}
 	}
 	idsToDelete = append(idsToDelete, extraIDs...)
-	if recordsErr := s.imageUpdateService.DeleteRecordsForImages(ctx, idsToDelete); recordsErr != nil {
+	if recordsErr := s.db.DeleteImageUpdatesByImage(ctx, idsToDelete); recordsErr != nil {
 		slog.WarnContext(ctx, "failed to clean up image update records", "error", recordsErr)
 	}
-	if orphanErr := s.imageUpdateService.CleanupOrphanedRecords(ctx); orphanErr != nil {
+	if orphanErr := s.imageUpdateService.CleanupOrphanedRecords(ctx, false); orphanErr != nil {
 		slog.WarnContext(ctx, "failed to clean up orphaned image update records", "error", orphanErr)
 	}
 	if deleteErr := s.vulnerabilityService.DeleteScanResultsByImageIDs(ctx, idsToDelete); deleteErr != nil {
@@ -762,8 +760,7 @@ func (s *ImageService) UntagImage(ctx context.Context, imageID, target string, u
 	}
 
 	if named, parseErr := reference.ParseNormalizedNamed(target); parseErr == nil {
-		record := s.db.WithContext(ctx).Where("id = ? AND repository || ':' || tag = ?", imageID, reference.FamiliarString(named))
-		if recordErr := record.Delete(&imageupdateInternal.ImageUpdateRecord{}).Error; recordErr != nil {
+		if recordErr := s.db.DeleteImageUpdateByRef(ctx, database.DeleteImageUpdateByRefParams{ID: imageID, Ref: reference.FamiliarString(named)}); recordErr != nil {
 			slog.WarnContext(ctx, "failed to delete update record of removed image tag", "image", imageID, "target", target, "error", recordErr)
 		}
 	}
@@ -1029,10 +1026,6 @@ func ShouldRetryAnonymousPull(pullOptions mobyClient.ImagePullOptions, pullErr e
 	}, func(indicator string) bool { return strings.Contains(strings.ToLower(pullErr.Error()), indicator) })
 }
 
-func IsHelperImage(tags []string) bool {
-	return slices.Contains(tags, rustic.DefaultImage) || slices.ContainsFunc(tags, volumes.IsToolsImage)
-}
-
 func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until string) (map[string]int, map[string][]string, error) {
 	aged, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{Filters: make(mobyClient.Filters).Add("until", until)})
 	if err != nil {
@@ -1051,18 +1044,26 @@ func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until s
 	return agedCounts, agedTags, nil
 }
 
+// removeImageRefs tries each reference because Docker refuses to remove an image by ID while several repositories use it.
 func removeImageRefs(ctx context.Context, dockerClient *mobyClient.Client, names []string) ([]mobyImage.DeleteResponse, error) {
 	var deleted []mobyImage.DeleteResponse
+	var skipped error
 	for _, ref := range names {
 		removed, err := dockerClient.ImageRemove(ctx, ref, mobyClient.ImageRemoveOptions{PruneChildren: true})
 		if errdefs.IsConflict(err) || errdefs.IsNotFound(err) {
-			slog.WarnContext(ctx, "could not remove image during prune", "image", ref, "error", err)
-			break
+			skipped = errors.Join(skipped, err)
+			continue
 		}
 		if err != nil {
 			return deleted, err
 		}
 		deleted = append(deleted, removed.Items...)
+		if slices.ContainsFunc(removed.Items, func(item mobyImage.DeleteResponse) bool { return item.Deleted != "" }) {
+			break
+		}
+	}
+	if len(deleted) == 0 && skipped != nil {
+		slog.WarnContext(ctx, "could not remove image during prune", "references", names, "error", skipped)
 	}
 	return deleted, nil
 }
@@ -1121,12 +1122,15 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 			}
 		}
 		agedCount, aged := agedCounts[img.ID]
-		if _, used := inUse[img.ID]; used || IsHelperImage(tags) ||
+		if _, used := inUse[img.ID]; used || s.dockerService.KeepsOnPrune(ctx, tags) ||
 			(options.Mode == types.PruneImageModeDangling && len(tags) > 0) || (serverUntil && !aged) ||
 			(!cutoff.IsZero() && !time.Unix(img.Created, 0).Before(cutoff)) {
 			continue
 		}
-		removeRefs := kit.Ternary(len(tags) > 1, tags, []string{img.ID})
+		removeRefs := slices.DeleteFunc(
+			slices.Concat(kit.Ternary(len(tags) > 1, nil, []string{img.ID}), tags, img.RepoDigests),
+			func(ref string) bool { return ref == "<none>@<none>" },
+		)
 		if serverUntil && agedCount < len(tags) {
 			removeRefs = agedTags[img.ID]
 		}
@@ -1169,24 +1173,6 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 	return &report, nil
 }
 
-func (s *ImageService) GetUpdateInfoByImageIDs(ctx context.Context, imageIDs []string) (map[string]*types.ImageUpdateInfo, error) {
-	if len(imageIDs) == 0 {
-		return make(map[string]*types.ImageUpdateInfo), nil
-	}
-
-	var updateRecords []imageupdateInternal.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND id IN ?", "", "", imageIDs).Find(&updateRecords).Error; err != nil {
-		return nil, fmt.Errorf("failed to fetch update records: %w", err)
-	}
-
-	result := make(map[string]*types.ImageUpdateInfo, len(updateRecords))
-	for i := range updateRecords {
-		result[updateRecords[i].ID] = updateRecords[i].UpdateInfo()
-	}
-
-	return result, nil
-}
-
 func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers []mobyContainer.Summary) (map[string]*types.ImageUpdateInfo, error) {
 	result := make(map[string]*types.ImageUpdateInfo)
 	if len(containers) == 0 {
@@ -1215,25 +1201,21 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 
 	if len(digestImageIDs) > 0 {
 		imageIDs := kit.Unique(slices.Collect(maps.Values(digestImageIDs)))
-		byImageID, err := s.GetUpdateInfoByImageIDs(ctx, imageIDs)
+		imageRecords, err := s.db.ListImageUpdatesByImage(ctx, database.ListImageUpdatesByImageParams{SkippedIds: new("container::%"), ImageIds: imageIDs})
 		if err != nil {
-			return nil, err
-		}
-		var tagRecords []imageupdateInternal.ImageUpdateRecord
-		if fetchErr := s.db.WithContext(ctx).Where("container_id = ? AND project_id = ? AND image_id IN ?", "", "", imageIDs).Find(&tagRecords).Error; fetchErr != nil {
-			return nil, fmt.Errorf("failed to fetch image tag update records: %w", fetchErr)
+			return nil, fmt.Errorf("failed to fetch image update records: %w", err)
 		}
 		for containerID, imageID := range digestImageIDs {
-			if index := slices.IndexFunc(tagRecords, func(record imageupdateInternal.ImageUpdateRecord) bool {
+			index := slices.IndexFunc(imageRecords, func(record database.ImageUpdate) bool {
 				return record.ImageID == imageID && digestImageRefs[containerID] != "" &&
 					refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag) == digestImageRefs[containerID]
-			}); index >= 0 {
-				result[containerID] = tagRecords[index].UpdateInfo()
-				continue
+			})
+			if index < 0 {
+				index = slices.IndexFunc(imageRecords, func(record database.ImageUpdate) bool { return record.ID == imageID })
 			}
-			if info := byImageID[imageID]; info != nil {
+			if index >= 0 {
 				// Each container gets its own copy so aggregation never mutates a shared record.
-				result[containerID] = new(*info)
+				result[containerID] = imageRecords[index].UpdateInfo()
 			}
 		}
 	}
@@ -1241,8 +1223,8 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 	if len(tagContainerIDs) == 0 {
 		return result, nil
 	}
-	var records []imageupdateInternal.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("container_id IN ?", tagContainerIDs).Find(&records).Error; err != nil {
+	records, err := s.db.ListImageUpdatesByContainer(ctx, tagContainerIDs)
+	if err != nil {
 		return nil, fmt.Errorf("failed to fetch container update records: %w", err)
 	}
 	for i := range records {
@@ -1292,11 +1274,8 @@ func (s *ImageService) GetUpdateInfoByImageRefs(ctx context.Context, imageRefs [
 		return result, nil
 	}
 
-	var updateRecords []imageupdateInternal.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).
-		Where("container_id = ? AND project_id = ? AND tag IN ? AND repository IN ?", "", "", tags, repositoryCandidates).
-		Order("check_time DESC").
-		Find(&updateRecords).Error; err != nil {
+	updateRecords, err := s.db.ListImageUpdatesByRef(ctx, database.ListImageUpdatesByRefParams{Tags: tags, Repositories: repositoryCandidates})
+	if err != nil {
 		return nil, fmt.Errorf("failed to fetch update records by image refs: %w", err)
 	}
 
@@ -1354,7 +1333,7 @@ func (s *ImageService) CheckImageAccess(ctx context.Context, envID, perm, imageR
 	})
 }
 
-func (s *ImageService) ListImagesPaginated(ctx context.Context, params pagination.QueryParams) ([]types.ImageSummary, pagination.Response, error) {
+func (s *ImageService) ListImagesPaginated(ctx context.Context, params pagination.QueryParams, includeInternal bool) ([]types.ImageSummary, pagination.Response, error) {
 	var (
 		dockerImages []mobyImage.Summary
 		containers   []mobyContainer.Summary
@@ -1388,11 +1367,12 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 		return nil, pagination.Response{}, err
 	}
 
+	dockerImages = dockerInternal.VisibleImages(dockerImages, includeInternal)
 	if allowedRefs, unrestricted, permErr := middleware.AllowedProjectImageRefs(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermImagesList); permErr != nil {
 		return nil, pagination.Response{}, permErr
 	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)
-		dockerImages = slices.DeleteFunc(slices.Clone(dockerImages), func(img mobyImage.Summary) bool {
+		dockerImages = slices.DeleteFunc(dockerImages, func(img mobyImage.Summary) bool {
 			return !middleware.ImagePermitted(ps, middleware.ImageAccessInput{
 				EnvID:       types.LocalDockerEnvironmentID,
 				Permission:  authz.PermImagesList,
@@ -1420,7 +1400,7 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 	}
 
 	pageFirst := params.Limit > 0 && strings.TrimSpace(params.Filters["updates"]) == ""
-	var updates map[string]*imageupdateInternal.ImageUpdateRecord
+	var updates map[string]database.ImageUpdate
 	if !pageFirst {
 		updates, err = s.loadImageUpdateMap(ctx, imageIDs)
 		if err != nil {
@@ -1445,7 +1425,7 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 			return nil, pagination.Response{}, err
 		}
 		for i := range result.Items {
-			if record := updates[result.Items[i].ID]; record != nil {
+			if record, found := updates[result.Items[i].ID]; found {
 				result.Items[i].UpdateInfo = record.UpdateInfo() // keep: enriches the paginated rows in place
 			}
 		}
@@ -1539,11 +1519,8 @@ func (s *ImageService) BuildProjectIDMap(ctx context.Context, containers []mobyC
 
 	stale, _ := s.projectIDCache.Peek(struct{}{})
 	byName, _, err := s.projectIDCache.GetOrLoad(struct{}{}, func(struct{}) (map[string]string, bool, error) {
-		var projects []struct {
-			ID   string
-			Name string
-		}
-		if err := s.db.WithContext(ctx).Table("projects").Select("id", "name").Find(&projects).Error; err != nil {
+		projects, err := s.db.ListProjectNames(ctx, nil)
+		if err != nil {
 			return nil, false, err
 		}
 
@@ -1565,37 +1542,38 @@ func (s *ImageService) BuildProjectIDMap(ctx context.Context, containers []mobyC
 	return projectIDs
 }
 
-func (s *ImageService) loadImageUpdateMap(ctx context.Context, imageIDs []string) (map[string]*imageupdateInternal.ImageUpdateRecord, error) {
+func (s *ImageService) loadImageUpdateMap(ctx context.Context, imageIDs []string) (map[string]database.ImageUpdate, error) {
 	if len(imageIDs) == 0 {
 		return nil, nil
 	}
-	var records []imageupdateInternal.ImageUpdateRecord
-	if err := s.db.WithContext(ctx).Where("id IN ? OR image_id IN ?", imageIDs, imageIDs).Find(&records).Error; err != nil {
+	records, err := s.db.ListImageUpdatesByImage(ctx, database.ListImageUpdatesByImageParams{ImageIds: imageIDs})
+	if err != nil {
 		return nil, fmt.Errorf("failed to fetch image update records: %w", err)
 	}
 	return buildUpdateMap(records), nil
 }
 
-func buildUpdateMap(records []imageupdateInternal.ImageUpdateRecord) map[string]*imageupdateInternal.ImageUpdateRecord {
-	updateMap := make(map[string]*imageupdateInternal.ImageUpdateRecord, len(records))
-	for i := range records {
-		if records[i].ContainerID == "" {
-			updateMap[records[i].ID] = &records[i]
-		}
-	}
+func buildUpdateMap(records []database.ImageUpdate) map[string]database.ImageUpdate {
+	updateMap := make(map[string]database.ImageUpdate, len(records))
 	unblocked := map[string]bool{}
 	for _, record := range records {
+		if record.ContainerID == "" {
+			updateMap[record.ID] = record
+		}
 		if record.HasUpdate && kit.FromPtr(record.BlockedReason) == "" {
 			unblocked[cmp.Or(record.ImageID, record.ID)] = true
 		}
 	}
-	for i := range records {
-		record := &records[i]
+	for _, record := range records {
 		if record.ImageID == "" {
 			continue
 		}
-		existing := updateMap[record.ImageID]
-		if existing == nil || !existing.HasUpdate {
+		existing, found := updateMap[record.ImageID]
+		if !found && record.ContainerID == "" {
+			updateMap[record.ImageID] = record
+			continue
+		}
+		if !existing.HasUpdate {
 			// A clean digest check must not hide a tag candidate or a failed tag lookup.
 			if record.IsTagUpdate() && (record.HasUpdate || kit.FromPtr(record.LastError) != "") {
 				updateMap[record.ImageID] = record
@@ -1606,12 +1584,12 @@ func buildUpdateMap(records []imageupdateInternal.ImageUpdateRecord) map[string]
 			continue
 		}
 		// A shared image can have several container policies and target tags.
-		updateMap[record.ImageID] = &imageupdateInternal.ImageUpdateRecord{
+		updateMap[record.ImageID] = database.ImageUpdate{
 			ID:            record.ImageID,
 			HasUpdate:     true,
 			BlockedReason: kit.Ternary(unblocked[record.ImageID], nil, record.BlockedReason),
 			CheckTime: func() time.Time {
-				if existing != nil && existing.CheckTime.After(record.CheckTime) {
+				if existing.CheckTime.After(record.CheckTime) {
 					return existing.CheckTime
 				}
 				return record.CheckTime
@@ -1666,7 +1644,7 @@ func MapDockerImagesToDTOs(
 	dockerImages []mobyImage.Summary,
 	containers []mobyContainer.Summary,
 	usageMap map[string][]types.ImageUsedBy,
-	updateMap map[string]*imageupdateInternal.ImageUpdateRecord,
+	updateMap map[string]database.ImageUpdate,
 	vulnerabilityMap map[string]*types.VulnerabilityScanSummary,
 ) []types.ImageSummary {
 	pinnedRefsByImageID := collectPinnedReferencesByImageID(containers)
@@ -1711,8 +1689,9 @@ func MapDockerImagesToDTOs(
 				labels, _ := kit.AsStringMap(di.Labels)
 				return labels
 			}(),
-			InUse:  len(usedBy) > 0,
-			UsedBy: usedBy,
+			InUse:    len(usedBy) > 0,
+			Internal: dockerInternal.IsInternalImage(di.RepoTags),
+			UsedBy:   usedBy,
 			UpdateInfo: func() *types.ImageUpdateInfo {
 				if updateRecord, exists := updateMap[di.ID]; exists {
 					return updateRecord.UpdateInfo()
@@ -1792,10 +1771,11 @@ func (s *ImageService) getImagePaginationConfig() pagination.Config[types.ImageS
 				Key: "vulnerabilities",
 				Fn: func(a, b types.ImageSummary) int {
 					counts := func(i types.ImageSummary) types.VulnerabilitySeveritySummary {
-						if kit.FromPtr(i.VulnerabilityScan).Status != types.VulnerabilityScanStatusCompleted || kit.FromPtr(i.VulnerabilityScan).Summary == nil {
+						scan := kit.FromPtr(i.VulnerabilityScan)
+						if (scan.CompletedAt == nil && scan.Status != types.VulnerabilityScanStatusCompleted) || scan.Summary == nil {
 							return types.VulnerabilitySeveritySummary{Total: -1}
 						}
-						return *i.VulnerabilityScan.Summary
+						return *scan.Summary
 					}
 					ac, bc := counts(a), counts(b)
 					return cmp.Or(

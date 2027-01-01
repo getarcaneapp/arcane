@@ -10,6 +10,56 @@ import (
 	types "getarcane.dev/types/v3"
 )
 
+type Activity struct {
+	ID                   string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	EnvironmentID        string
+	Type                 string
+	Status               string
+	ResourceType         *string
+	ResourceID           *string
+	ResourceName         *string
+	Progress             *int
+	Step                 *string
+	LatestMessage        *string
+	StartedByUserID      *string
+	StartedByUsername    *string
+	StartedByDisplayName *string
+	StartedAt            time.Time
+	EndedAt              *time.Time
+	DurationMs           *int64
+	Error                *string
+	Metadata             JSON
+	BatchID              *string
+}
+
+type ActivityMessage struct {
+	ID         string
+	CreatedAt  time.Time
+	UpdatedAt  *time.Time
+	ActivityID string
+	Level      string
+	Message    string
+	Payload    JSON
+}
+
+type ApiKey struct {
+	ID            string
+	Name          string
+	Description   *string
+	KeyHash       string `json:"-"`
+	KeyPrefix     string
+	UserID        *string
+	ExpiresAt     *time.Time
+	LastUsedAt    *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
+	EnvironmentID *string
+	ManagedBy     *string
+	Kind          string
+}
+
 type ApiKeyPermission struct {
 	ID            string
 	ApiKeyID      string
@@ -29,6 +79,66 @@ type ApnsDevice struct {
 	CreatedAt      time.Time
 	UpdatedAt      *time.Time
 	LastSeenAt     *time.Time
+}
+
+type AuthTransaction struct {
+	ID          string
+	Kind        string
+	UserID      string
+	SessionID   *string
+	Source      string
+	UserAgent   *string
+	IpAddress   *string
+	SecretHash  *string `json:"-"`
+	Status      string
+	ExpiresAt   time.Time
+	CompletedAt *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   *time.Time
+}
+
+type AutoUpdateRecord struct {
+	ID               string
+	ResourceID       string
+	ResourceType     string
+	ResourceName     string
+	Status           string
+	StartTime        time.Time
+	EndTime          *time.Time
+	UpdateAvailable  bool
+	UpdateApplied    bool
+	OldImageVersions JSON
+	NewImageVersions JSON
+	Error            *string
+	Details          JSON
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+}
+
+type BackupPolicy struct {
+	ID              string
+	SubjectKind     string
+	SubjectID       string
+	Enabled         bool
+	Schedule        string
+	RetentionCount  int
+	StopContainers  bool
+	LocalEnabled    bool
+	S3Enabled       bool
+	S3DestinationID string
+	Options         BackupPolicyOptions
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+}
+
+type BackupRepositoryStat struct {
+	ID            string
+	SnapshotCount int64
+	StoredBytes   int64
+	RawBytes      int64
+	LogicalBytes  int64
+	CreatedAt     time.Time
+	UpdatedAt     *time.Time
 }
 
 type ComposeTemplate struct {
@@ -56,7 +166,7 @@ type ContainerRegistry struct {
 	ID                  string
 	URL                 string
 	Username            string
-	Token               string
+	Token               string `json:"-"`
 	Description         *string
 	Insecure            bool
 	Enabled             bool
@@ -64,9 +174,9 @@ type ContainerRegistry struct {
 	UpdatedAt           *time.Time
 	RegistryType        string
 	AWSAccessKeyID      *string
-	AWSSecretAccessKey  *string
+	AWSSecretAccessKey  *string `json:"-"`
 	AWSRegion           *string
-	ECRToken            *string
+	ECRToken            *string `json:"-"`
 	ECRTokenGeneratedAt *time.Time
 	RepositoryNames     StringSlice
 }
@@ -79,6 +189,39 @@ type CustomImage struct {
 	MimeType  string
 	CreatedAt time.Time
 	UpdatedAt *time.Time
+}
+
+type EnrollmentToken struct {
+	ID             string
+	Name           string
+	TokenHash      string `json:"-"`
+	TokenEncrypted string `json:"-"`
+	EnvironmentID  *string
+	MaxUses        *int
+	UseCount       int
+	LastUsedAt     *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      *time.Time
+}
+
+type Environment struct {
+	ID                    string
+	ApiURL                string
+	Status                string
+	Enabled               bool
+	LastSeen              *time.Time
+	CreatedAt             time.Time
+	UpdatedAt             *time.Time
+	AccessToken           *string `json:"-"`
+	Name                  string
+	ApiKeyID              *string
+	Hidden                bool
+	ParentEnvironmentID   *string
+	SwarmNodeID           *string
+	LastAgentTransport    *string
+	EnrollmentRequestHash *string `json:"-"`
+	SwarmManagerNodeID    *string
+	PairedSwarmManagerID  *string
 }
 
 type Event struct {
@@ -127,8 +270,68 @@ type GitCredential struct {
 	Name      string
 	Host      string
 	AuthType  string
-	Secret    string
+	Secret    string `json:"-"`
 	Managed   bool
+}
+
+type GitOpsSync struct {
+	ID                     string
+	Name                   string
+	RepositoryID           string
+	Branch                 string
+	ComposePath            string
+	ProjectName            string
+	ProjectID              *string
+	AutoSync               bool
+	SyncInterval           int
+	LastSyncAt             *time.Time
+	LastSyncStatus         *string
+	LastSyncError          *string
+	LastSyncCommit         *string
+	EnvironmentID          string
+	CreatedAt              time.Time
+	UpdatedAt              *time.Time
+	SyncDirectory          bool
+	SyncedFiles            *string
+	MaxSyncFiles           int
+	MaxSyncTotalSize       int64
+	MaxSyncBinarySize      int64
+	TargetType             string
+	PreDeployScriptPath    *string
+	PreDeployRunnerImage   *string
+	PreDeployEnv           *string `json:"-"`
+	PreDeployExtraMounts   *string
+	PreDeployTimeoutSec    int
+	PreDeployNetworkMode   string
+	PreDeployLastRunAt     *time.Time
+	PreDeployLastRunStatus *string
+	PreDeployLastRunOutput *string
+	PullImageAfterSync     bool
+	RedeployAfterSync      bool
+	Mode                   string
+	BackupDirectory        string
+	BackupPaths            StringSlice
+	BackupOnSave           bool
+	BackupPending          bool
+	BackupPendingSince     *time.Time
+	BackupConflict         bool
+	BackupFailureReason    *string
+	LastBackupAt           *time.Time
+	LastBackupSnapshot     *string
+	PendingRedeploy        bool
+	ComposeOverridePath    string
+	EnvContent             *string `json:"-"`
+	RedeployPolicy         string
+	ManagedHashes          StringMap
+	DeployedServices       *string
+	Drift                  *string
+	CommitMessage          string
+	AppliedEnvContent      *string `json:"-"`
+	ParentSyncID           *string
+	DiscoverPath           string
+	DiscoverInclude        StringSlice
+	DiscoverExclude        StringSlice
+	DiscoverPrune          bool
 }
 
 type GitRepository struct {
@@ -137,8 +340,8 @@ type GitRepository struct {
 	URL                    string
 	AuthType               string
 	Username               *string
-	Token                  *string
-	SSHKey                 *string
+	Token                  *string `json:"-"`
+	SSHKey                 *string `json:"-"`
 	Description            *string
 	Enabled                bool
 	CreatedAt              time.Time
@@ -146,10 +349,21 @@ type GitRepository struct {
 	SSHHostKeyVerification string
 	CommitAuthorName       string
 	CommitAuthorEmail      string
-	SigningKey             string
-	SigningKeyPassphrase   string
+	SigningKey             string `json:"-"`
+	SigningKeyPassphrase   string `json:"-"`
 	Provider               string
 	CredentialID           *string
+}
+
+type GlobalVariable struct {
+	ID                   string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	Key                  string
+	Value                string `json:"-"`
+	IsSecret             bool
+	AllEnvironments      bool
+	InjectIntoContainers bool
 }
 
 type Group struct {
@@ -228,9 +442,59 @@ type ImageBuild struct {
 	UpdatedAt       *time.Time
 }
 
+type ImagePatch struct {
+	ID              string
+	EnvironmentID   string
+	OriginalImageID string
+	OriginalRef     string
+	OriginalDigest  *string
+	PatchedRef      string
+	Mode            string
+	Status          string
+	PackagesUpdated *int
+	Error           *string
+	ActivityID      *string
+	DurationMs      *int64
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+	PatchedImageID  string
+}
+
+type ImageUpdate struct {
+	ID               string
+	Repository       string
+	Tag              string
+	HasUpdate        bool
+	UpdateType       string
+	CurrentVersion   string
+	LatestVersion    *string
+	CurrentDigest    *string
+	LatestDigest     *string
+	CheckTime        time.Time
+	ResponseTimeMs   int
+	LastError        *string
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	AuthMethod       *string
+	AuthUsername     *string
+	AuthRegistry     *string
+	UsedCredential   bool
+	NotificationSent bool
+	ContainerID      string
+	ImageID          string
+	ProjectID        string
+	ServiceName      string
+	PolicyKey        string
+	LatestSeenAt     *time.Time
+	CurrentCreated   *time.Time
+	LatestCreated    *time.Time
+	BlockedReason    *string
+	BlockedPolicy    *string
+}
+
 type KVEntry struct {
 	Key       string
-	Value     string
+	Value     string `json:"-"`
 	CreatedAt time.Time
 	UpdatedAt *time.Time
 }
@@ -239,7 +503,7 @@ type NotificationSetting struct {
 	ID        uint
 	Provider  string
 	Enabled   *bool
-	Config    JSON
+	Config    JSON `json:"-"`
 	CreatedAt *time.Time
 	UpdatedAt *time.Time
 }
@@ -254,6 +518,130 @@ type OidcRoleMapping struct {
 	UpdatedAt     *time.Time
 }
 
+type Passkey struct {
+	ID                            string
+	UserID                        string
+	RpID                          string
+	CredentialID                  []byte
+	PublicKey                     []byte
+	AttestationType               *string
+	AttestationFormat             *string
+	Transports                    StringSlice
+	Aaguid                        []byte
+	SignCount                     uint32
+	BackupEligible                bool
+	BackupState                   bool
+	CloneWarning                  bool
+	AuthenticatorAttachment       *string
+	AttestationClientDataJson     []byte
+	AttestationClientDataHash     []byte
+	AttestationAuthenticatorData  []byte
+	AttestationPublicKeyAlgorithm *int64
+	AttestationObject             []byte
+	Name                          string
+	LastUsedAt                    *time.Time
+	CreatedAt                     time.Time
+	UpdatedAt                     *time.Time
+}
+
+type PasskeyCeremony struct {
+	ID                string
+	Purpose           string
+	UserID            *string
+	SessionID         *string
+	AuthTransactionID *string
+	RpID              string
+	SessionData       string `json:"-"`
+	ExpiresAt         time.Time
+	ConsumedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         *time.Time
+}
+
+type Project struct {
+	ID                 string
+	Name               string
+	DirName            *string
+	Path               string
+	Status             string
+	ServiceCount       int
+	RunningCount       int
+	CreatedAt          time.Time
+	UpdatedAt          *time.Time
+	StatusReason       *string
+	GitOpsManagedBy    *string
+	ComposeProjectName *string
+	IsArchived         bool
+	ArchivedAt         *time.Time
+	ImageRefsJSON      string
+	BuildImageRefsJSON *string
+}
+
+type ProjectBackup struct {
+	ID                string
+	ProjectID         string
+	ProjectName       string
+	ComposeName       string
+	Status            string
+	Trigger           string
+	Destination       types.VolumeBackupDestination
+	LocalSnapshotID   string
+	RemoteSnapshotID  string
+	S3DestinationID   string
+	Size              int64
+	Volumes           ProjectBackupVolumes
+	StoppedContainers bool
+	Files             bool
+	RemoteInstanceID  string
+	Error             string
+	CreatedAt         time.Time
+	UpdatedAt         *time.Time
+	CompletedAt       *time.Time
+	PolicyID          string
+	OrphanedAt        *time.Time
+}
+
+type ProjectRevision struct {
+	ID          string
+	CreatedAt   time.Time
+	UpdatedAt   *time.Time
+	ProjectID   string
+	Content     string
+	ContentHash string
+	CreatedBy   string
+	Source      string
+}
+
+type ProjectTag struct {
+	ProjectID string
+	Name      string
+	Source    string
+	Color     string
+}
+
+type Provider struct {
+	ID                   string
+	CreatedAt            time.Time
+	UpdatedAt            *time.Time
+	Name                 string
+	Kind                 string
+	PresetID             string
+	Definition           string
+	Inputs               string
+	Credentials          string `json:"-"`
+	Path                 string
+	KeyPrefix            string
+	AllEnvironments      bool
+	InjectIntoContainers bool
+	Enabled              bool
+	LastFetchedAt        *time.Time
+	LastError            string
+	LastKeys             string
+	LastKeyCount         int
+	LastSkippedKeyCount  int
+	RefreshInterval      string
+}
+
 type RemoteDestination struct {
 	ID              string
 	Name            string
@@ -261,7 +649,7 @@ type RemoteDestination struct {
 	Bucket          string
 	Region          string
 	AccessKeyID     string
-	SecretAccessKey string
+	SecretAccessKey string `json:"-"`
 	Prefix          *string
 	UseSSL          bool
 	ForcePathStyle  bool
@@ -281,6 +669,22 @@ type Role struct {
 	UpdatedAt   *time.Time
 }
 
+type SystemBackupRun struct {
+	ID               string
+	Size             int64
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	Status           string
+	Trigger          string
+	Destination      string
+	LocalSnapshotID  *string
+	RemoteSnapshotID *string
+	S3DestinationID  *string
+	PolicyID         *string
+	Error            *string
+	OrphanedAt       *time.Time
+}
+
 type TemplateRegistry struct {
 	ID          string
 	Name        string
@@ -291,10 +695,25 @@ type TemplateRegistry struct {
 	UpdatedAt   *time.Time
 }
 
+type UpgradeJob struct {
+	ID                    string
+	CreatedAt             time.Time
+	UpdatedAt             *time.Time
+	Status                string
+	UserID                string
+	Username              string
+	ManagerVersionAtStart string
+	ManagerDigestAtStart  string
+	ManagerTargetVersion  string
+	Results               UpgradeJobResults
+	Error                 *string
+	CompletedAt           *time.Time
+}
+
 type User struct {
 	ID                       string
 	Username                 string
-	PasswordHash             string
+	PasswordHash             string `json:"-"`
 	DisplayName              *string
 	Email                    *string
 	Roles                    LegacyRoles
@@ -302,8 +721,8 @@ type User struct {
 	LastLogin                *time.Time
 	CreatedAt                time.Time
 	UpdatedAt                *time.Time
-	OidcAccessToken          *string
-	OidcRefreshToken         *string
+	OidcAccessToken          *string `json:"-"`
+	OidcRefreshToken         *string `json:"-"`
 	OidcAccessTokenExpiresAt *time.Time
 	Locale                   *string
 	RequiresPasswordChange   bool
@@ -349,7 +768,7 @@ type UserRoleAssignment struct {
 type UserSession struct {
 	ID                    string
 	UserID                string
-	RefreshTokenHash      string
+	RefreshTokenHash      string `json:"-"`
 	UserAgent             *string
 	IpAddress             *string
 	CreatedAt             time.Time
@@ -363,10 +782,109 @@ type UserSession struct {
 	MfaVerifiedAt         *time.Time
 }
 
+type VolumeBackup struct {
+	ID               string
+	VolumeName       string
+	Size             int64
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	Status           string
+	Trigger          string
+	S3DestinationID  *string
+	Error            *string
+	Destination      string
+	LocalSnapshotID  *string
+	RemoteSnapshotID *string
+	PolicyID         *string
+	Format           string
+	RemoteInstanceID string
+	OrphanedAt       *time.Time
+}
+
+type VulnerabilityIgnore struct {
+	ID               string
+	EnvironmentID    string
+	ImageID          string
+	VulnerabilityID  string
+	PkgName          string
+	InstalledVersion string
+	Reason           *string
+	CreatedBy        string
+	CreatedAt        time.Time
+}
+
+type VulnerabilityRiskSnapshot struct {
+	SnapshotDate                  string
+	RiskScore                     int
+	RiskBand                      string
+	CriticalCount                 int
+	HighCount                     int
+	MediumCount                   int
+	LowCount                      int
+	UnknownCount                  int
+	FindingsCount                 int
+	KnownExploitedCount           int
+	OverdueKnownExploitedCount    int
+	HighEPSSCount                 int
+	ExposedCriticalHighCount      int
+	FixableCount                  int
+	ImagesScanned                 int
+	ImagesTotal                   int
+	CreatedAt                     time.Time
+	UpdatedAt                     *time.Time
+	ScoringVersion                int
+	ScoredImages                  int
+	ScoreAverage                  *float64
+	ScoreWeight                   *float64
+	ScorePeak                     *float64
+	ExploitedRunningImages        *int
+	OverdueExploitedRunningImages *int
+}
+
+type VulnerabilityScan struct {
+	ID              string
+	ImageName       string
+	Status          string
+	ScanTime        time.Time
+	Duration        int64
+	CriticalCount   int
+	HighCount       int
+	MediumCount     int
+	LowCount        int
+	UnknownCount    int
+	TotalCount      int
+	Vulnerabilities StringSlice
+	Error           *string
+	ScannerVersion  *string
+	CreatedAt       time.Time
+	UpdatedAt       *time.Time
+	FixableCount    *int
+	ScanPolicy      string
+	ItemsIndexed    bool
+	CompletedAt     *time.Time
+	HasResult       bool
+}
+
+type VulnerabilityScanItem struct {
+	ID               int64
+	ImageID          string
+	VulnerabilityID  string
+	PkgName          string
+	InstalledVersion string
+	FixedVersion     string
+	Severity         string
+	SeverityRank     int
+	PkgClass         string
+	PkgType          string
+	Title            string
+	Details          *string
+	CVSSScore        *float64
+}
+
 type Webhook struct {
 	ID              string
 	Name            string
-	TokenHash       string
+	TokenHash       string `json:"-"`
 	TokenPrefix     string
 	TargetType      string
 	ActionType      string

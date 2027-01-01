@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { PermissionsManifest, PodmanStatus, User, VersionInfo } from '@getarcaneapp/types';
+	import { ArcaneButton } from '@getarcaneapp/ui/arcane-button';
 	import * as Tooltip from '@getarcaneapp/ui/tooltip';
 	import { tick, type ComponentProps } from 'svelte';
 
@@ -12,7 +13,7 @@
 	import { useSidebar } from '#lib/components/ui/sidebar/index.js';
 	import { pluginIcon } from '#lib/config/navigation-config.js';
 	import { usePluginHooks } from '#lib/hooks/use-plugins.svelte.js';
-	import { SearchIcon } from '#lib/icons/index.js';
+	import { EditIcon, SearchIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import userStore from '#lib/stores/user-store.svelte.js';
 	import { getShownSidebarSections } from '#lib/utils/sidebar-layout.js';
@@ -70,12 +71,12 @@
 		accessManifest: permissionsManifest
 	});
 	const sections = $derived(getShownSidebarSections(access));
-	let footer = $state<HTMLElement | null>(null);
+	let customizeButton = $state<HTMLElement | null>(null);
 
 	async function finishEditing() {
 		sidebar.editing = false;
 		await tick();
-		footer?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+		customizeButton?.focus();
 	}
 </script>
 
@@ -85,6 +86,19 @@
 	versionInfo={versionInformation}
 	debugMode={false}
 />
+
+{#snippet customize()}
+	<ArcaneButton
+		bind:ref={customizeButton}
+		action="base"
+		tone="ghost"
+		size="icon"
+		class="size-9.5 shrink-0 text-muted-foreground hover:text-foreground"
+		icon={EditIcon}
+		customLabel={m.customize_sidebar()}
+		onclick={() => (sidebar.editing = true)}
+	/>
+{/snippet}
 
 <Sidebar.Root {collapsible} {variant} {...restProps}>
 	<Sidebar.Header collapsed={isCollapsed}>
@@ -123,13 +137,14 @@
 				<SidebarItemGroup label={section.label} items={section.items} />
 			{/each}
 		</Sidebar.Content>
-		<Sidebar.Footer bind:ref={footer} collapsed={isCollapsed}>
+		<Sidebar.Footer collapsed={isCollapsed}>
 			<SidebarUpdatebanner {isCollapsed} {versionInformation} debug={false} />
 			{#if isCollapsed}
 				<div class="flex flex-col items-center gap-1">
 					<ActivityCenterTrigger collapsed compact />
 					{#if effectiveUser}
 						<SidebarUser {isCollapsed} user={effectiveUser} {autoLoginEnabled} />
+						{@render customize()}
 					{/if}
 					<SidebarPinButton class="size-9.5" />
 				</div>
@@ -151,6 +166,7 @@
 						<div class="min-w-0 flex-1">
 							<SidebarUser {isCollapsed} user={effectiveUser} {autoLoginEnabled} />
 						</div>
+						{@render customize()}
 					{/if}
 					<SidebarPinButton class="ml-auto size-9.5 shrink-0" />
 				</div>

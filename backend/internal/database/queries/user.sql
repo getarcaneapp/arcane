@@ -36,13 +36,14 @@ SELECT * FROM users WHERE id = @id FOR UPDATE;
 SELECT * FROM users WHERE id IN (SELECT key FROM json_each(sqlc.narg('ids'))) ORDER BY id FOR UPDATE;
 
 -- name: LockUsername :exec
-SELECT pg_advisory_xact_lock(hashtext('users.username'), hashtext(LOWER(@username)));
+SELECT pg_advisory_lock_shared(hashtext('users.claims'), 1), pg_advisory_unlock_shared(hashtext('users.claims'), 1),
+  pg_advisory_xact_lock_shared(hashtext('users.claims'), 0), pg_advisory_xact_lock(hashtext('users.username'), hashtext(LOWER(@username)));
 
 -- name: UsernameTaken :one
 SELECT EXISTS (SELECT 1 FROM users WHERE casefold(username) = casefold(CAST(@username AS TEXT)) AND id <> @except_id);
 
 -- name: LockUserEmail :exec
-SELECT pg_advisory_xact_lock(hashtext(LOWER(@email)));
+SELECT pg_advisory_xact_lock_shared(hashtext('users.claims'), 0), pg_advisory_xact_lock(hashtext(LOWER(@email)));
 
 -- name: UserEmailTaken :one
 SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(@email) AND id <> @except_id);

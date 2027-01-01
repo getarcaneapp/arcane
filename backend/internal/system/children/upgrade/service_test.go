@@ -16,6 +16,7 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/sys/crypto"
@@ -23,6 +24,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
@@ -52,7 +54,7 @@ func TestUpgradeJobAgentFailureStatus(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
-		want UpgradeResultStatus
+		want string
 	}{
 		{"tunnel request timed out", tunnelTimeout, UpgradeResultStatusFailed},
 		{"request canceled mid-flight", fmt.Errorf("tunnel request failed: %w", context.Canceled), UpgradeResultStatusFailed},
@@ -235,7 +237,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 				for name, content := range tt.files {
 					require.NoError(t, os.WriteFile(filepath.Join(projectPath, name), []byte(content), 0o600))
 				}
-				require.NoError(t, db.Create(&projectInternal.Project{ID: "project-arcane", Name: "arcane", Path: projectPath}).Error)
+				require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{ID: "project-arcane", Name: "arcane", Path: projectPath}))
 			}
 			svc := NewService(ServiceParams{
 				DB: db,
@@ -273,8 +275,10 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 func TestUpgradeJobResolveResumeAction(t *testing.T) {
 	now := time.Now()
 
-	newJob := func(createdAt time.Time, versionAtStart, digestAtStart string) *UpgradeJob {
-		job := &UpgradeJob{
+	newJob := func(createdAt time.Time, versionAtStart, digestAtStart string) *database.UpgradeJob {
+		job := &database.UpgradeJob{
+			ID:                    "job",
+			CreatedAt:             time.Now().UTC(),
 			ManagerVersionAtStart: versionAtStart,
 			ManagerDigestAtStart:  digestAtStart,
 		}
@@ -284,7 +288,7 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		job            *UpgradeJob
+		job            *database.UpgradeJob
 		currentVersion string
 		currentDigest  string
 		wantStale      bool
@@ -320,7 +324,7 @@ func TestUpgradeJobResolveResumeAction(t *testing.T) {
 		},
 		{
 			name: "unchanged but already on target means force-update succeeded",
-			job: func() *UpgradeJob {
+			job: func() *database.UpgradeJob {
 				job := newJob(now.Add(-5*time.Minute), "1.0.0", "sha256:a")
 				job.ManagerTargetVersion = "v1.0.0"
 				return job
@@ -352,24 +356,26 @@ func TestUpgradeJobFailedJobMarksUnfinishedResultsFailed(t *testing.T) {
 		DB:           db,
 		EventService: eventInternal.NewEventService(db, &config.Config{}, nil),
 	})
-	job := &UpgradeJob{
-		Status:   UpgradeJobStatusRunning,
-		UserID:   "user-1",
-		Username: "arcane",
-		Results: UpgradeJobResults{
+	job := &database.UpgradeJob{
+		ID:        "job",
+		CreatedAt: time.Now().UTC(),
+		Status:    UpgradeJobStatusRunning,
+		UserID:    "user-1",
+		Username:  "arcane",
+		Results: database.UpgradeJobResults{
 			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdated},
 			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpdating},
 			{EnvironmentID: "remote-2", EnvironmentName: "oracle-cloud", Status: UpgradeResultStatusPending},
 			{EnvironmentID: "remote-3", EnvironmentName: "parquetide", Status: UpgradeResultStatusFailed, Error: "already failed"},
 		},
 	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
+	require.NoError(t, db.CreateUpgradeJob(ctx, database.CreateUpgradeJobParams(*job)))
 
 	reason := "interrupted by manager restart"
 	svc.markUpgradeJobFailed(ctx, job, reason)
 
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
+	got, err := db.GetUpgradeJob(ctx, job.ID)
+	require.NoError(t, err)
 	require.Equal(t, UpgradeJobStatusFailed, got.Status)
 	require.NotNil(t, got.Error)
 	require.Equal(t, reason, *got.Error)
@@ -499,23 +505,25 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflows(harness.Engine, nil, nil))
 	flowtest.AssertDefinitions(t, harness)
 
-	job := &UpgradeJob{
+	job := &database.UpgradeJob{
+		ID:                    "job",
+		CreatedAt:             time.Now().UTC(),
 		Status:                UpgradeJobStatusPendingRestart,
 		UserID:                "user-1",
 		Username:              "arcane",
 		ManagerVersionAtStart: "v1.0.0-old",
-		Results: UpgradeJobResults{
+		Results: database.UpgradeJobResults{
 			{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusUpdating},
 			{EnvironmentID: "remote-1", EnvironmentName: "palladium", Status: UpgradeResultStatusUpdated},
 			{EnvironmentID: "remote-2", EnvironmentName: "oracle-cloud", Status: UpgradeResultStatusSkippedOffline},
 		},
 	}
-	require.NoError(t, db.WithContext(ctx).Create(job).Error)
+	require.NoError(t, db.CreateUpgradeJob(ctx, database.CreateUpgradeJobParams(*job)))
 
 	svc.ResumeUpgradeJobOnStartup(ctx)
 
-	var got UpgradeJob
-	require.NoError(t, db.WithContext(ctx).First(&got, "id = ?", job.ID).Error)
+	got, err := db.GetUpgradeJob(ctx, job.ID)
+	require.NoError(t, err)
 
 	require.Equal(t, UpgradeJobStatusCompleted, got.Status)
 	require.NotNil(t, got.CompletedAt)
@@ -531,9 +539,9 @@ func TestResumeUpgradeJobFinalizesManagerWithoutRerunningAgents(t *testing.T) {
 }
 
 func TestSeedUpgradeResults(t *testing.T) {
-	manager := UpgradeJobResult{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusPending}
+	manager := types.UpgradeJobResult{EnvironmentID: "0", EnvironmentName: "Local", Status: UpgradeResultStatusPending}
 	remotes := []remoteAgent{{ID: "a", Name: "palladium"}, {ID: "b", Name: "oracle-cloud"}}
-	ids := func(results UpgradeJobResults) []string {
+	ids := func(results database.UpgradeJobResults) []string {
 		out := make([]string, len(results))
 		for i, r := range results {
 			out[i] = r.EnvironmentID
@@ -579,4 +587,45 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
+}
+
+func TestUpgradeDataMountsWindowsContainer(t *testing.T) {
+	t.Run("named volume", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeNamedPipe, Source: `\\.\pipe\docker_engine`, Destination: `\\.\pipe\docker_engine`},
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: `c:\app\data`, RW: true},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data`}, binds)
+		require.Empty(t, mounts)
+	})
+
+	t.Run("read-only forward-slash destination", func(t *testing.T) {
+		current := mobyContainer.InspectResponse{
+			Platform: "windows",
+			Mounts: []mobyContainer.MountPoint{
+				{Type: mobyMount.TypeVolume, Name: "arcane-agent-data", Destination: "C:/app/data/", RW: false},
+			},
+		}
+		binds, mounts := upgradeDataMounts(current)
+		require.Equal(t, []string{`arcane-agent-data:C:\app\data:ro`}, binds)
+		require.Empty(t, mounts)
+	})
+}
+
+func TestUpgradeDataMountsLinuxContainer(t *testing.T) {
+	current := mobyContainer.InspectResponse{
+		Platform: "linux",
+		Mounts:   []mobyContainer.MountPoint{{Type: mobyMount.TypeVolume, Name: "arcane-data", Destination: "/app/data", RW: true}},
+	}
+	binds, mounts := upgradeDataMounts(current)
+	require.Empty(t, binds)
+	require.Equal(t, []mobyMount.Mount{{
+		Type:   mobyMount.TypeVolume,
+		Source: "arcane-data",
+		Target: "/app/data",
+	}}, mounts)
 }

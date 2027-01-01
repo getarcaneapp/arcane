@@ -448,7 +448,7 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 		CreatedAt: now,
 		UpdatedAt: &now,
 	})
-	if database.IsDuplicateKeyError(s.db.DB, replayErr) {
+	if database.IsDuplicateKeyError(replayErr) {
 		return nil, errInvalidGrant
 	}
 	if replayErr != nil {

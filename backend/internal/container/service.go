@@ -13,7 +13,6 @@ import (
 	"math"
 	"net/netip"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/format"
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/docker/compose/v5/pkg/api"
@@ -65,6 +65,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/providers"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -782,7 +783,7 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 		ContainerID:        containerInfo.ID,
 		CurrentContainerID: currentContainerID,
 	}) {
-		err = errors.New("arcane cannot redeploy itself; use the system upgrade flow (Settings -> Updates) instead")
+		err = common.ErrSelfRedeployBlocked
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeContainerError,
 			ResourceType:  "container",
@@ -933,18 +934,23 @@ func (s *ContainerService) recreateContainer(
 	var err error
 	restoreHostConfig := kit.FromPtr(containerInfo.HostConfig)
 	restoreHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(restoreHostConfig.NetworkMode, kit.FromPtr(containerInfo.NetworkSettings).Networks)
-	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = docker.PreserveVolumeMounts(ctx, restoreHostConfig.Binds, restoreHostConfig.Mounts, containerInfo.Mounts)
+	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = volumes.PreserveMounts(ctx, volumes.PreserveMountsOptions{
+		Platform:    containerInfo.Platform,
+		Binds:       restoreHostConfig.Binds,
+		Mounts:      restoreHostConfig.Mounts,
+		MountPoints: containerInfo.Mounts,
+	})
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
 	createHostConfig := kit.FromPtr(newHostConfig)
 	createHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(createHostConfig.NetworkMode, kit.FromPtr(networkingConfig).EndpointsConfig)
-	createHostConfig.Binds, createHostConfig.Mounts, err = docker.PreserveVolumeMounts(
-		ctx,
-		createHostConfig.Binds,
-		createHostConfig.Mounts,
-		retainedVolumeMountPoints(kit.FromPtr(containerInfo.HostConfig), createHostConfig, containerInfo.Mounts),
-	)
+	createHostConfig.Binds, createHostConfig.Mounts, err = volumes.PreserveMounts(ctx, volumes.PreserveMountsOptions{
+		Platform:    containerInfo.Platform,
+		Binds:       createHostConfig.Binds,
+		Mounts:      createHostConfig.Mounts,
+		MountPoints: retainedVolumeMountPoints(containerInfo.Platform, kit.FromPtr(containerInfo.HostConfig), createHostConfig, containerInfo.Mounts),
+	})
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
@@ -1244,23 +1250,31 @@ func healthConfigFromCreate(hc *types.ContainerHealthcheckCreate) *mobyContainer
 	}
 }
 
-func retainedVolumeMountPoints(original, updated mobyContainer.HostConfig, mountPoints []mobyContainer.MountPoint) []mobyContainer.MountPoint {
+func retainedVolumeMountPoints(platform string, original, updated mobyContainer.HostConfig, mountPoints []mobyContainer.MountPoint) []mobyContainer.MountPoint {
 	specAt := func(hc mobyContainer.HostConfig, destination string) (bool, bool) {
-		if i := slices.IndexFunc(hc.Mounts, func(m mobyMount.Mount) bool { return path.Clean(m.Target) == destination }); i >= 0 {
+		if i := slices.IndexFunc(hc.Mounts, func(m mobyMount.Mount) bool { return volumes.SamePath(platform, m.Target, destination) }); i >= 0 {
 			return true, hc.Mounts[i].Type == mobyMount.TypeVolume && hc.Mounts[i].Source == ""
 		}
 		for _, bind := range hc.Binds {
 			parts := strings.SplitN(bind, ":", 3)
-			if path.Clean(parts[min(1, len(parts)-1)]) == destination {
-				return true, len(parts) == 1
+			target, anonymous := parts[min(1, len(parts)-1)], len(parts) == 1
+			if strings.EqualFold(platform, "windows") {
+				spec, err := format.ParseVolume(bind)
+				if err != nil {
+					continue
+				}
+				target, anonymous = spec.Target, spec.Source == ""
+			}
+			if volumes.SamePath(platform, target, destination) {
+				return true, anonymous
 			}
 		}
 		return false, false
 	}
 
 	return slices.DeleteFunc(slices.Clone(mountPoints), func(mp mobyContainer.MountPoint) bool {
-		inOriginal, _ := specAt(original, path.Clean(mp.Destination))
-		inUpdated, anonymous := specAt(updated, path.Clean(mp.Destination))
+		inOriginal, _ := specAt(original, mp.Destination)
+		inUpdated, anonymous := specAt(updated, mp.Destination)
 		return kit.Ternary(inUpdated, !anonymous, inOriginal)
 	})
 }
@@ -1516,7 +1530,7 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 		ContainerID:        containerInfo.ID,
 		CurrentContainerID: currentContainerID,
 	}) {
-		err = errors.New("arcane cannot edit itself; use the system upgrade flow (Settings -> Updates) instead")
+		err = errors.New("arcane cannot edit itself; use the Updates page instead")
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeContainerError,
 			ResourceType:  "container",
@@ -1729,10 +1743,16 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 }
 
 func (s *ContainerService) GetContainerProcesses(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
+	// Windows containers reject any arguments to top.
+	info, inspectErr := s.GetContainerByReference(ctx, containerID)
+	if inspectErr != nil {
+		return types.ContainerProcesses{}, common.ClassifyDockerError(inspectErr)
+	}
+	psArgsAttempts := kit.Ternary(strings.EqualFold(info.Platform, "windows"), [][]string{nil}, containerProcessesPsArgs)
 	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerTopResult, error) {
 		var result mobyClient.ContainerTopResult
 		var err error
-		for _, args := range containerProcessesPsArgs {
+		for _, args := range psArgsAttempts {
 			result, err = dockerClient.ContainerTop(ctx, containerID, mobyClient.ContainerTopOptions{Arguments: args})
 			if err == nil || errdefs.IsNotFound(err) || errdefs.IsConflict(err) || ctx.Err() != nil {
 				break
@@ -2123,7 +2143,8 @@ func (s *ContainerService) ListContainersPaginated(
 		result := config.SearchOrderAndPaginate(items, pagination.QueryParams{
 			SearchQuery: params.SearchQuery,
 			SortParams:  params.SortParams,
-			Params:      pagination.Params{Limit: -1, SkipCount: params.SkipCount},
+			Limit:       -1,
+			SkipCount:   params.SkipCount,
 			Filters:     params.Filters,
 		})
 		groups, paginationResp := paginateContainerProjectGroups(result, params)
@@ -2321,7 +2342,8 @@ func (s *ContainerService) AggregateContainers(ctx context.Context, params pagin
 	data, resp := pagination.MergeEnvironmentPages(s.buildContainerPaginationConfig(), pages, pagination.QueryParams{
 		SearchQuery: params.SearchQuery,
 		SortParams:  params.SortParams,
-		Params:      pagination.Params{Limit: -1, SkipCount: params.SkipCount},
+		Limit:       -1,
+		SkipCount:   params.SkipCount,
 		Filters:     params.Filters,
 	})
 	groups, groupedResp := paginateContainerProjectGroups(pagination.FilterResult[types.ContainerSummary]{
@@ -2716,10 +2738,24 @@ func (s *ContainerService) StartExec(ctx context.Context, containerID string, op
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
-	cmd := []string{cmp.Or(opts.Shell, "/bin/sh")}
-	if opts.Shell == AutoShell {
-		cmd = []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"}
+	shell := strings.TrimSpace(opts.Shell)
+	info, err := s.GetContainerByReference(ctx, containerID)
+	if err != nil {
+		return nil, err
 	}
+	cmd := func() []string {
+		switch {
+		case strings.EqualFold(info.Platform, "windows"):
+			if shell == "" || shell == AutoShell || strings.HasPrefix(shell, "/") || strings.EqualFold(shell, "sh") || strings.EqualFold(shell, "bash") {
+				return []string{"cmd.exe"}
+			}
+			return []string{shell}
+		case shell == AutoShell:
+			return []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"}
+		default:
+			return []string{cmp.Or(shell, "/bin/sh")}
+		}
+	}()
 	if len(opts.Command) > 0 {
 		cmd = opts.Command
 	}

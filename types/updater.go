@@ -6,7 +6,7 @@ import (
 
 type (
 	AutoUpdateRecord struct {
-		CreatedAt        time.Time      `json:"createdAt" sortable:"true"`
+		CreatedAt        time.Time      `json:"createdAt"`
 		StartTime        time.Time      `json:"startTime"`
 		UpdatedAt        *time.Time     `json:"updatedAt,omitempty"`
 		EndTime          *time.Time     `json:"endTime,omitempty"`
