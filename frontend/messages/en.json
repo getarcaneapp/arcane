@@ -5664,6 +5664,7 @@
   "risk_score_alert_description": "Notify when the risk score reaches its threshold after a scheduled vulnerability scan",
   "risk_score_threshold": "Risk Score Threshold",
   "risk_score_threshold_description": "Alert when the risk score is at or above this value after a scheduled scan. It alerts again only after the score has dropped below it. Set 0 to turn off.",
+  "update_center_swarm_agent_notice": "This agent runs as a Docker Swarm service. Updating it updates every agent in that service.",
   "check_unused_images": "Check unused images",
   "check_unused_images_description": "Also check images for updates if nothing uses them.",
   "rustic_image_registry_label": "Rustic Image Registry",
