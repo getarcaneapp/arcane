@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-openapi/testify/v2/require"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/types/v3"
@@ -46,31 +47,31 @@ func TestService_BuildNodeAgentStatus(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		env     *environmentInternal.Environment
+		env     *database.Environment
 		runtime swarmNodeAgentRuntime
 		want    types.NodeAgentState
 	}{
 		{
 			name:    "no runtime activity and never paired stays pending",
-			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusPending)},
+			env:     &database.Environment{Status: string(environmentInternal.EnvironmentStatusPending)},
 			runtime: swarmNodeAgentRuntime{},
 			want:    types.NodeAgentStatePending,
 		},
 		{
 			name:    "tunnel with mismatched identity reports mismatched",
-			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusOnline)},
+			env:     &database.Environment{Status: string(environmentInternal.EnvironmentStatusOnline)},
 			runtime: swarmNodeAgentRuntime{connected: true, identity: &SwarmNodeIdentity{SwarmNodeID: "other-node", SwarmActive: true}},
 			want:    types.NodeAgentStateMismatched,
 		},
 		{
 			name:    "tunnel connected without identity probe reports connected",
-			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusPending)},
+			env:     &database.Environment{Status: string(environmentInternal.EnvironmentStatusPending)},
 			runtime: swarmNodeAgentRuntime{connected: true},
 			want:    types.NodeAgentStateConnected,
 		},
 		{
 			name:    "previously seen agent with no activity reports offline",
-			env:     &environmentInternal.Environment{Status: string(environmentInternal.EnvironmentStatusOnline), LastSeen: &now},
+			env:     &database.Environment{Status: string(environmentInternal.EnvironmentStatusOnline), LastSeen: &now},
 			runtime: swarmNodeAgentRuntime{},
 			want:    types.NodeAgentStateOffline,
 		},

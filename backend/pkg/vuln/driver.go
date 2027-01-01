@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,12 +30,14 @@ import (
 	"kit.getarcane.app/docker"
 
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
 type (
 	RuntimeOptions struct {
 		NetworkMode  string
+		Isolation    mobyContainer.Isolation
 		ContainerEnv []string
 		Mounts       []mobyMount.Mount
 	}
@@ -55,7 +58,6 @@ type (
 )
 
 const (
-	DefaultNetworkMode = "bridge"
 	CacheMountTarget   = "/root/.cache"
 	RegistryConfigDir  = "/tmp/arcane-registry-auth"
 	NanoCPUsPerCore    = int64(1_000_000_000)
@@ -67,6 +69,8 @@ const (
 	outputPathPrefix   = "/tmp/arcane-trivy-result-"
 	errorExcerptSize   = int64(32 * 1024)
 )
+
+var DefaultNetworkMode = kit.Ternary(runtime.GOOS == "windows", "nat", "bridge")
 
 func ResolveUnixSocketSource(
 	ctx context.Context,
@@ -97,6 +101,9 @@ func ResolveUnixSocketSource(
 }
 
 func NewOutputPath() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
 	return outputPathPrefix + strconv.FormatInt(time.Now().UnixNano(), 10) + ".json"
 }
 
@@ -118,13 +125,31 @@ func BuildHostConfig(opts HostConfigOptions) *mobyContainer.HostConfig {
 
 	return &mobyContainer.HostConfig{
 		NetworkMode: mobyContainer.NetworkMode(cmp.Or(strings.TrimSpace(opts.Runtime.NetworkMode), DefaultNetworkMode)),
+		Isolation:   opts.Runtime.Isolation,
 		// Kept until explicit cleanup so completion and logs are reliable across Docker variants.
 		AutoRemove:  false,
-		Mounts:      mounts,
+		Mounts:      volumes.ContainerMounts(mounts),
 		SecurityOpt: slices.Clone(opts.SecurityOpts),
 		Privileged:  opts.Privileged,
 		Resources:   kit.Ternary(opts.Limits.Apply, resources, mobyContainer.Resources{}),
 	}
+}
+
+func NamedPipeMount(dockerHost string, container *mobyContainer.InspectResponse) (mobyMount.Mount, bool) {
+	pipe, ok := strings.CutPrefix(strings.TrimSpace(dockerHost), "npipe://")
+	if !ok || pipe == "" {
+		return mobyMount.Mount{}, false
+	}
+	pipe = strings.ReplaceAll(pipe, "/", `\`)
+	mounts := kit.FromPtr(container).Mounts
+	i := slices.IndexFunc(mounts, func(m mobyContainer.MountPoint) bool {
+		return m.Type == mobyMount.TypeNamedPipe && m.Source != "" && volumes.SamePath("windows", m.Destination, pipe)
+	})
+	source := pipe
+	if i >= 0 {
+		source = mounts[i].Source
+	}
+	return mobyMount.Mount{Type: mobyMount.TypeNamedPipe, Source: source, Target: pipe}, true
 }
 
 func CreateLogTempFile(ctx context.Context, prefix string) (*os.File, error) {
@@ -366,7 +391,7 @@ func ReadTempFileExcerpt(file *os.File) string {
 		return ""
 	}
 
-	return strings.TrimSpace(string(content))
+	return strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(string(content), "\x00", ""), ""))
 }
 
 func ReadOutputFromContainerFile(ctx context.Context, dockerClient *mobyClient.Client, containerID, outputPath string) ([]byte, error) {

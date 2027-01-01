@@ -77,20 +77,6 @@ func (s *KVService) GetTyped[T any](ctx context.Context, key string, defaultValu
 	return parsedValue, nil
 }
 
-func (s *KVService) GetBool(ctx context.Context, key string, defaultValue bool) (bool, error) {
-	return s.GetTyped(ctx, key, defaultValue, strconv.ParseBool)
-}
-
-func (s *KVService) SetBool(ctx context.Context, key string, value bool) error {
-	return s.Set(ctx, key, strconv.FormatBool(value))
-}
-
-func (s *KVService) GetInt64(ctx context.Context, key string, defaultValue int64) (int64, error) {
-	return s.GetTyped(ctx, key, defaultValue, func(value string) (int64, error) {
-		return strconv.ParseInt(value, 10, 64)
-	})
-}
-
 func (s *KVService) IncrementInt64(ctx context.Context, key string, delta int64) (int64, error) {
 	var nextValue int64
 	err := s.db.InTx(ctx, func(tx *database.Queries) error {

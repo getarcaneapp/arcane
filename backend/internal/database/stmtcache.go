@@ -3,22 +3,23 @@ package database
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/hashicorp/golang-lru/v2"
-	"gorm.io/gorm"
 )
 
 type (
 	stmtCachePool struct {
 		*sql.DB
-		gorm      *gorm.DB
 		stmts     *lru.Cache[string, *sql.Stmt]
 		preparing map[string]struct{}
+		closing   context.Context
+		cancel    context.CancelFunc
+		provider  string
+		warming   sync.WaitGroup
 		mu        sync.Mutex
 	}
 
@@ -35,7 +36,7 @@ const (
 	stmtWarmTimeout       = 30 * time.Second
 )
 
-func newStmtCachePool(ctx context.Context, gormDB *gorm.DB, db *sql.DB) (*stmtCachePool, error) {
+func newStmtCachePool(ctx context.Context, provider string, db *sql.DB) (*stmtCachePool, error) {
 	ctx = context.WithoutCancel(ctx)
 	evict := func(_ string, stmt *sql.Stmt) {
 		closeEvictedStmt(ctx, stmt)
@@ -44,9 +45,12 @@ func newStmtCachePool(ctx context.Context, gormDB *gorm.DB, db *sql.DB) (*stmtCa
 	if err != nil {
 		return nil, fmt.Errorf("failed to create statement cache: %w", err)
 	}
+	closing, cancel := context.WithCancel(ctx)
 	return &stmtCachePool{
+		closing:   closing,
+		cancel:    cancel,
 		DB:        db,
-		gorm:      gormDB,
+		provider:  provider,
 		stmts:     stmts,
 		preparing: make(map[string]struct{}),
 	}, nil
@@ -92,25 +96,33 @@ func (p *stmtCachePool) stmt(ctx context.Context, query string) (*sql.Stmt, erro
 	return stmt, nil
 }
 
-func (p *stmtCachePool) warm(ctx context.Context, query string) {
+func (p *stmtCachePool) warm(query string) {
 	p.mu.Lock()
-	if _, busy := p.preparing[query]; busy {
+	if _, busy := p.preparing[query]; busy || p.closing.Err() != nil {
 		p.mu.Unlock()
 		return
 	}
 	p.preparing[query] = struct{}{}
-	p.mu.Unlock()
-	go func() {
-		warmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stmtWarmTimeout)
+	p.warming.Go(func() {
+		warmCtx, cancel := context.WithTimeout(p.closing, stmtWarmTimeout)
 		defer cancel()
-		if _, err := p.stmt(warmCtx, query); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		if _, err := p.stmt(warmCtx, query); err != nil && warmCtx.Err() == nil {
 			slog.DebugContext(warmCtx, "Statement cannot be cached outside a transaction", "error", err)
 			p.stmts.PeekOrAdd(query, nil)
 		}
 		p.mu.Lock()
 		delete(p.preparing, query)
 		p.mu.Unlock()
-	}()
+	})
+	p.mu.Unlock()
+}
+
+func (p *stmtCachePool) Close() error {
+	p.mu.Lock()
+	p.cancel()
+	p.mu.Unlock()
+	p.warming.Wait()
+	return p.DB.Close()
 }
 
 func (p *stmtCachePool) ExecContext(ctx context.Context, query string, args ...any) (_ sql.Result, err error) {
@@ -143,7 +155,7 @@ func (p *stmtCachePool) QueryRowContext(ctx context.Context, query string, args 
 	return stmt.QueryRowContext(ctx, args...)
 }
 
-func (p *stmtCachePool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+func (p *stmtCachePool) BeginTx(ctx context.Context, opts *sql.TxOptions) (*stmtCacheTx, error) {
 	tx, err := p.DB.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -155,10 +167,6 @@ func (p *stmtCachePool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.
 	}, nil
 }
 
-func (p *stmtCachePool) GetDBConn() (*sql.DB, error) {
-	return p.DB, nil
-}
-
 func (t *stmtCacheTx) stmt(ctx context.Context, query string) (*sql.Stmt, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -167,7 +175,7 @@ func (t *stmtCacheTx) stmt(ctx context.Context, query string) (*sql.Stmt, bool) 
 	}
 	parent, ok := t.pool.stmts.Get(query)
 	if !ok {
-		t.pool.warm(ctx, query)
+		t.pool.warm(query)
 		return nil, false
 	}
 	if parent == nil {
@@ -220,8 +228,4 @@ func (t *stmtCacheTx) QueryRowContext(ctx context.Context, query string, args ..
 		return t.Tx.QueryRowContext(ctx, query, args...)
 	}
 	return stmt.QueryRowContext(ctx, args...)
-}
-
-func (t *stmtCacheTx) GetDBConn() (*sql.DB, error) {
-	return t.pool.DB, nil
 }

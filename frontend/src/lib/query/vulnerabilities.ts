@@ -93,6 +93,7 @@ export function imageVulnerabilityListQuery(
 	const request = toImageVulnerabilityRequest(requestOptions);
 	return queryOptions({
 		queryKey: queryKeys.vulnerabilities.imageRows(environmentId, imageId, scanTime, request),
+		staleTime: 'static',
 		queryFn: async (): Promise<Paginated<ImageVulnerabilityRow>> => {
 			const response = await vulnerabilityService.getImageVulnerabilities(imageId, request, environmentId);
 			const offset =
@@ -128,6 +129,7 @@ async function fetchImageScanResult(
 	return {
 		...result,
 		scanTime: summary.scanTime,
+		completedAt: summary.completedAt,
 		status: summary.status,
 		scanPhase: summary.scanPhase,
 		summary: summary.summary,

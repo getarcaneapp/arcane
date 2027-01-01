@@ -204,7 +204,7 @@ func (s *NotificationService) stoppedOnPurpose(ctx context.Context, msg mobyEven
 	// Podman cannot tell, so only a SIGTERM exit or an Arcane operation counts. 137 may be an OOM kill, and right after
 	// a signal the operation may have been a reload.
 	return attributes["exitCode"] == "143" ||
-		(!signalled && s.eventSvc.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, attributes["name"], attributes["com.docker.compose.project"]))
+		(!signalled && s.eventSvc.Correlation.ShouldSuppress(string(msg.Type), msg.Actor.ID, attributes["name"], attributes["com.docker.compose.project"]))
 }
 
 // WatchContainerEvents sends notifications for container OOM kills, crashes and failing health checks.

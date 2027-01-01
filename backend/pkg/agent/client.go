@@ -377,8 +377,8 @@ func (c *TunnelClient) connectAndServeWebSocket(ctx context.Context, httpClient 
 	if err != nil {
 		if resp != nil && resp.Body != nil {
 			defer func() { _ = resp.Body.Close() }()
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			return fmt.Errorf("failed to connect to manager websocket endpoint (status: %d, body: %s): %w", resp.StatusCode, strings.TrimSpace(string(body)), err)
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+			return fmt.Errorf("failed to connect to manager websocket endpoint: %w: %w", &StatusError{StatusCode: resp.StatusCode, Body: body}, err)
 		}
 		return fmt.Errorf("failed to connect to manager websocket endpoint: %w", err)
 	}

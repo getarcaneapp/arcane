@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
@@ -48,8 +46,8 @@ import (
 type (
 	Service struct {
 		engine              *backupInternal.Engine
-		sqlDB               func() (*sql.DB, error)
-		actorStore          func() (*gorm.DB, error)
+		sqlDB               *sql.DB
+		actorStore          func() (*sql.DB, error)
 		localRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backupInternal.Repository, error)
 		remoteRepository    func(ctx context.Context, destinationID string) (backupInternal.Repository, error)
 		projectRoots        func(ctx context.Context) ([]string, error)
@@ -60,8 +58,8 @@ type (
 
 	ServiceParams struct {
 		Engine              *backupInternal.Engine
-		SqlDB               func() (*sql.DB, error)
-		ActorStore          func() (*gorm.DB, error)
+		SqlDB               *sql.DB
+		ActorStore          func() (*sql.DB, error)
 		LocalRepository     func(ctx context.Context, dockerClient *mobyClient.Client, readOnly bool) (backupInternal.Repository, error)
 		RemoteRepository    func(ctx context.Context, destinationID string) (backupInternal.Repository, error)
 		ProjectRoots        func(ctx context.Context) ([]string, error)
@@ -1379,19 +1377,11 @@ func (s *Service) Create(
 	}()
 	var databases map[string]*sql.DB
 	if !layout.isPostgres {
-		sqlDB, dbErr := s.sqlDB()
-		if dbErr != nil {
-			return backupInternal.Snapshot{}, dbErr
-		}
-		actorStore, storeErr := s.actorStore()
-		if storeErr != nil {
-			return backupInternal.Snapshot{}, storeErr
-		}
-		actorSQLDB, actorDBErr := actorStore.DB()
+		actorSQLDB, actorDBErr := s.actorStore()
 		if actorDBErr != nil {
 			return backupInternal.Snapshot{}, actorDBErr
 		}
-		databases = map[string]*sql.DB{layout.databaseName: sqlDB, francis.StorePath(layout.databaseName): actorSQLDB}
+		databases = map[string]*sql.DB{layout.databaseName: s.sqlDB, francis.StorePath(layout.databaseName): actorSQLDB}
 	}
 	manifest := types.RecoveryManifest{
 		FormatVersion: kit.Ternary(layout.projectsPath == "", types.RecoveryManifestFormatVersion, types.RecoveryManifestProjectsFormatVersion),

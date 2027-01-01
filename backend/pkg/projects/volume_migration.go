@@ -133,6 +133,8 @@ func inspectProjectRenameVolumeEntry(ctx context.Context,
 	if oldName == newName || (volumeConfig.Name != oldName && volumeConfig.Name != newName) {
 		return types.VolumeRenameEntry{}, false, nil
 	}
+	composeName := newName
+	oldName, newName = volumes.EngineName(oldName), volumes.EngineName(newName)
 
 	if err := volumes.EnsureRenameTargetAbsent(ctx, dockerClient, newName); err != nil {
 		return types.VolumeRenameEntry{}, false, err
@@ -149,7 +151,7 @@ func inspectProjectRenameVolumeEntry(ctx context.Context,
 		return types.VolumeRenameEntry{}, false, ensureRenameSourceDetachedErr
 	}
 
-	newConfig := ComposeVolumeConfig(volumeConfig, key, newName, newComposeName)
+	newConfig := ComposeVolumeConfig(volumeConfig, key, composeName, newComposeName)
 	createOptions, err := ComposeVolumeCreateOptions(newConfig, oldVolume.Volume.Labels)
 	if err != nil {
 		return types.VolumeRenameEntry{}, false, err
@@ -179,7 +181,7 @@ func ClassifyProjectVolumes(project types.Project) []types.ProjectVolume {
 			Labels:       config.Labels,
 			DockerLabels: nil,
 			Key:          key,
-			Name:         config.Name,
+			Name:         volumes.EngineName(config.Name),
 			Kind:         kind,
 			Driver:       config.Driver,
 			Archive:      "",
@@ -198,7 +200,7 @@ func ResolveProjectVolumes(ctx context.Context, opts ResolveProjectVolumesOption
 	inspected := map[string]types.Volume{}
 	existsByName := map[string]bool{}
 	for _, volume := range classified {
-		if opts.BackupStore != "" && volume.Name == opts.BackupStore {
+		if opts.BackupStore != "" && volume.Name == volumes.EngineName(opts.BackupStore) {
 			resolved = append(resolved, types.ProjectVolume{ //exhaustruct:enforce
 				Labels:       volume.Labels,
 				DockerLabels: volume.DockerLabels,

@@ -6,7 +6,7 @@ _list:
 [group('development')]
 mod dev 'just/dev.just'
 
-# Build application code: single {frontend|backend|all}; containers: image {manager|agent} [tag] [--push]
+# Build application code: single {frontend|backend|windows|all}; containers: image {manager|agent} [tag] [--push]
 [group('build')]
 mod build 'just/build.just'
 
@@ -18,7 +18,7 @@ mod test 'just/test.just'
 [group('checks')]
 mod format 'just/format.just'
 
-# Lint: frontend, tests, email, js, backend, cli, types, go, proto, all
+# Lint: frontend, tests, email, js, backend, cli, types, windows, go, proto, all
 [group('checks')]
 mod lint 'just/lint.just'
 

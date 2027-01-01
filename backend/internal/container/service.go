@@ -13,7 +13,6 @@ import (
 	"math"
 	"net/netip"
 	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/format"
 	"github.com/containerd/errdefs"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/docker/compose/v5/pkg/api"
@@ -65,6 +65,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/providers"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -417,7 +418,7 @@ func (s *ContainerService) restoreContainerAfterRedeployFailure(
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
 	defer cancel()
 
-	s.eventService.MarkDockerExpectation("container", containerID, containerName)
+	s.eventService.Correlation.MarkExpectation("container", containerID, containerName)
 	if wasRunning {
 		if _, startErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, containerID, mobyClient.ContainerStartOptions{})
@@ -529,7 +530,7 @@ func (s *ContainerService) runContainerLifecycleAction(ctx context.Context, cont
 	}
 	defer unlock()
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
+	defer s.eventService.Correlation.BeginResourceWindow("container", containerID, "")()
 	err = cfg.runContainerAction(ctx)
 	if err != nil {
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
@@ -933,18 +934,23 @@ func (s *ContainerService) recreateContainer(
 	var err error
 	restoreHostConfig := kit.FromPtr(containerInfo.HostConfig)
 	restoreHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(restoreHostConfig.NetworkMode, kit.FromPtr(containerInfo.NetworkSettings).Networks)
-	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = docker.PreserveVolumeMounts(ctx, restoreHostConfig.Binds, restoreHostConfig.Mounts, containerInfo.Mounts)
+	restoreHostConfig.Binds, restoreHostConfig.Mounts, err = volumes.PreserveMounts(ctx, volumes.PreserveMountsOptions{
+		Platform:    containerInfo.Platform,
+		Binds:       restoreHostConfig.Binds,
+		Mounts:      restoreHostConfig.Mounts,
+		MountPoints: containerInfo.Mounts,
+	})
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
 	createHostConfig := kit.FromPtr(newHostConfig)
 	createHostConfig.NetworkMode = selfcontainer.AttachedNetworkMode(createHostConfig.NetworkMode, kit.FromPtr(networkingConfig).EndpointsConfig)
-	createHostConfig.Binds, createHostConfig.Mounts, err = docker.PreserveVolumeMounts(
-		ctx,
-		createHostConfig.Binds,
-		createHostConfig.Mounts,
-		retainedVolumeMountPoints(kit.FromPtr(containerInfo.HostConfig), createHostConfig, containerInfo.Mounts),
-	)
+	createHostConfig.Binds, createHostConfig.Mounts, err = volumes.PreserveMounts(ctx, volumes.PreserveMountsOptions{
+		Platform:    containerInfo.Platform,
+		Binds:       createHostConfig.Binds,
+		Mounts:      createHostConfig.Mounts,
+		MountPoints: retainedVolumeMountPoints(containerInfo.Platform, kit.FromPtr(containerInfo.HostConfig), createHostConfig, containerInfo.Mounts),
+	})
 	if err != nil {
 		return "", fmt.Errorf("preserve volumes of container %s: %w", containerName, err)
 	}
@@ -964,7 +970,7 @@ func (s *ContainerService) recreateContainer(
 		)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerInfo.ID, containerName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", containerInfo.ID, containerName)()
 	backupName := fmt.Sprintf("%s%s%d", cmp.Or(containerName, "arcane-redeploy-"+containerInfo.ID[:min(12, len(containerInfo.ID))]), redeployBackupInfix, time.Now().Unix())
 
 	// Stopping the original made the daemon delete it, so rebuild it from the inspected config.
@@ -975,7 +981,7 @@ func (s *ContainerService) recreateContainer(
 			originalConfig.Hostname = "" // keep: copying Docker's 24-field container.Config to clear one field is unreadable
 		}
 
-		defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", containerName)()
+		defer s.eventService.Correlation.BeginResourceWindow("container", "", containerName)()
 		restoreResp, restoreCreateErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 			return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{
 				Options: mobyClient.ContainerCreateOptions{
@@ -1004,7 +1010,7 @@ func (s *ContainerService) recreateContainer(
 			return fmt.Errorf("failed to recreate original auto-remove container: %w", restoreCreateErr)
 		}
 
-		defer s.eventService.BeginDockerResourceSuppressionWindow("container", restoreResp.ID, containerName)()
+		defer s.eventService.Correlation.BeginResourceWindow("container", restoreResp.ID, containerName)()
 		if _, restoreStartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
 			return dockerClient.ContainerStart(ctx, restoreResp.ID, mobyClient.ContainerStartOptions{})
 		}); restoreStartErr != nil {
@@ -1033,7 +1039,7 @@ func (s *ContainerService) recreateContainer(
 		return nil
 	}
 
-	s.eventService.MarkDockerExpectation("container", containerInfo.ID, containerName)
+	s.eventService.Correlation.MarkExpectation("container", containerInfo.ID, containerName)
 	if containerName != "" {
 		if renameErr := s.renameToRedeployBackup(ctx, containerInfo.ID, containerName, backupName, newName, user); renameErr != nil {
 			return "", renameErr
@@ -1063,7 +1069,7 @@ func (s *ContainerService) recreateContainer(
 		newConfig.Hostname = "" // keep: copying Docker's 24-field container.Config to clear one field is unreadable
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", newName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", "", newName)()
 	createResp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{
 			Options: mobyClient.ContainerCreateOptions{
@@ -1094,7 +1100,7 @@ func (s *ContainerService) recreateContainer(
 		return "", fmt.Errorf("failed to recreate container: %w", err)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", createResp.ID, newName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", createResp.ID, newName)()
 
 	if stopAfterCreate {
 		if containerStopErr := s.stopContainer(ctx, containerInfo.ID); containerStopErr != nil {
@@ -1141,7 +1147,7 @@ func (s *ContainerService) recreateContainer(
 			// is rebuilt from its inspected config; a failed restore joins the start error.
 			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 2*s.dockerService.CallTimeout(dockerInternal.TimeoutContainer))
 			defer cancelRollback()
-			s.eventService.MarkDockerExpectation("container", createResp.ID, containerName)
+			s.eventService.Correlation.MarkExpectation("container", createResp.ID, containerName)
 			_, removeErr := s.dockerService.Call(rollbackCtx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 				return dockerClient.ContainerRemove(ctx, createResp.ID, mobyClient.ContainerRemoveOptions{Force: true})
 			})
@@ -1244,23 +1250,31 @@ func healthConfigFromCreate(hc *types.ContainerHealthcheckCreate) *mobyContainer
 	}
 }
 
-func retainedVolumeMountPoints(original, updated mobyContainer.HostConfig, mountPoints []mobyContainer.MountPoint) []mobyContainer.MountPoint {
+func retainedVolumeMountPoints(platform string, original, updated mobyContainer.HostConfig, mountPoints []mobyContainer.MountPoint) []mobyContainer.MountPoint {
 	specAt := func(hc mobyContainer.HostConfig, destination string) (bool, bool) {
-		if i := slices.IndexFunc(hc.Mounts, func(m mobyMount.Mount) bool { return path.Clean(m.Target) == destination }); i >= 0 {
+		if i := slices.IndexFunc(hc.Mounts, func(m mobyMount.Mount) bool { return volumes.SamePath(platform, m.Target, destination) }); i >= 0 {
 			return true, hc.Mounts[i].Type == mobyMount.TypeVolume && hc.Mounts[i].Source == ""
 		}
 		for _, bind := range hc.Binds {
 			parts := strings.SplitN(bind, ":", 3)
-			if path.Clean(parts[min(1, len(parts)-1)]) == destination {
-				return true, len(parts) == 1
+			target, anonymous := parts[min(1, len(parts)-1)], len(parts) == 1
+			if strings.EqualFold(platform, "windows") {
+				spec, err := format.ParseVolume(bind)
+				if err != nil {
+					continue
+				}
+				target, anonymous = spec.Target, spec.Source == ""
+			}
+			if volumes.SamePath(platform, target, destination) {
+				return true, anonymous
 			}
 		}
 		return false, false
 	}
 
 	return slices.DeleteFunc(slices.Clone(mountPoints), func(mp mobyContainer.MountPoint) bool {
-		inOriginal, _ := specAt(original, path.Clean(mp.Destination))
-		inUpdated, anonymous := specAt(updated, path.Clean(mp.Destination))
+		inOriginal, _ := specAt(original, mp.Destination)
+		inUpdated, anonymous := specAt(updated, mp.Destination)
 		return kit.Ternary(inUpdated, !anonymous, inOriginal)
 	})
 }
@@ -1729,10 +1743,16 @@ func (s *ContainerService) GetContainerDetails(ctx context.Context, id string) (
 }
 
 func (s *ContainerService) GetContainerProcesses(ctx context.Context, containerID string) (types.ContainerProcesses, error) {
+	// Windows containers reject any arguments to top.
+	info, inspectErr := s.GetContainerByReference(ctx, containerID)
+	if inspectErr != nil {
+		return types.ContainerProcesses{}, common.ClassifyDockerError(inspectErr)
+	}
+	psArgsAttempts := kit.Ternary(strings.EqualFold(info.Platform, "windows"), [][]string{nil}, containerProcessesPsArgs)
 	result, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerTopResult, error) {
 		var result mobyClient.ContainerTopResult
 		var err error
-		for _, args := range containerProcessesPsArgs {
+		for _, args := range psArgsAttempts {
 			result, err = dockerClient.ContainerTop(ctx, containerID, mobyClient.ContainerTopOptions{Arguments: args})
 			if err == nil || errdefs.IsNotFound(err) || errdefs.IsConflict(err) || ctx.Err() != nil {
 				break
@@ -1804,7 +1824,7 @@ func (s *ContainerService) DeleteContainer(ctx context.Context, containerID stri
 		return guardErr
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", containerID, "")()
+	defer s.eventService.Correlation.BeginResourceWindow("container", containerID, "")()
 	_, err = s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRemoveResult, error) {
 		return dockerClient.ContainerRemove(ctx, containerID, mobyClient.ContainerRemoveOptions{
 			Force:         opts.Force,
@@ -1912,7 +1932,7 @@ func (s *ContainerService) CreateContainer(
 		}
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", "", containerName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", "", containerName)()
 	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return compat.ContainerCreateWithCompatibility(ctx, dockerClient, compat.CreateRequest{Options: mobyClient.ContainerCreateOptions{
 			Config:           config,
@@ -1938,7 +1958,7 @@ func (s *ContainerService) CreateContainer(
 		return nil, fmt.Errorf("failed to create container: %w", err)
 	}
 
-	defer s.eventService.BeginDockerResourceSuppressionWindow("container", resp.ID, containerName)()
+	defer s.eventService.Correlation.BeginResourceWindow("container", resp.ID, containerName)()
 	if logErr := s.eventService.LogResourceEvent(ctx, eventInternal.ResourceEvent{
 		Type:          eventInternal.EventTypeContainerCreate,
 		ResourceType:  "container",
@@ -2716,10 +2736,24 @@ func (s *ContainerService) StartExec(ctx context.Context, containerID string, op
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
 	}
 
-	cmd := []string{cmp.Or(opts.Shell, "/bin/sh")}
-	if opts.Shell == AutoShell {
-		cmd = []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"}
+	shell := strings.TrimSpace(opts.Shell)
+	info, err := s.GetContainerByReference(ctx, containerID)
+	if err != nil {
+		return nil, err
 	}
+	cmd := func() []string {
+		switch {
+		case strings.EqualFold(info.Platform, "windows"):
+			if shell == "" || shell == AutoShell || strings.HasPrefix(shell, "/") || strings.EqualFold(shell, "sh") || strings.EqualFold(shell, "bash") {
+				return []string{"cmd.exe"}
+			}
+			return []string{shell}
+		case shell == AutoShell:
+			return []string{"/bin/sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"}
+		default:
+			return []string{cmp.Or(shell, "/bin/sh")}
+		}
+	}()
 	if len(opts.Command) > 0 {
 		cmd = opts.Command
 	}

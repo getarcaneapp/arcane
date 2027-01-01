@@ -15,6 +15,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
 
@@ -66,8 +67,8 @@ var (
 	dashboardResourceKinds = []string{"containers", "projects", "images", "volumes", "networks"}
 )
 
-func CurrentUserFromContext(ctx context.Context) (*User, bool) {
-	u, ok := ctx.Value(types.CurrentUserContextKey{}).(*User)
+func CurrentUserFromContext(ctx context.Context) (*database.User, bool) {
+	u, ok := ctx.Value(types.CurrentUserContextKey{}).(*database.User)
 	return u, ok
 }
 
@@ -247,13 +248,16 @@ func validateUserPreferences(prefs *types.UserPreferences) error {
 	return nil
 }
 
-func cloneUser(u User) User {
-	return User{ //exhaustruct:enforce
-		Preferences:              deepCopyValue(reflect.ValueOf(u.Preferences)).Interface().(types.UserPreferences),
-		BaseModel:                u.BaseModel,
+func cloneUser(u database.User) database.User {
+	return database.User{ //exhaustruct:enforce
+		Preferences:              deepCopyValue(reflect.ValueOf(u.Preferences)).Interface().(database.UserPreferences),
+		ID:                       u.ID,
+		CreatedAt:                u.CreatedAt,
+		UpdatedAt:                u.UpdatedAt,
+		Roles:                    u.Roles,
 		DisplayName:              u.DisplayName,
 		Email:                    u.Email,
-		OidcSubjectId:            u.OidcSubjectId,
+		OidcSubjectID:            u.OidcSubjectID,
 		LastLogin:                u.LastLogin,
 		Locale:                   u.Locale,
 		FontSize:                 u.FontSize,
@@ -271,7 +275,7 @@ func cloneUser(u User) User {
 		TimeFormat:               u.TimeFormat,
 		RequiresPasswordChange:   u.RequiresPasswordChange,
 		IsServiceAccount:         u.IsServiceAccount,
-		PasskeyMFAEnabled:        u.PasskeyMFAEnabled,
+		PasskeyMfaEnabled:        u.PasskeyMfaEnabled,
 		HasAvatar:                u.HasAvatar,
 		Disabled:                 u.Disabled,
 	}

@@ -14,6 +14,7 @@ import (
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 )
 
@@ -154,7 +155,7 @@ func parseRefreshToken(ctx context.Context, rawToken, wantSubject string, key jw
 	return new(refreshTokenClaims{ID: id, UserID: userID, SessionID: sessionID, AppVersion: appVersion}), nil
 }
 
-func requireUser(ctx context.Context) (*userInternal.User, error) {
+func requireUser(ctx context.Context) (*database.User, error) {
 	currentUser, exists := userInternal.CurrentUserFromContext(ctx)
 	if !exists || currentUser == nil {
 		return nil, huma.Error401Unauthorized("Not authenticated")

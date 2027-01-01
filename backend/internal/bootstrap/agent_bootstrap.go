@@ -135,7 +135,7 @@ func handleAgentStatusChange(ctx context.Context, environmentService *environmen
 	env, getErr := environmentService.GetEnvironmentByID(ctx, envID)
 	if getErr != nil {
 		slog.WarnContext(ctx, "Failed to load environment before agent status update", "environmentId", envID, "error", getErr)
-		env = &environmentInternal.Environment{}
+		env = &database.Environment{}
 	}
 	envName := kit.Ternary(env.Name != "", env.Name, envID)
 	change := agentConnectionChanges[state]

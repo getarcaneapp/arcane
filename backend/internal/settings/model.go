@@ -82,6 +82,7 @@ type (
 		PollingInterval                       SettingVariable `key:"pollingInterval" default:"0 * * * *" meta:"label=Polling Interval;type=cron;keywords=interval,frequency,schedule,time,minutes,period,delay;category=jobschedule;description=How often to check for image updates (cron expression)"`
 		GithubToken                           SettingVariable `key:"githubToken,sensitive" default:"" meta:"label=GitHub Token;type=password;keywords=github,token,release,notes,rate,limit,api;category=jobschedule;description=Optional GitHub token used to fetch image release notes with a higher API rate limit"`
 		ImageEventWatcherEnabled              SettingVariable `key:"imageEventWatcherEnabled" default:"false" meta:"label=Enable Event-Driven Image Checks;type=boolean;keywords=image,updates,event,watcher,registry,rate,limit;category=jobschedule;description=Check image registries immediately after Docker image events; registry rate limits may apply"`
+		CheckUnusedImages                     SettingVariable `key:"checkUnusedImages" default:"false" meta:"label=Check Unused Images;type=boolean;keywords=unused,image,updates,check,polling,registry;category=jobschedule;description=Also check images for updates if nothing uses them"`
 		DockerClientRefreshInterval           SettingVariable `key:"dockerClientRefreshInterval" default:"*/5 * * * *" meta:"label=Docker Client Refresh Interval;type=cron;keywords=docker,client,refresh,daemon,api,version,reconnect,renegotiate,schedule;category=jobschedule;description=How often to refresh the cached Docker client API version (cron expression)"`
 		EventCleanupInterval                  SettingVariable `key:"eventCleanupInterval" default:"0 */6 * * *" meta:"label=Event Cleanup Interval;type=cron;keywords=events,cleanup,retention,interval,frequency,schedule,history,logs,jobs;description=How often to delete old events (cron expression)"`
 		ExpiredSessionsCleanupInterval        SettingVariable `key:"expiredSessionsCleanupInterval" default:"0 0 * * *" meta:"label=Expired Sessions Cleanup Interval;type=cron;keywords=sessions,cleanup,retention,expired,revoked,interval,frequency,schedule,auth,jobs;description=How often to delete expired and old revoked sessions (cron expression)"`
@@ -105,6 +106,9 @@ type (
 		ToolsImageVersion                     SettingVariable `key:"toolsImageVersion" default:"latest" meta:"label=Tools Image Version;type=text;keywords=tools,image,version,tag,helper;category=docker;description=Version of the Arcane tools helper image"`
 		ToolsImageAlwaysPull                  SettingVariable `key:"toolsImageAlwaysPull" default:"false" meta:"label=Always Pull Tools Image;type=boolean;keywords=tools,image,pull,cache,helper;category=docker;description=Pull the selected tools image even when it exists locally"`
 		ToolsImageRegistry                    SettingVariable `key:"toolsImageRegistry" default:"ghcr.io" meta:"label=Tools Image Registry;type=select;values=ghcr.io|docker.io;keywords=tools,image,registry,ghcr,docker,hub,helper,volume;category=docker;description=Container registry used to pull the Arcane tools helper image"`
+		RusticImageVersion                    SettingVariable `key:"rusticImageVersion" default:"latest" meta:"label=Rustic Image Version;type=text;keywords=rustic,backup,restore,image,version,tag,helper;category=docker;description=Version of the Rustic image that runs backups"`
+		RusticImageAlwaysPull                 SettingVariable `key:"rusticImageAlwaysPull" default:"false" meta:"label=Always Pull Rustic Image;type=boolean;keywords=rustic,backup,restore,image,pull,cache,helper;category=docker;description=Pull the selected Rustic image even when it exists locally"`
+		RusticImageRegistry                   SettingVariable `key:"rusticImageRegistry" default:"docker.io" meta:"label=Rustic Image Registry;type=select;values=ghcr.io|docker.io;keywords=rustic,backup,restore,image,registry,ghcr,docker,hub,helper;category=docker;description=Container registry used to pull the Rustic image that runs backups"`
 		UpdateCheckRegistry                   SettingVariable `key:"updateCheckRegistry" default:"auto" meta:"label=Update Check Registry;type=select;values=auto|ghcr.io|docker.io|public.ecr.aws;keywords=update,check,registry,ghcr,docker,hub,ecr,self,image,digest;category=docker;description=Registry queried when checking whether the Arcane image has a newer digest"`
 		ScheduledPruneEnabled                 SettingVariable `key:"scheduledPruneEnabled" default:"false" meta:"label=Scheduled Prune Enabled;type=boolean;keywords=prune,cleanup,maintenance,schedule,automatic;category=jobschedule;description=Enable scheduled pruning of unused Docker resources"`
 		ScheduledPruneInterval                SettingVariable `key:"scheduledPruneInterval" default:"0 0 * * *" meta:"label=Scheduled Prune Interval;type=cron;keywords=prune,cleanup,interval,minutes,schedule;category=jobschedule;description=How often to run scheduled prunes (cron expression)"`
@@ -421,7 +425,8 @@ func validateValue(meta settingFieldMeta, value string) error {
 	}
 
 	switch {
-	case meta.key == "toolsImageVersion" && value != "latest" && !volumes.IsToolsVersion(value):
+	case meta.key == "toolsImageVersion" && value != "latest" && !volumes.IsToolsVersion(value),
+		meta.key == "rusticImageVersion" && value != "latest" && !volumes.IsRusticVersion(value):
 		return invalid("%s must be latest or a release version", meta.key)
 	case meta.valueType == "boolean" && value != "true" && value != "false":
 		return invalid("%s must be true or false", meta.key)
@@ -444,8 +449,18 @@ func validateValue(meta settingFieldMeta, value string) error {
 	}
 }
 
+func (s *Settings) RusticImage() volumes.ToolsImage {
+	return volumes.ToolsImage{ //exhaustruct:enforce
+		Repository: volumes.RusticRepoPath,
+		Registry:   s.RusticImageRegistry.Value,
+		Version:    s.RusticImageVersion.Value,
+		AlwaysPull: s.RusticImageAlwaysPull.IsTrue(),
+	}
+}
+
 func (s *Settings) ToolsImage() volumes.ToolsImage {
 	return volumes.ToolsImage{ //exhaustruct:enforce
+		Repository: "",
 		Registry:   s.ToolsImageRegistry.Value,
 		Version:    s.ToolsImageVersion.Value,
 		AlwaysPull: s.ToolsImageAlwaysPull.IsTrue(),

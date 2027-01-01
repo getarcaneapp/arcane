@@ -62,6 +62,15 @@ func RegisterContainerRegistries(api huma.API, h *ContainerRegistryHandler) {
 	}, authz.PermEnvironmentSettingsRead, h.ListToolsImageVersions)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "listRusticImageVersions",
+		Method:      "GET",
+		Path:        "/agents/{id}/registries/rustic/versions",
+		Summary:     "List Arcane Rustic image versions",
+		Tags:        []string{"Container Registries"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermEnvironmentSettingsRead, h.ListRusticImageVersions)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "listContainerRegistries",
 		Method:      "GET",
 		Path:        "/registries",

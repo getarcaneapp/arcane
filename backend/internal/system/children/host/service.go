@@ -120,7 +120,13 @@ func (s *Service) Collect(ctx context.Context, cpuUsage float64) types.SystemSta
 		}
 	}
 
-	loadAvg, _ := load.AvgWithContext(ctx)
+	// Windows has no load average: gopsutil emulates one from a PDH counter in
+	// a background goroutine that panics where pdh.dll lacks PdhOpenQuery
+	// (Nano Server ltsc2025), taking the whole agent down.
+	var loadAvg *load.AvgStat
+	if runtime.GOOS != "windows" {
+		loadAvg, _ = load.AvgWithContext(ctx)
+	}
 	rxBytes, txBytes := readNetworkCounters(ctx)
 	temps := s.Temperatures(ctx)
 

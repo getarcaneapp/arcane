@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -15,23 +16,23 @@ import (
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
-	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
 
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
 func (s *Service) binds(ctx context.Context, project types.Project) ([]types.ProjectVolume, error) {
-	declared := map[string]bool{}
+	var declared []string
 	for _, service := range project.Services {
 		for _, mount := range service.Volumes {
-			if mount.Type == composeTypes.VolumeTypeBind && !mount.ReadOnly && path.IsAbs(mount.Source) {
-				declared[path.Clean(mount.Source)] = true
+			if mount.Type == composeTypes.VolumeTypeBind && !mount.ReadOnly && filepath.IsAbs(mount.Source) {
+				declared = append(declared, mount.Source)
 			}
 		}
 	}
@@ -53,24 +54,24 @@ func (s *Service) binds(ctx context.Context, project types.Project) ([]types.Pro
 	}
 	protected := []string{project.Path, "/backups"}
 	for _, dir := range protected {
-		if m := docker.MountForSubpath(mounts, dir, dir); m != nil && m.Type == mobyMount.TypeBind {
+		if m := docker.MountForSubpath(mounts, volumes.LinuxPath(dir), dir); m != nil && m.Type == mobyMount.TypeBind {
 			protected = append(protected, m.Source)
 		}
 	}
-	protected = append(protected, "/dev", "/proc", "/sys", "/run", "/var/run", "/etc", "/var/lib/docker", "/var/lib/containers")
+	protected = append(protected, "/dev", "/proc", "/sys", "/run", "/var/run", "/etc", "/var/lib/docker", "/var/lib/containers", `C:\Windows`, `C:\ProgramData\docker`)
 	var sources []string
 	for _, container := range containers {
 		for _, mount := range container.Mounts {
-			if mount.Type == mobyMount.TypeBind && mount.RW && declared[mount.Source] {
-				sources = append(sources, mount.Source)
+			if mount.Type == mobyMount.TypeBind && mount.RW && slices.ContainsFunc(declared, func(source string) bool { return volumes.SamePath(runtime.GOOS, source, mount.Source) }) {
+				sources = append(sources, volumes.EngineName(mount.Source))
 			}
 		}
 	}
 	slices.Sort(sources)
 	var binds []types.ProjectVolume
 	for _, source := range sources {
-		if source == "/" || strings.HasSuffix(source, ".sock") || slices.ContainsFunc(protected, func(dir string) bool {
-			return kit.FilePathMatches(source, dir) || kit.FilePathMatches(dir, source)
+		if filepath.Dir(source) == source || strings.HasSuffix(source, ".sock") || slices.ContainsFunc(protected, func(dir string) bool {
+			return volumes.PathsOverlap(source, dir)
 		}) {
 			continue
 		}
@@ -121,11 +122,11 @@ func release(ctx context.Context, leases []*runs.Lease) {
 }
 
 func storageInUse(name string, inUse map[string]bool) bool {
-	if !path.IsAbs(name) {
+	if !filepath.IsAbs(name) {
 		return inUse[name]
 	}
 	for source := range inUse {
-		if source == "/" || kit.FilePathMatches(source, name) || kit.FilePathMatches(name, source) {
+		if filepath.Dir(source) == source || volumes.PathsOverlap(source, name) {
 			return true
 		}
 	}
@@ -152,7 +153,7 @@ func markInUse(planned []types.ProjectVolume, inUse map[string]bool) []types.Pro
 	return marked
 }
 
-func snapshotTags(entry *ProjectBackup) []string {
+func snapshotTags(entry *database.ProjectBackup) []string {
 	tags := []string{backupInternal.ProjectSnapshotTag, projectTagPrefix + entry.ProjectID, triggerTagPrefix + entry.Trigger}
 	if entry.PolicyID != "" {
 		tags = append(tags, policyTagPrefix+entry.PolicyID)
@@ -163,9 +164,9 @@ func snapshotTags(entry *ProjectBackup) []string {
 	return tags
 }
 
-func snapshotRun(entry *ProjectBackup, p plan) backupInternal.SnapshotRun {
+func snapshotRun(entry *database.ProjectBackup, p plan) backupInternal.SnapshotRun {
 	return backupInternal.SnapshotRun{
-		Snapshots:          entry.snapshots(),
+		Snapshots:          runSnapshots(entry),
 		RunID:              entry.ID,
 		Label:              entry.ProjectName,
 		Tags:               append(snapshotTags(entry), backupInternal.RunSnapshotTag(entry.ID)),
@@ -173,10 +174,10 @@ func snapshotRun(entry *ProjectBackup, p plan) backupInternal.SnapshotRun {
 	}
 }
 
-func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *ProjectBackup, p plan) backupInternal.CreateSnapshotInput {
+func snapshotInput(projectMounts []mobyMount.Mount, metaVolume string, entry *database.ProjectBackup, p plan) backupInternal.CreateSnapshotInput {
 	mounts := slices.Clone(projectMounts)
 	for _, name := range p.volumeNames() {
-		if path.IsAbs(name) {
+		if filepath.IsAbs(name) {
 			mounts = append(mounts, mobyMount.Mount{
 				Type:     mobyMount.TypeBind,
 				Source:   name,
@@ -218,8 +219,8 @@ func projectSourceMounts(ctx context.Context, dockerClient *mobyClient.Client, s
 	if err != nil {
 		return nil, err
 	}
-	if store := docker.MountForDestination(mounts, "/backups", "/backups"); store != nil && store.Type == mobyMount.TypeBind && resolved[0].Type == mobyMount.TypeBind &&
-		(kit.FilePathMatches(store.Source, resolved[0].Source) || kit.FilePathMatches(resolved[0].Source, store.Source)) {
+	store := docker.MountForDestination(mounts, "/backups", "/backups")
+	if store != nil && store.Type == mobyMount.TypeBind && resolved[0].Type == mobyMount.TypeBind && volumes.PathsOverlap(store.Source, resolved[0].Source) {
 		return nil, common.Classify(common.ErrValidation, fmt.Errorf(
 			"the project folder %s and Arcane's backup folder %s overlap on the host, so the project cannot be backed up or restored", containerPath, store.Source,
 		))

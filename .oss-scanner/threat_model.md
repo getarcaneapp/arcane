@@ -6,7 +6,7 @@ This file guides Anthropic's OSS Scanner. `SECURITY.md` in the repository root i
 
 Arcane is a self-hosted web UI and API for managing Docker and Podman. It holds access to the container runtime on every host it manages, so taking over Arcane usually means taking over those hosts.
 
-- `backend/` is the Go server (Echo and Huma, GORM, SQLite or Postgres). It serves the API and the embedded frontend on one port, 3552 by default.
+- `backend/` is the Go server (Echo and Huma, sqlc, SQLite or Postgres). It serves the API and the embedded frontend on one port, 3552 by default.
 - The same binary runs as a **manager** or, with `ARCANE_AGENT=true`, as an **agent** on a remote host. Agents dial out to the manager, and the manager sends API requests back through that tunnel.
 - `frontend/` is a SvelteKit single-page app, and `packages/ui/` holds its shared components.
 - `cli/` is the `arcane-cli` client, and `types/` holds the shared API types.

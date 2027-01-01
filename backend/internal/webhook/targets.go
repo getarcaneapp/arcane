@@ -10,14 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"gorm.io/gorm"
-
 	kit "kit.getarcane.app"
 
 	"getarcane.dev/arcane/v3/internal/common"
-	gitrepoInternal "getarcane.dev/arcane/v3/internal/gitrepo"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/middleware"
-	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
@@ -129,11 +126,11 @@ func (s *WebhookService) authorizeTargets(ctx context.Context, ps *authz.Permiss
 		return nil
 	}
 	if cfg.TargetMode == targetRepository {
-		var count int64
-		if err := s.db.WithContext(ctx).Model(&gitrepoInternal.GitRepository{}).Where("id = ?", cfg.RepositoryID).Count(&count).Error; err != nil {
+		exists, err := s.db.WebhookRepositoryExists(ctx, cfg.RepositoryID)
+		if err != nil {
 			return fmt.Errorf("check git repository: %w", err)
 		}
-		if count == 0 {
+		if !exists {
 			return common.Classify(common.ErrNotFound, errors.New("git repository not found"))
 		}
 	}
@@ -165,7 +162,7 @@ func (s *WebhookService) authorizeExecution(ctx context.Context, wh *Webhook, ta
 	}
 	var ps *authz.PermissionSet
 	if envID, ok := strings.CutPrefix(wh.UserID, "environment:"); ok {
-		if envID == "" || envID != wh.EnvironmentID || wh.APIKeyID == "" {
+		if envID == "" || envID != wh.EnvironmentID || wh.ApiKeyID == "" {
 			return ErrWebhookForbidden
 		}
 		env, err := s.environmentService.GetEnvironmentByID(ctx, envID)
@@ -173,13 +170,13 @@ func (s *WebhookService) authorizeExecution(ctx context.Context, wh *Webhook, ta
 			return err
 		}
 		token := kit.FromPtr(env.AccessToken)
-		if !env.Enabled || token == "" || kit.SHA256Hex(token) != wh.APIKeyID {
+		if !env.Enabled || token == "" || kit.SHA256Hex(token) != wh.ApiKeyID {
 			return ErrWebhookForbidden
 		}
 		ps = authz.EnvironmentPermissionSet(envID)
 	} else {
 		var err error
-		ps, err = s.roles.ResolveExecutionPermissions(ctx, wh.UserID, wh.APIKeyID)
+		ps, err = s.roles.ResolveExecutionPermissions(ctx, wh.UserID, wh.ApiKeyID)
 		if err != nil {
 			return err
 		}
@@ -215,8 +212,10 @@ func (wh *Webhook) authorizeTarget(ps *authz.PermissionSet, target remoteWebhook
 
 func (s *WebhookService) listTargets(ctx context.Context, wh *Webhook, ids []string) ([]remoteWebhookTarget, error) {
 	var targets []remoteWebhookTarget
+	filter := kit.Ternary(len(ids) > 0, database.IDs(ids), nil)
 	envID := cmp.Or(wh.EnvironmentID, types.LocalDockerEnvironmentID)
-	if envID != types.LocalDockerEnvironmentID {
+	switch {
+	case envID != types.LocalDockerEnvironmentID:
 		path := remoteWebhookTargetListPaths[wh.TargetType]
 		if wh.TargetType == WebhookTargetTypeGitOps && len(ids) == 1 {
 			var out types.ApiResponse[remoteWebhookTarget]
@@ -232,21 +231,39 @@ func (s *WebhookService) listTargets(ctx context.Context, wh *Webhook, ids []str
 			}
 			targets = out.Data
 		}
-	} else {
-		q := s.db.WithContext(ctx).Order("id")
-		if len(ids) > 0 {
-			q = q.Where("id IN ?", ids)
-		}
-		if wh.TargetType == WebhookTargetTypeProject {
-			q = q.Model(&projectInternal.Project{}).Select("id", "name")
-		} else {
-			q = q.Table(projectInternal.GitOpsSync{}.TableName()).Where("environment_id = ?", envID)
-			if wh.Targets.SkipDisabled {
-				q = q.Preload("Repository", func(tx *gorm.DB) *gorm.DB { return tx.Select("id", "enabled") })
-			}
-		}
-		if err := q.Find(&targets).Error; err != nil {
+	case wh.TargetType == WebhookTargetTypeProject:
+		projects, err := s.db.ListProjectNames(ctx, filter)
+		if err != nil {
 			return nil, fmt.Errorf("load webhook targets: %w", err)
+		}
+		targets = make([]remoteWebhookTarget, len(projects))
+		for i, project := range projects {
+			targets[i] = remoteWebhookTarget{ID: project.ID, Name: project.Name}
+		}
+	default:
+		syncs, err := s.db.ListWebhookSyncs(ctx, database.ListWebhookSyncsParams{
+			EnvironmentID:  envID,
+			Ids:            filter,
+			WithRepository: wh.Targets.SkipDisabled,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("load webhook targets: %w", err)
+		}
+		targets = make([]remoteWebhookTarget, len(syncs))
+		for i, sync := range syncs {
+			targets[i] = remoteWebhookTarget{
+				ID:           sync.ID,
+				Name:         sync.Name,
+				ProjectID:    sync.ProjectID,
+				ParentSyncID: sync.ParentSyncID,
+				RepositoryID: sync.RepositoryID,
+				Branch:       sync.Branch,
+				Mode:         sync.Mode,
+				AutoSync:     sync.AutoSync,
+			}
+			if sync.RepositoryEnabled != nil {
+				targets[i].Repository = &types.GitRepository{ID: sync.RepositoryID, Enabled: *sync.RepositoryEnabled}
+			}
 		}
 	}
 	return slices.DeleteFunc(targets, func(target remoteWebhookTarget) bool {

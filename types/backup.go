@@ -21,7 +21,7 @@ type (
 
 	DiscoverBackupsRequest struct {
 		Destination     VolumeBackupDestination `json:"destination,omitempty" enum:"local,s3" doc:"Repository to scan; s3 when omitted"`
-		S3DestinationID string                  `json:"s3DestinationId,omitempty" doc:"S3 destination to scan for this instance's existing backups"`
+		S3DestinationID string                  `json:"s3DestinationId,omitempty" trim:"true" doc:"S3 destination to scan for this instance's existing backups"`
 	}
 
 	BackupRepositoryObservation struct {
@@ -120,7 +120,7 @@ type (
 	UpdateBackupPolicy struct {
 		ID              string `json:"id,omitempty"`
 		Schedule        string `json:"schedule"`
-		S3DestinationID string `json:"s3DestinationId,omitempty"`
+		S3DestinationID string `json:"s3DestinationId,omitempty" trim:"true"`
 		RetentionCount  int    `json:"retentionCount"`
 		Enabled         bool   `json:"enabled"`
 		StopContainers  bool   `json:"stopContainers,omitempty"`
@@ -179,7 +179,7 @@ type (
 	CreateSystemBackupRequest struct {
 		ID              string                    `json:"id,omitempty"`
 		Destination     SystemBackupDestination   `json:"destination,omitempty"`
-		S3DestinationID string                    `json:"s3DestinationId,omitempty"`
+		S3DestinationID string                    `json:"s3DestinationId,omitempty" trim:"true"`
 		RecoveryKey     string                    `json:"recoveryKey,omitempty"`
 		PolicyID        string                    `json:"policyId,omitempty"`
 		SelectionMode   SystemVolumeSelectionMode `json:"selectionMode,omitempty"`
@@ -192,7 +192,7 @@ type (
 	}
 
 	UploadSystemBackupRequest struct {
-		S3DestinationID string `json:"s3DestinationId"`
+		S3DestinationID string `json:"s3DestinationId" trim:"true"`
 		RecoveryKey     string `json:"recoveryKey"`
 	}
 
@@ -202,7 +202,7 @@ type (
 
 	DiscoverSystemBackupsRequest struct {
 		Destination     SystemBackupDestination `json:"destination,omitempty" enum:"local,s3" doc:"Repository to scan; s3 when omitted"`
-		S3DestinationID string                  `json:"s3DestinationId"`
+		S3DestinationID string                  `json:"s3DestinationId" trim:"true"`
 		RecoveryKey     string                  `json:"recoveryKey"`
 	}
 
@@ -246,7 +246,7 @@ type (
 
 	SystemVolumeBackupCustomRun struct {
 		Destination     SystemBackupDestination   `json:"destination"`
-		S3DestinationID string                    `json:"s3DestinationId,omitempty"`
+		S3DestinationID string                    `json:"s3DestinationId,omitempty" trim:"true"`
 		SelectionMode   SystemVolumeSelectionMode `json:"selectionMode"`
 		VolumeNames     []string                  `json:"volumeNames"`
 		StopContainers  bool                      `json:"stopContainers"`
@@ -279,12 +279,12 @@ type (
 
 	SystemVolumeBackupHistoryEntry struct {
 		EnvironmentTag
-		CreatedAt         time.Time               `json:"createdAt" sortable:"true"`
-		RemoteAvailable   *bool                   `json:"remoteAvailable,omitempty" gorm:"-"`
-		ID                string                  `json:"id" sortable:"true"`
-		Status            string                  `json:"status" enum:"running,failed,succeeded" sortable:"true"`
-		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered" sortable:"true"`
-		Destination       SystemBackupDestination `json:"destination" enum:"local,s3,local_s3" sortable:"true"`
+		CreatedAt         time.Time               `json:"createdAt"`
+		RemoteAvailable   *bool                   `json:"remoteAvailable,omitempty"`
+		ID                string                  `json:"id"`
+		Status            string                  `json:"status" enum:"running,failed,succeeded"`
+		Trigger           string                  `json:"trigger" enum:"manual,scheduled,safety,manager,discovered"`
+		Destination       SystemBackupDestination `json:"destination" enum:"local,s3,local_s3"`
 		Format            string                  `json:"format,omitempty" enum:"archive,rustic"`
 		LocalSnapshotID   string                  `json:"localSnapshotId,omitempty"`
 		RemoteSnapshotID  string                  `json:"remoteSnapshotId,omitempty"`
@@ -293,12 +293,12 @@ type (
 		S3DestinationName string                  `json:"s3DestinationName,omitempty"`
 		PolicyID          string                  `json:"policyId,omitempty"`
 		Error             string                  `json:"error,omitempty"`
-		Type              BackupManagementType    `json:"type" enum:"system,volume,project" sortable:"true"`
+		Type              BackupManagementType    `json:"type" enum:"system,volume,project"`
 		ResourceType      string                  `json:"resourceType"`
-		ResourceName      string                  `json:"resourceName" sortable:"true"`
+		ResourceName      string                  `json:"resourceName"`
 		ResourceID        string                  `json:"resourceId,omitempty" doc:"ID of the backed up project"`
 		ResourceMissing   bool                    `json:"resourceMissing,omitempty" doc:"True when the backed up project no longer exists"`
-		Size              int64                   `json:"size" sortable:"true"`
+		Size              int64                   `json:"size"`
 	}
 
 	BackupRepositoryStats struct {

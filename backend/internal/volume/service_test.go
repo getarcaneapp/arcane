@@ -28,6 +28,7 @@ import (
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -90,17 +91,17 @@ func TestRenameVolumeRejectsInvalidAndProtectedNames(t *testing.T) {
 
 func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
-	require.NoError(t, db.Create(&VolumeBackup{VolumeName: "source-data", PolicyID: "policy-1"}).Error)
+	databaseTesting.Exec(t, db, "INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *")
+	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{ID: "backup-1", VolumeName: "source-data", PolicyID: new("policy-1")}))
 
-	require.NoError(t, RenameBackupMetadata(db.WithContext(t.Context()), backupInternal.NewPolicies(db), "source-data", "renamed-data"))
+	require.NoError(t, RenameBackupMetadata(t.Context(), db, db.Queries, "source-data", "renamed-data"))
 
 	var renamedPolicy string
-	require.NoError(t, db.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy))
 	require.Equal(t, "renamed-data", renamedPolicy)
 
-	var backupEntry VolumeBackup
-	require.NoError(t, db.Where("policy_id = ?", "policy-1").First(&backupEntry).Error)
+	backupEntry, err := db.GetLatestVolumeBackup(t.Context(), new("policy-1"))
+	require.NoError(t, err)
 	require.Equal(t, "renamed-data", backupEntry.VolumeName)
 }
 
@@ -270,7 +271,7 @@ func TestGetVolumeWorkspaceListsRequestedFolderUpToEntryLimit(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	settingsService := newVolumeTestSettingsService(t)
-	require.NoError(t, settingsService.SetIntSetting(t.Context(), "volumeWorkspaceMaxEntries", 2))
+	require.NoError(t, settingsService.UpdateSetting(t.Context(), "volumeWorkspaceMaxEntries", "2"))
 	service := NewVolumeService(VolumeServiceParams{
 		Config:          &config.Config{},
 		DockerService:   newVolumeTestDockerService(t, newVolumeWorkspaceTestDockerClient(t, server)),

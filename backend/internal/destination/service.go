@@ -3,13 +3,15 @@ package destination
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
-
-	"gorm.io/gorm"
+	"time"
+	"uuid"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
@@ -32,6 +34,7 @@ type (
 		// destination is not removed under the upload.
 		// shortcut: a removed destination's lock stays in the map, drop it on removal if destinations churn.
 		uploads sync.Map
+		syncs   sync.Mutex
 	}
 
 	RemoteDestinationServiceParams struct {
@@ -41,14 +44,20 @@ type (
 		// ForgetRemoteReferences makes every remote environment drop its own records for the destination.
 		ForgetRemoteReferences func(ctx context.Context, destinationID string) error
 	}
-)
 
-const retainedOrRunning = "(remote_snapshot_id <> '' OR status = ?)"
+	syncedDestination struct {
+		destination database.RemoteDestination
+		exists      bool
+		moved       bool
+		nameTaken   bool
+	}
+)
 
 var (
 	ErrRemoteDestinationNotFound = common.Classify(common.ErrNotFound, errors.New("remote destination not found"))
 	ErrRemoteDestinationInUse    = errors.New("remote destination is in use")
-	errUploadRunning             = fmt.Errorf("%w: wait for the running backup upload to finish", ErrRemoteDestinationInUse)
+	errRemoteDestinationChanged  = common.Classify(common.ErrConflict, errors.New("remote destination was changed in the meantime: reload it and try again"))
+	errRemoteDestinationHeld     = fmt.Errorf("%w: wait for the upload, discovery, backup start or policy change that uses it to finish", ErrRemoteDestinationInUse)
 	errS3SecretRequired          = errors.New("re-enter the secret access key, password or sign-in when changing the connection or folder of the destination")
 )
 
@@ -60,11 +69,18 @@ func NewRemoteDestinationService(p RemoteDestinationServiceParams) *RemoteDestin
 	}
 }
 
-// HoldForUpload keeps the destination from being removed until release; take it before resolving the destination.
-func (s *RemoteDestinationService) HoldForUpload(id string) (release func()) {
-	lock := s.uploadLock(id)
-	lock.RLock()
-	return lock.RUnlock
+// Hold keeps the destinations from being removed until release; take it before resolving them.
+func (s *RemoteDestinationService) Hold(ids ...string) (release func()) {
+	locks := make([]*sync.RWMutex, len(ids))
+	for i, id := range ids {
+		locks[i] = s.uploadLock(id)
+		locks[i].RLock()
+	}
+	return sync.OnceFunc(func() {
+		for _, lock := range locks {
+			lock.RUnlock()
+		}
+	})
 }
 
 func (s *RemoteDestinationService) uploadLock(id string) *sync.RWMutex {
@@ -90,31 +106,46 @@ func destinationConfiguration(id string, input types.RemoteDestination) remotest
 }
 
 func (s *RemoteDestinationService) ListRemoteDestinations(ctx context.Context, params pagination.QueryParams) ([]types.RemoteDestination, pagination.Response, error) {
-	var destinations []RemoteDestination
-	query := s.db.WithContext(ctx).Model(&RemoteDestination{})
+	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
-		pattern := "%" + term + "%"
-		query = query.Where("name LIKE ? OR endpoint LIKE ? OR bucket LIKE ? OR region LIKE ? OR prefix LIKE ?", pattern, pattern, pattern, pattern, pattern)
+		search = new("%" + term + "%")
 	}
-	response, err := pagination.PaginateAndSortDB(params, query, &destinations)
+	offset, limit := params.OffsetLimit()
+	destinations, err := s.db.ListRemoteDestinations(ctx, database.ListRemoteDestinationsParams{
+		Search:    search,
+		SortDesc:  kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
+		SortAsc:   kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
+		PageSize:  kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
+		PageStart: int64(offset),
+	})
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("failed to list remote destinations: %w", err)
 	}
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		totalItems = int64(len(destinations))
+		if offset > 0 || len(destinations) == limit {
+			if totalItems, err = s.db.CountRemoteDestinations(ctx, search); err != nil {
+				return nil, pagination.Response{}, fmt.Errorf("failed to list remote destinations: %w", err)
+			}
+		}
+	}
+	destinations, response := pagination.Page(params.Params, destinations, totalItems)
 	result := make([]types.RemoteDestination, len(destinations))
 	for i := range destinations {
-		result[i] = destinations[i].ToDTO()
+		result[i] = toDTO(&destinations[i])
 	}
 	return result, response, nil
 }
 
 func (s *RemoteDestinationService) ListAllRemoteDestinations(ctx context.Context) ([]types.RemoteDestination, error) {
-	var destinations []RemoteDestination
-	if err := s.db.WithContext(ctx).Order("name ASC").Find(&destinations).Error; err != nil {
+	destinations, err := s.db.ListRemoteDestinationsByName(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("failed to list remote destinations: %w", err)
 	}
 	result := make([]types.RemoteDestination, len(destinations))
 	for i := range destinations {
-		result[i] = destinations[i].ToDTO()
+		result[i] = toDTO(&destinations[i])
 	}
 	return result, nil
 }
@@ -132,12 +163,12 @@ func (s *RemoteDestinationService) DestinationsByID(ctx context.Context) map[str
 	return indexed
 }
 
-func (s *RemoteDestinationService) getRemoteDestinationModel(ctx context.Context, id string) (*RemoteDestination, error) {
-	var destination RemoteDestination
-	if err := s.db.WithContext(ctx).Where("id = ?", strings.TrimSpace(id)).First(&destination).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrRemoteDestinationNotFound
-		}
+func (s *RemoteDestinationService) getRemoteDestinationModel(ctx context.Context, id string) (*database.RemoteDestination, error) {
+	destination, err := s.db.GetRemoteDestination(ctx, strings.TrimSpace(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrRemoteDestinationNotFound
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to load remote destination: %w", err)
 	}
 	return &destination, nil
@@ -148,7 +179,7 @@ func (s *RemoteDestinationService) GetRemoteDestination(ctx context.Context, id 
 	if err != nil {
 		return nil, err
 	}
-	dto := destination.ToDTO()
+	dto := toDTO(destination)
 	return &dto, nil
 }
 
@@ -164,23 +195,26 @@ func (s *RemoteDestinationService) CreateRemoteDestination(ctx context.Context, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to encrypt destination secret: %w", err)
 	}
-	destination := &RemoteDestination{
+	destination := database.RemoteDestination{ //exhaustruct:enforce
+		ID:              uuid.New().String(),
 		Name:            configuration.Name,
 		Type:            configuration.Type,
-		Endpoint:        configuration.Endpoint,
+		Endpoint:        &configuration.Endpoint,
 		Bucket:          configuration.Bucket,
 		Region:          configuration.Region,
 		AccessKeyID:     configuration.AccessKeyID,
 		SecretAccessKey: encryptedSecret,
 		HostKey:         configuration.HostKey,
-		Prefix:          configuration.Prefix,
+		Prefix:          &configuration.Prefix,
 		UseSSL:          configuration.UseSSL,
 		ForcePathStyle:  configuration.ForcePathStyle,
+		CreatedAt:       time.Now(),
+		UpdatedAt:       new(time.Now().UTC()),
 	}
-	if createDestinationErr := s.db.WithContext(ctx).Create(destination).Error; createDestinationErr != nil {
+	if createDestinationErr := s.db.SaveRemoteDestination(ctx, database.SaveRemoteDestinationParams(destination)); createDestinationErr != nil {
 		return nil, fmt.Errorf("failed to create remote destination: %w", createDestinationErr)
 	}
-	dto := destination.ToDTO()
+	dto := toDTO(&destination)
 	return &dto, nil
 }
 
@@ -192,15 +226,16 @@ func (s *RemoteDestinationService) MergeRemoteDestination(ctx context.Context, i
 	return types.RemoteDestination{
 		Name:            kit.Ternary(submitted["name"], patch.Name, destination.Name),
 		Type:            kit.Ternary(submitted["type"], patch.Type, destination.Type),
-		Endpoint:        kit.Ternary(submitted["endpoint"], patch.Endpoint, destination.Endpoint),
+		Endpoint:        kit.Ternary(submitted["endpoint"], patch.Endpoint, kit.FromPtr(destination.Endpoint)),
 		Bucket:          kit.Ternary(submitted["bucket"], patch.Bucket, destination.Bucket),
 		Region:          kit.Ternary(submitted["region"], patch.Region, destination.Region),
 		AccessKeyID:     kit.Ternary(submitted["accessKeyId"], patch.AccessKeyID, destination.AccessKeyID),
 		SecretAccessKey: kit.Ternary(submitted["secretAccessKey"], patch.SecretAccessKey, ""),
 		HostKey:         kit.Ternary(submitted["hostKey"], patch.HostKey, destination.HostKey),
-		Prefix:          kit.Ternary(submitted["prefix"], patch.Prefix, destination.Prefix),
+		Prefix:          kit.Ternary(submitted["prefix"], patch.Prefix, kit.FromPtr(destination.Prefix)),
 		UseSSL:          kit.Ternary(submitted["useSsl"], patch.UseSSL, destination.UseSSL),
 		ForcePathStyle:  kit.Ternary(submitted["forcePathStyle"], patch.ForcePathStyle, destination.ForcePathStyle),
+		UpdatedAt:       destination.UpdatedAt,
 	}, nil
 }
 
@@ -216,7 +251,7 @@ func (s *RemoteDestinationService) UpdateRemoteDestination(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	stored, err := s.Configuration(ctx, id)
+	stored, err := storedConfiguration(destination)
 	if err != nil {
 		return nil, err
 	}
@@ -225,12 +260,12 @@ func (s *RemoteDestinationService) UpdateRemoteDestination(ctx context.Context, 
 	}
 	locationChanged := !remotestore.SameLocation(stored, configuration)
 	if locationChanged {
-		uploads := s.uploadLock(id)
+		uploads := s.uploadLock(destination.ID)
 		if !uploads.TryLock() {
-			return nil, errUploadRunning
+			return nil, errRemoteDestinationHeld
 		}
 		defer uploads.Unlock()
-		if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
+		if ensureUnusedErr := s.ensureUnused(ctx, destination.ID); ensureUnusedErr != nil {
 			return nil, fmt.Errorf("where the destination stores backups cannot change while backups use it: %w", ensureUnusedErr)
 		}
 	}
@@ -243,32 +278,49 @@ func (s *RemoteDestinationService) UpdateRemoteDestination(ctx context.Context, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to encrypt destination secret: %w", err)
 	}
-	*destination = RemoteDestination{ //exhaustruct:enforce
-		BaseModel:       destination.BaseModel,
-		Name:            configuration.Name,
-		Type:            configuration.Type,
-		Endpoint:        configuration.Endpoint,
-		Bucket:          configuration.Bucket,
-		Region:          configuration.Region,
-		AccessKeyID:     configuration.AccessKeyID,
-		SecretAccessKey: encryptedSecret,
-		HostKey:         configuration.HostKey,
-		Prefix:          configuration.Prefix,
-		UseSSL:          configuration.UseSSL,
-		ForcePathStyle:  configuration.ForcePathStyle,
-	}
-	if updateDestinationErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if saveErr := tx.Save(destination).Error; saveErr != nil {
+	s.syncs.Lock()
+	defer s.syncs.Unlock()
+	var updated database.RemoteDestination
+	if updateDestinationErr := s.db.InTx(ctx, func(tx *database.Queries) error {
+		current, currentErr := lockRemoteDestination(ctx, tx, destination.ID)
+		if currentErr != nil {
+			return currentErr
+		}
+		if !kit.FromPtr(current.UpdatedAt).Equal(kit.FromPtr(input.UpdatedAt)) {
+			return errRemoteDestinationChanged
+		}
+		if locationChanged {
+			if referencedErr := ensureUnreferenced(ctx, tx, destination.ID, true); referencedErr != nil {
+				return fmt.Errorf("where the destination stores backups cannot change while backups use it: %w", referencedErr)
+			}
+		}
+		updated = database.RemoteDestination{ //exhaustruct:enforce
+			ID:              destination.ID,
+			Name:            configuration.Name,
+			Type:            configuration.Type,
+			Endpoint:        &configuration.Endpoint,
+			Bucket:          configuration.Bucket,
+			Region:          configuration.Region,
+			AccessKeyID:     configuration.AccessKeyID,
+			SecretAccessKey: encryptedSecret,
+			HostKey:         configuration.HostKey,
+			Prefix:          &configuration.Prefix,
+			UseSSL:          configuration.UseSSL,
+			ForcePathStyle:  configuration.ForcePathStyle,
+			CreatedAt:       current.CreatedAt,
+			UpdatedAt:       new(time.Now().UTC()),
+		}
+		if saveErr := tx.SaveRemoteDestination(ctx, database.SaveRemoteDestinationParams(updated)); saveErr != nil {
 			return fmt.Errorf("failed to update remote destination: %w", saveErr)
 		}
 		if locationChanged {
-			return clearRepositoryStats(tx, destination.ID)
+			return clearRepositoryStats(ctx, tx, destination.ID)
 		}
 		return nil
 	}); updateDestinationErr != nil {
 		return nil, updateDestinationErr
 	}
-	dto := destination.ToDTO()
+	dto := toDTO(&updated)
 	return &dto, nil
 }
 
@@ -277,19 +329,25 @@ func (s *RemoteDestinationService) DeleteRemoteDestination(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	uploads := s.uploadLock(id)
+	uploads := s.uploadLock(destination.ID)
 	if !uploads.TryLock() {
-		return errUploadRunning
+		return errRemoteDestinationHeld
 	}
 	defer uploads.Unlock()
-	if ensureUnusedErr := s.ensureUnused(ctx, id); ensureUnusedErr != nil {
+	if ensureUnusedErr := s.ensureUnused(ctx, destination.ID); ensureUnusedErr != nil {
 		return ensureUnusedErr
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if clearErr := clearRepositoryStats(tx, destination.ID); clearErr != nil {
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, lockErr := lockRemoteDestination(ctx, tx, destination.ID); lockErr != nil {
+			return lockErr
+		}
+		if referencedErr := ensureUnreferenced(ctx, tx, destination.ID, true); referencedErr != nil {
+			return referencedErr
+		}
+		if clearErr := clearRepositoryStats(ctx, tx, destination.ID); clearErr != nil {
 			return clearErr
 		}
-		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
+		if deleteDestinationErr := tx.DeleteRemoteDestination(ctx, destination.ID); deleteDestinationErr != nil {
 			return fmt.Errorf("failed to delete remote destination: %w", deleteDestinationErr)
 		}
 		return nil
@@ -303,72 +361,81 @@ func (s *RemoteDestinationService) ForgetRemoteDestination(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	uploads := s.uploadLock(id)
+	uploads := s.uploadLock(destination.ID)
 	if !uploads.TryLock() {
-		return errUploadRunning
+		return errRemoteDestinationHeld
 	}
 	defer uploads.Unlock()
-	if ensureIdleErr := s.ensureIdle(s.db.WithContext(ctx), id); ensureIdleErr != nil {
+	if ensureIdleErr := ensureUnreferenced(ctx, s.db.Queries, destination.ID, false); ensureIdleErr != nil {
 		return ensureIdleErr
 	}
-	if forgetRemoteReferencesErr := s.forgetRemoteReferences(ctx, id); forgetRemoteReferencesErr != nil {
+	if forgetRemoteReferencesErr := s.forgetRemoteReferences(ctx, destination.ID); forgetRemoteReferencesErr != nil {
 		return fmt.Errorf("%w: %s", ErrRemoteDestinationInUse, forgetRemoteReferencesErr.Error())
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		if _, lockErr := lockRemoteDestination(ctx, tx, destination.ID); lockErr != nil {
+			return lockErr
+		}
 		// Checked again with the cleanup, so a backup started meanwhile is not cleared mid-run.
-		if ensureIdleErr := s.ensureIdle(tx, id); ensureIdleErr != nil {
+		if ensureIdleErr := ensureUnreferenced(ctx, tx, destination.ID, false); ensureIdleErr != nil {
 			return ensureIdleErr
 		}
-		for _, table := range []string{"system_backup_runs", "volume_backups", "project_backups"} {
-			if deleteErr := tx.Exec("DELETE FROM "+table+" WHERE s3_destination_id = ? AND remote_snapshot_id <> '' AND COALESCE(local_snapshot_id, '') = ''", id).Error; deleteErr != nil {
+		for _, deleteRemoteOnly := range []func(context.Context, string) error{tx.DeleteRemoteOnlySystemBackups, tx.DeleteRemoteOnlyVolumeBackups, tx.DeleteRemoteOnlyProjectBackups} {
+			if deleteErr := deleteRemoteOnly(ctx, destination.ID); deleteErr != nil {
 				return fmt.Errorf("failed to remove remote-only backup records: %w", deleteErr)
 			}
-			clearReferences := "UPDATE " + table + " SET remote_snapshot_id = '', s3_destination_id = '', destination = ? WHERE s3_destination_id = ?"
-			if updateErr := tx.Exec(clearReferences, types.SystemBackupDestinationLocal, id).Error; updateErr != nil {
+		}
+		for _, clearReferences := range []func(context.Context, string) error{tx.ClearSystemBackupDestination, tx.ClearVolumeBackupDestination, tx.ClearProjectBackupDestination} {
+			if updateErr := clearReferences(ctx, destination.ID); updateErr != nil {
 				return fmt.Errorf("failed to clear remote backup references: %w", updateErr)
 			}
 		}
-		if clearErr := clearRepositoryStats(tx, destination.ID); clearErr != nil {
+		if clearErr := clearRepositoryStats(ctx, tx, destination.ID); clearErr != nil {
 			return clearErr
 		}
-		if deleteDestinationErr := tx.Delete(destination).Error; deleteDestinationErr != nil {
+		if deleteDestinationErr := tx.DeleteRemoteDestination(ctx, destination.ID); deleteDestinationErr != nil {
 			return fmt.Errorf("failed to delete remote destination: %w", deleteDestinationErr)
 		}
 		return nil
 	})
 }
 
-func clearRepositoryStats(db *gorm.DB, id string) error {
+func lockRemoteDestination(ctx context.Context, tx *database.Queries, id string) (database.RemoteDestination, error) {
+	destination, err := tx.GetRemoteDestinationForUpdate(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return database.RemoteDestination{}, ErrRemoteDestinationNotFound
+	}
+	if err != nil {
+		return database.RemoteDestination{}, fmt.Errorf("failed to load remote destination: %w", err)
+	}
+	return destination, nil
+}
+
+func clearRepositoryStats(ctx context.Context, q *database.Queries, id string) error {
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(id)
-	if err := db.Exec(
-		"DELETE FROM backup_repository_stats WHERE id = ? OR id LIKE ? ESCAPE '\\'",
-		"system:s3:"+id,
-		"volumes:s3:"+escaped+":%",
-	).Error; err != nil {
+	if err := q.DeleteRemoteDestinationStats(ctx, database.DeleteRemoteDestinationStatsParams{
+		SystemID:       "system:s3:" + id,
+		VolumesPattern: "volumes:s3:" + escaped + ":%",
+	}); err != nil {
 		return fmt.Errorf("failed to clear backup repository stats: %w", err)
 	}
 	return nil
 }
 
-// ensureIdle fails while a backup policy or a running backup uses the destination.
-func (s *RemoteDestinationService) ensureIdle(db *gorm.DB, id string) error {
-	blocked, err := referenced(db, id, "status = ?")
+func ensureUnreferenced(ctx context.Context, q *database.Queries, id string, retained bool) error {
+	inUse, err := referenced(ctx, q, id, retained)
 	if err != nil {
 		return err
 	}
-	if blocked {
-		return fmt.Errorf("%w: remove it from backup configurations and wait for running backups first", ErrRemoteDestinationInUse)
+	if inUse {
+		return fmt.Errorf("%w: remove it from backup configurations and %s first", ErrRemoteDestinationInUse, kit.Ternary(retained, "retained backups", "wait for running backups"))
 	}
 	return nil
 }
 
 func (s *RemoteDestinationService) ensureUnused(ctx context.Context, id string) error {
-	inUse, err := referenced(s.db.WithContext(ctx), id, retainedOrRunning)
-	if err != nil {
+	if err := ensureUnreferenced(ctx, s.db.Queries, id, true); err != nil {
 		return err
-	}
-	if inUse {
-		return fmt.Errorf("%w: remove it from backup configurations and retained backups first", ErrRemoteDestinationInUse)
 	}
 	if checkRemoteReferencesErr := s.checkRemoteReferences(ctx, id); checkRemoteReferencesErr != nil {
 		return fmt.Errorf("%w: %s", ErrRemoteDestinationInUse, checkRemoteReferencesErr.Error())
@@ -382,50 +449,38 @@ func (s *RemoteDestinationService) DestinationInUse(ctx context.Context, id stri
 		return true, nil
 	}
 	uploads.Unlock()
-	return referenced(s.db.WithContext(ctx), id, retainedOrRunning)
+	return referenced(ctx, s.db.Queries, strings.TrimSpace(id), true)
 }
 
-// referenced reports whether a backup policy, or a backup record matching backupCondition, uses the destination.
-func referenced(db *gorm.DB, id, backupCondition string) (bool, error) {
-	counts := []*gorm.DB{
-		db.Table("system_backup_runs").Where("s3_destination_id = ? AND "+backupCondition, id, types.SystemBackupStatusRunning),
-		db.Table("volume_backups").Where("s3_destination_id = ? AND "+backupCondition, id, types.VolumeBackupStatusRunning),
-		db.Table("backup_policies").Where("s3_destination_id = ? AND s3_enabled = ?", id, true),
-		db.Table("project_backups").Where("s3_destination_id = ? AND "+backupCondition, id, types.VolumeBackupStatusRunning),
+func referenced(ctx context.Context, q *database.Queries, id string, retained bool) (bool, error) {
+	inUse, err := q.RemoteDestinationUsedBySystemBackups(ctx, database.RemoteDestinationUsedBySystemBackupsParams{DestinationID: id, Retained: retained})
+	if err == nil && !inUse {
+		inUse, err = q.RemoteDestinationUsedByPoliciesOrResources(ctx, database.RemoteDestinationUsedByPoliciesOrResourcesParams{DestinationID: id, Retained: retained})
 	}
-	for _, query := range counts {
-		var count int64
-		if err := query.Count(&count).Error; err != nil {
-			return false, fmt.Errorf("failed to check remote destination references: %w", err)
-		}
-		if count > 0 {
-			return true, nil
-		}
+	if err != nil {
+		return false, fmt.Errorf("failed to check remote destination references: %w", err)
 	}
-	return false, nil
-}
-
-func (s *RemoteDestinationService) RemoteDestinationExists(ctx context.Context, id string) bool {
-	if strings.TrimSpace(id) == "" {
-		return false
-	}
-	var count int64
-	return s.db.WithContext(ctx).Model(&RemoteDestination{}).Where("id = ?", id).Count(&count).Error == nil && count == 1
+	return inUse, nil
 }
 
 func (s *RemoteDestinationService) SyncRemoteDestinations(ctx context.Context, destinations []types.RemoteDestination) error {
 	if err := normalization.Normalize(&destinations); err != nil {
 		return err
 	}
-	var existing []RemoteDestination
-	if err := s.db.WithContext(ctx).Find(&existing).Error; err != nil {
-		return fmt.Errorf("failed to load existing remote destinations: %w", err)
+	s.syncs.Lock()
+	defer s.syncs.Unlock()
+	existing, loadErr := s.db.ListAllRemoteDestinations(ctx)
+	if loadErr != nil {
+		return fmt.Errorf("failed to load existing remote destinations: %w", loadErr)
 	}
-	existingByID := make(map[string]RemoteDestination, len(existing))
+	existingByID := make(map[string]database.RemoteDestination, len(existing))
+	existingNames := make(map[string]string, len(existing))
 	for _, destination := range existing {
 		existingByID[destination.ID] = destination
+		existingNames[destination.Name] = destination.ID
 	}
 
+	var refused []error
 	syncedIDs := make(map[string]struct{}, len(destinations))
 	for _, item := range destinations {
 		configuration := destinationConfiguration(item.ID, item)
@@ -443,64 +498,128 @@ func (s *RemoteDestinationService) SyncRemoteDestinations(ctx context.Context, d
 		if err != nil {
 			return fmt.Errorf("failed to apply destination secret for %s: %w", configuration.ID, err)
 		}
-		locationChanged := exists && (current.Type != configuration.Type ||
-			current.Endpoint != configuration.Endpoint ||
+		syncedIDs[configuration.ID] = struct{}{}
+		changed := !exists || secretChanged ||
+			current.Type != configuration.Type ||
+			kit.FromPtr(current.Endpoint) != configuration.Endpoint ||
 			current.Bucket != configuration.Bucket ||
 			current.Region != configuration.Region ||
-			current.Prefix != configuration.Prefix)
-		changed := !exists || secretChanged || locationChanged ||
+			kit.FromPtr(current.Prefix) != configuration.Prefix ||
 			current.Name != configuration.Name ||
 			current.AccessKeyID != configuration.AccessKeyID ||
 			current.HostKey != configuration.HostKey ||
 			current.UseSSL != configuration.UseSSL ||
 			current.ForcePathStyle != configuration.ForcePathStyle ||
-			(!item.CreatedAt.IsZero() && !current.CreatedAt.Equal(item.CreatedAt)) ||
-			(item.UpdatedAt != nil && !kit.FromPtr(current.UpdatedAt).Equal(*item.UpdatedAt))
-		if changed {
-			if syncDestinationErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				if saveErr := tx.Save(&RemoteDestination{ //exhaustruct:enforce
-					BaseModel: database.BaseModel{
-						ID:        configuration.ID,
-						CreatedAt: kit.Ternary(item.CreatedAt.IsZero(), current.CreatedAt, item.CreatedAt),
-						UpdatedAt: kit.Ternary(item.UpdatedAt != nil, item.UpdatedAt, current.UpdatedAt),
-					},
-					Name:            configuration.Name,
-					Type:            configuration.Type,
-					Endpoint:        configuration.Endpoint,
-					Bucket:          configuration.Bucket,
-					Region:          configuration.Region,
-					AccessKeyID:     configuration.AccessKeyID,
-					SecretAccessKey: encryptedSecret,
-					HostKey:         configuration.HostKey,
-					Prefix:          configuration.Prefix,
-					UseSSL:          configuration.UseSSL,
-					ForcePathStyle:  configuration.ForcePathStyle,
-				}).Error; saveErr != nil {
-					return fmt.Errorf("failed to sync remote destination %s: %w", configuration.ID, saveErr)
-				}
-				if locationChanged {
-					return clearRepositoryStats(tx, configuration.ID)
-				}
-				return nil
-			}); syncDestinationErr != nil {
-				return syncDestinationErr
-			}
+			(!item.CreatedAt.IsZero() && !current.CreatedAt.Truncate(time.Microsecond).Equal(item.CreatedAt.Truncate(time.Microsecond))) ||
+			(item.UpdatedAt != nil && !kit.FromPtr(current.UpdatedAt).Truncate(time.Microsecond).Equal(item.UpdatedAt.Truncate(time.Microsecond)))
+		if !changed {
+			continue
 		}
-		syncedIDs[configuration.ID] = struct{}{}
+		storedSecret, decryptErr := crypto.Decrypt(current.SecretAccessKey)
+		stored := destinationConfiguration(configuration.ID, ToSync(current, kit.Ternary(decryptErr == nil, storedSecret, configuration.SecretAccessKey)))
+		holder, taken := existingNames[configuration.Name]
+		saveErr := s.saveSyncedDestination(ctx, syncedDestination{
+			exists:    exists,
+			nameTaken: taken && holder != configuration.ID,
+			moved:     exists && !remotestore.SameLocation(stored, configuration),
+			destination: database.RemoteDestination{ //exhaustruct:enforce
+				ID:              configuration.ID,
+				Name:            configuration.Name,
+				Type:            configuration.Type,
+				Endpoint:        &configuration.Endpoint,
+				Bucket:          configuration.Bucket,
+				Region:          configuration.Region,
+				AccessKeyID:     configuration.AccessKeyID,
+				SecretAccessKey: encryptedSecret,
+				HostKey:         configuration.HostKey,
+				Prefix:          &configuration.Prefix,
+				UseSSL:          configuration.UseSSL,
+				ForcePathStyle:  configuration.ForcePathStyle,
+				CreatedAt:       cmp.Or(item.CreatedAt, current.CreatedAt, time.Now().UTC()),
+				UpdatedAt:       cmp.Or(item.UpdatedAt, new(time.Now().UTC())),
+			},
+		})
+		if errors.Is(saveErr, ErrRemoteDestinationInUse) {
+			refused = append(refused, fmt.Errorf("failed to move remote destination %s: %w", configuration.ID, saveErr))
+			continue
+		}
+		if saveErr != nil {
+			return fmt.Errorf("failed to sync remote destination %s: %w", configuration.ID, saveErr)
+		}
 	}
 
 	// One undeletable destination (still referenced locally) must not abort
 	// the rest of the reconciliation; report every failure after the sweep.
-	var removeErr error
 	for i := range existing {
 		if _, ok := syncedIDs[existing[i].ID]; ok {
 			continue
 		}
-		if err := s.DeleteRemoteDestination(ctx, existing[i].ID); err != nil {
-			removeErr = errors.Join(removeErr, fmt.Errorf("failed to remove unsynced remote destination %s: %w", existing[i].ID, err))
+		err := s.DeleteRemoteDestination(ctx, existing[i].ID)
+		if err == nil || errors.Is(err, ErrRemoteDestinationNotFound) {
+			continue
 		}
+		err = fmt.Errorf("failed to remove unsynced remote destination %s: %w", existing[i].ID, err)
+		if !errors.Is(err, ErrRemoteDestinationInUse) {
+			return err
+		}
+		refused = append(refused, err)
 	}
-	return removeErr
+	return errors.Join(refused...)
+}
+
+func (s *RemoteDestinationService) saveSyncedDestination(ctx context.Context, synced syncedDestination) error {
+	destination := synced.destination
+	if synced.moved {
+		uploads := s.uploadLock(destination.ID)
+		if !uploads.TryLock() {
+			return errRemoteDestinationHeld
+		}
+		defer uploads.Unlock()
+	}
+	return s.db.InTx(ctx, func(tx *database.Queries) error {
+		if synced.nameTaken {
+			if synced.exists {
+				if _, err := lockRemoteDestination(ctx, tx, destination.ID); errors.Is(err, ErrRemoteDestinationNotFound) {
+					return nil
+				} else if err != nil {
+					return err
+				}
+			}
+			if err := tx.ReleaseRemoteDestinationName(ctx, database.ReleaseRemoteDestinationNameParams{
+				ID:           destination.ID,
+				Name:         destination.Name,
+				ReleasedName: destination.Name + " (" + uuid.New().String() + ")",
+			}); err != nil {
+				return err
+			}
+		}
+		if !synced.exists {
+			return tx.SaveRemoteDestination(ctx, database.SaveRemoteDestinationParams(destination))
+		}
+		updated, err := tx.UpdateRemoteDestination(ctx, database.UpdateRemoteDestinationParams{ //exhaustruct:enforce
+			ID:              destination.ID,
+			Name:            destination.Name,
+			Type:            destination.Type,
+			Endpoint:        destination.Endpoint,
+			Bucket:          destination.Bucket,
+			Region:          destination.Region,
+			AccessKeyID:     destination.AccessKeyID,
+			SecretAccessKey: destination.SecretAccessKey,
+			HostKey:         destination.HostKey,
+			Prefix:          destination.Prefix,
+			UseSSL:          destination.UseSSL,
+			ForcePathStyle:  destination.ForcePathStyle,
+			CreatedAt:       destination.CreatedAt,
+			UpdatedAt:       destination.UpdatedAt,
+		})
+		if err != nil || updated == 0 || !synced.moved {
+			return err
+		}
+		if referencedErr := ensureUnreferenced(ctx, tx, destination.ID, true); referencedErr != nil {
+			return referencedErr
+		}
+		return clearRepositoryStats(ctx, tx, destination.ID)
+	})
 }
 
 func (s *RemoteDestinationService) Configuration(ctx context.Context, id string) (remotestore.Configuration, error) {
@@ -508,6 +627,10 @@ func (s *RemoteDestinationService) Configuration(ctx context.Context, id string)
 	if err != nil {
 		return remotestore.Configuration{}, err
 	}
+	return storedConfiguration(destination)
+}
+
+func storedConfiguration(destination *database.RemoteDestination) (remotestore.Configuration, error) {
 	secret, err := crypto.Decrypt(destination.SecretAccessKey)
 	if err != nil {
 		return remotestore.Configuration{}, fmt.Errorf("failed to decrypt destination secret: %w", err)
@@ -516,13 +639,13 @@ func (s *RemoteDestinationService) Configuration(ctx context.Context, id string)
 		ID:              destination.ID,
 		Name:            destination.Name,
 		Type:            destination.Type,
-		Endpoint:        destination.Endpoint,
+		Endpoint:        kit.FromPtr(destination.Endpoint),
 		Bucket:          destination.Bucket,
 		Region:          destination.Region,
 		AccessKeyID:     destination.AccessKeyID,
 		SecretAccessKey: secret,
 		HostKey:         destination.HostKey,
-		Prefix:          destination.Prefix,
+		Prefix:          kit.FromPtr(destination.Prefix),
 		UseSSL:          destination.UseSSL,
 		ForcePathStyle:  destination.ForcePathStyle,
 	}.Normalized(), nil

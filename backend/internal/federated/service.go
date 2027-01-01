@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -21,7 +22,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/fx"
 	"golang.org/x/sync/singleflight"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -30,7 +30,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
-	sessionInternal "getarcane.dev/arcane/v3/internal/session"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	userInternal "getarcane.dev/arcane/v3/internal/user"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -80,6 +79,7 @@ type (
 
 const (
 	federatedCredentialLastUsedWriteWindow = 5 * time.Minute
+	federatedBackgroundTimeout             = 30 * time.Second
 	defaultFederatedSubjectClaim           = "sub"
 )
 
@@ -122,22 +122,132 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 	if err != nil {
 		return nil, err
 	}
-	if validateRoleGrantErr := s.validateRoleGrant(ctx, callerPerms, normalized.RoleID, normalized.EnvironmentID); validateRoleGrantErr != nil {
-		return nil, validateRoleGrantErr
+
+	var created database.GetFederatedCredentialRow
+	err = s.db.InTx(ctx, func(tx *database.Queries) error {
+		if lockErr := s.roleService.LockGlobalAdminGuard(ctx, tx); lockErr != nil {
+			return lockErr
+		}
+		if grantErr := s.validateRoleGrant(ctx, tx, callerPerms, normalized.RoleID, normalized.EnvironmentID); grantErr != nil {
+			return grantErr
+		}
+		id, createErr := createWithServiceUser(ctx, tx, "svc_federated_"+strings.ReplaceAll(uuid.New().String(), "-", ""), new("Federated: "+normalized.Name), normalized)
+		if createErr != nil {
+			return createErr
+		}
+		if created, createErr = tx.GetFederatedCredential(ctx, id); createErr != nil {
+			return credentialLoadError(createErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	s.roleService.InvalidateUser(created.FederatedCredential.IdentityUserID)
+	return new(toFederatedCredentialDTO(created)), nil
+}
 
-	var created FederatedCredential
-	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		serviceUser := userInternal.User{
-			Username:         "svc_federated_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
-			DisplayName:      kit.NonZeroPtr(strings.TrimSpace("Federated: " + normalized.Name)),
-			IsServiceAccount: true,
+func (s *FederatedCredentialService) List(ctx context.Context, params pagination.QueryParams) ([]types.FederatedCredential, pagination.Response, error) {
+	var search *string
+	if term := strings.TrimSpace(params.Search); term != "" {
+		search = new("%" + term + "%")
+	}
+	offset, limit := params.OffsetLimit()
+	rows, err := s.db.ListFederatedCredentials(ctx, database.ListFederatedCredentialsParams{
+		Search:    search,
+		SortDesc:  kit.Ternary(params.Order == pagination.SortDesc, params.Sort, ""),
+		SortAsc:   kit.Ternary(params.Order == pagination.SortDesc, "", params.Sort),
+		PageSize:  kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
+		PageStart: int64(offset),
+	})
+	if err != nil {
+		return nil, pagination.Response{}, fmt.Errorf("failed to paginate federated credentials: %w", err)
+	}
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		totalItems = int64(len(rows))
+		if offset > 0 || len(rows) == limit {
+			if totalItems, err = s.db.CountFederatedCredentials(ctx, search); err != nil {
+				return nil, pagination.Response{}, fmt.Errorf("failed to paginate federated credentials: %w", err)
+			}
 		}
-		if createServiceUserErr := tx.Create(&serviceUser).Error; createServiceUserErr != nil {
-			return fmt.Errorf("failed to create federated service user: %w", createServiceUserErr)
+	}
+	rows, response := pagination.Page(params.Params, rows, totalItems)
+
+	result := make([]types.FederatedCredential, len(rows))
+	for i := range rows {
+		result[i] = toFederatedCredentialDTO(database.GetFederatedCredentialRow(rows[i]))
+	}
+	return result, response, nil
+}
+
+func (s *FederatedCredentialService) Get(ctx context.Context, id string) (*types.FederatedCredential, error) {
+	credential, err := s.db.GetFederatedCredential(ctx, id)
+	if err != nil {
+		return nil, credentialLoadError(err)
+	}
+	return new(toFederatedCredentialDTO(credential)), nil
+}
+
+func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *authz.PermissionSet, id string, change CredentialUpdate) (*types.FederatedCredential, error) {
+	var stored database.GetFederatedCredentialRow
+	var roleChanged, revokeActiveSessions bool
+	err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if err := s.roleService.LockGlobalAdminGuard(ctx, tx); err != nil {
+			return err
+		}
+		credential, err := tx.GetFederatedCredentialForUpdate(ctx, id)
+		if err != nil {
+			return credentialLoadError(err)
+		}
+		normalized, err := normalizeFederatedCredential(types.FederatedCredential{
+			Name:            kit.Ternary(change.Submitted["name"], change.Request.Name, credential.Name),
+			Description:     kit.Ternary(change.Submitted["description"], change.Request.Description, credential.Description),
+			Enabled:         kit.Ternary(change.Submitted["enabled"], change.Request.Enabled, credential.Enabled),
+			IssuerURL:       kit.Ternary(change.Submitted["issuerUrl"], change.Request.IssuerURL, credential.IssuerURL),
+			Audiences:       kit.Ternary(change.Submitted["audiences"], change.Request.Audiences, []string(credential.Audiences)),
+			SubjectClaim:    kit.Ternary(change.Submitted["subjectClaim"], change.Request.SubjectClaim, credential.SubjectClaim),
+			SubjectMatch:    kit.Ternary(change.Submitted["subjectMatch"], change.Request.SubjectMatch, credential.SubjectMatch),
+			MatchType:       kit.Ternary(change.Submitted["matchType"], change.Request.MatchType, credential.MatchType),
+			RoleID:          kit.Ternary(change.Submitted["roleId"], change.Request.RoleID, credential.RoleID),
+			EnvironmentID:   kit.Ternary(change.Submitted["environmentId"], change.Request.EnvironmentID, credential.EnvironmentID),
+			TokenTTLSeconds: kit.Ternary(change.Submitted["tokenTtlSeconds"], change.Request.TokenTTLSeconds, credential.TokenTTLSeconds),
+			ExpiresAt:       kit.Ternary(change.Submitted["expiresAt"], change.Request.ExpiresAt, credential.ExpiresAt),
+		})
+		if err != nil {
+			return err
+		}
+		if grantErr := s.validateRoleGrant(ctx, tx, callerPerms, normalized.RoleID, normalized.EnvironmentID); grantErr != nil {
+			return grantErr
 		}
 
-		created = FederatedCredential{
+		now := time.Now().UTC()
+		roleChanged = normalized.RoleID != credential.RoleID || kit.FromPtr(normalized.EnvironmentID) != kit.FromPtr(credential.EnvironmentID)
+		if roleChanged {
+			if clearErr := tx.DeleteUserAssignments(ctx, database.DeleteUserAssignmentsParams{ //exhaustruct:enforce
+				UserID: credential.IdentityUserID,
+				Source: roleInternal.RoleAssignmentSourceManual,
+			}); clearErr != nil {
+				return fmt.Errorf("failed to clear federated role assignment: %w", clearErr)
+			}
+			//exhaustruct:enforce
+			if assignErr := tx.CreateUserAssignment(ctx, database.CreateUserAssignmentParams{
+				ID:            uuid.New().String(),
+				UserID:        credential.IdentityUserID,
+				RoleID:        normalized.RoleID,
+				EnvironmentID: normalized.EnvironmentID,
+				Source:        roleInternal.RoleAssignmentSourceManual,
+				CreatedAt:     now,
+				UpdatedAt:     &now,
+				ResourceType:  nil,
+				ResourceID:    nil,
+			}); assignErr != nil {
+				return fmt.Errorf("failed to update federated role assignment: %w", assignErr)
+			}
+		}
+		//exhaustruct:enforce
+		if saveErr := tx.SaveFederatedCredential(ctx, database.SaveFederatedCredentialParams{
+			ID:              credential.ID,
 			Name:            normalized.Name,
 			Description:     normalized.Description,
 			Enabled:         normalized.Enabled,
@@ -148,149 +258,27 @@ func (s *FederatedCredentialService) Create(ctx context.Context, callerPerms *au
 			MatchType:       normalized.MatchType,
 			RoleID:          normalized.RoleID,
 			EnvironmentID:   normalized.EnvironmentID,
-			IdentityUserID:  serviceUser.ID,
+			IdentityUserID:  credential.IdentityUserID,
 			TokenTTLSeconds: normalized.TokenTTLSeconds,
+			LastUsedAt:      credential.LastUsedAt,
 			ExpiresAt:       normalized.ExpiresAt,
+			CreatedAt:       credential.CreatedAt,
+			UpdatedAt:       &now,
+		}); saveErr != nil {
+			return fmt.Errorf("failed to update federated credential: %w", saveErr)
 		}
-		if createCredentialErr := tx.Create(&created).Error; createCredentialErr != nil {
-			return fmt.Errorf("failed to create federated credential: %w", createCredentialErr)
-		}
-
-		assignment := roleInternal.UserRoleAssignment{
-			UserID:        serviceUser.ID,
-			RoleID:        normalized.RoleID,
-			EnvironmentID: normalized.EnvironmentID,
-			Source:        roleInternal.RoleAssignmentSourceManual,
-		}
-		if createRoleAssignmentErr := tx.Create(&assignment).Error; createRoleAssignmentErr != nil {
-			return fmt.Errorf("failed to create federated role assignment: %w", createRoleAssignmentErr)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.roleService.InvalidateUser(created.IdentityUserID)
-
-	return s.Get(ctx, created.ID)
-}
-
-func (s *FederatedCredentialService) List(ctx context.Context, params pagination.QueryParams) ([]types.FederatedCredential, pagination.Response, error) {
-	var credentials []FederatedCredential
-	query := s.db.WithContext(ctx).
-		Model(&FederatedCredential{}).
-		Preload("IdentityUser").
-		Preload("Role").
-		Preload("Environment")
-
-	if term := strings.TrimSpace(params.Search); term != "" {
-		pattern := "%" + term + "%"
-		query = query.Where("name LIKE ? OR COALESCE(description, '') LIKE ? OR issuer_url LIKE ? OR subject_match LIKE ?", pattern, pattern, pattern, pattern)
-	}
-
-	resp, err := pagination.PaginateAndSortDB(params, query, &credentials)
-	if err != nil {
-		return nil, pagination.Response{}, fmt.Errorf("failed to paginate federated credentials: %w", err)
-	}
-
-	result := make([]types.FederatedCredential, len(credentials))
-	for i := range credentials {
-		result[i] = toFederatedCredentialDTO(&credentials[i])
-	}
-	return result, resp, nil
-}
-
-func (s *FederatedCredentialService) Get(ctx context.Context, id string) (*types.FederatedCredential, error) {
-	credential, err := findCredential(s.db.WithContext(ctx).Preload("IdentityUser").Preload("Role").Preload("Environment"), id)
-	if err != nil {
-		return nil, err
-	}
-	return new(toFederatedCredentialDTO(&credential)), nil
-}
-
-func findCredential(query *gorm.DB, id string) (FederatedCredential, error) {
-	var credential FederatedCredential
-	if err := query.Where("id = ?", id).First(&credential).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return credential, common.Classify(common.ErrFederatedCredentialNotFound, errors.New("federated credential not found"))
-		}
-		return credential, fmt.Errorf("failed to load federated credential: %w", err)
-	}
-	return credential, nil
-}
-
-func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *authz.PermissionSet, id string, change CredentialUpdate) (*types.FederatedCredential, error) {
-	credential, err := findCredential(s.db.WithContext(ctx), id)
-	if err != nil {
-		return nil, err
-	}
-
-	normalized, err := normalizeFederatedCredential(types.FederatedCredential{
-		Name:            kit.Ternary(change.Submitted["name"], change.Request.Name, credential.Name),
-		Description:     kit.Ternary(change.Submitted["description"], change.Request.Description, credential.Description),
-		Enabled:         kit.Ternary(change.Submitted["enabled"], change.Request.Enabled, credential.Enabled),
-		IssuerURL:       kit.Ternary(change.Submitted["issuerUrl"], change.Request.IssuerURL, credential.IssuerURL),
-		Audiences:       kit.Ternary(change.Submitted["audiences"], change.Request.Audiences, []string(credential.Audiences)),
-		SubjectClaim:    kit.Ternary(change.Submitted["subjectClaim"], change.Request.SubjectClaim, credential.SubjectClaim),
-		SubjectMatch:    kit.Ternary(change.Submitted["subjectMatch"], change.Request.SubjectMatch, credential.SubjectMatch),
-		MatchType:       kit.Ternary(change.Submitted["matchType"], change.Request.MatchType, credential.MatchType),
-		RoleID:          kit.Ternary(change.Submitted["roleId"], change.Request.RoleID, credential.RoleID),
-		EnvironmentID:   kit.Ternary(change.Submitted["environmentId"], change.Request.EnvironmentID, credential.EnvironmentID),
-		TokenTTLSeconds: kit.Ternary(change.Submitted["tokenTtlSeconds"], change.Request.TokenTTLSeconds, credential.TokenTTLSeconds),
-		ExpiresAt:       kit.Ternary(change.Submitted["expiresAt"], change.Request.ExpiresAt, credential.ExpiresAt),
-	})
-	if err != nil {
-		return nil, err
-	}
-	updated := FederatedCredential{
-		BaseModel:       credential.BaseModel,
-		Name:            normalized.Name,
-		Description:     normalized.Description,
-		Enabled:         normalized.Enabled,
-		IssuerURL:       normalized.IssuerURL,
-		Audiences:       normalized.Audiences,
-		SubjectClaim:    normalized.SubjectClaim,
-		SubjectMatch:    normalized.SubjectMatch,
-		MatchType:       normalized.MatchType,
-		RoleID:          normalized.RoleID,
-		EnvironmentID:   normalized.EnvironmentID,
-		IdentityUserID:  credential.IdentityUserID,
-		TokenTTLSeconds: normalized.TokenTTLSeconds,
-		LastUsedAt:      credential.LastUsedAt,
-		ExpiresAt:       normalized.ExpiresAt,
-	}
-	roleChanged := updated.RoleID != credential.RoleID || kit.FromPtr(updated.EnvironmentID) != kit.FromPtr(credential.EnvironmentID)
-	revokeActiveSessions := credential.Enabled && !updated.Enabled
-	if validateRoleGrantErr := s.validateRoleGrant(ctx, callerPerms, updated.RoleID, updated.EnvironmentID); validateRoleGrantErr != nil {
-		return nil, validateRoleGrantErr
-	}
-
-	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if updateCredentialErr := tx.Save(&updated).Error; updateCredentialErr != nil {
-			return fmt.Errorf("failed to update federated credential: %w", updateCredentialErr)
-		}
+		revokeActiveSessions = credential.Enabled && !normalized.Enabled
 		if revokeActiveSessions {
-			now := time.Now()
-			if revokeCredentialSessionsErr := tx.Model(&sessionInternal.UserSession{}).
-				Where("(user_id = ? OR federated_credential_id = ?) AND revoked_at IS NULL", updated.IdentityUserID, updated.ID).
-				Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; revokeCredentialSessionsErr != nil {
-				return fmt.Errorf("failed to revoke federated credential sessions: %w", revokeCredentialSessionsErr)
+			if revokeErr := tx.RevokeFederatedSessions(ctx, database.RevokeFederatedSessionsParams{ //exhaustruct:enforce
+				Now:                   new(time.Now()),
+				UserID:                credential.IdentityUserID,
+				FederatedCredentialID: &credential.ID,
+			}); revokeErr != nil {
+				return fmt.Errorf("failed to revoke federated credential sessions: %w", revokeErr)
 			}
 		}
-		if roleChanged {
-			if clearRoleAssignmentErr := tx.Where("user_id = ? AND source = ?", updated.IdentityUserID, roleInternal.RoleAssignmentSourceManual).
-				Delete(&roleInternal.UserRoleAssignment{}).Error; clearRoleAssignmentErr != nil {
-				return fmt.Errorf("failed to clear federated role assignment: %w", clearRoleAssignmentErr)
-			}
-			assignment := roleInternal.UserRoleAssignment{
-				UserID:        updated.IdentityUserID,
-				RoleID:        updated.RoleID,
-				EnvironmentID: updated.EnvironmentID,
-				Source:        roleInternal.RoleAssignmentSourceManual,
-			}
-			if updateRoleAssignmentErr := tx.Create(&assignment).Error; updateRoleAssignmentErr != nil {
-				return fmt.Errorf("failed to update federated role assignment: %w", updateRoleAssignmentErr)
-			}
+		if stored, err = tx.GetFederatedCredential(ctx, id); err != nil {
+			return credentialLoadError(err)
 		}
 		return nil
 	})
@@ -298,26 +286,22 @@ func (s *FederatedCredentialService) Update(ctx context.Context, callerPerms *au
 		return nil, err
 	}
 	if roleChanged {
-		s.roleService.InvalidateUser(updated.IdentityUserID)
+		s.roleService.InvalidateUser(stored.FederatedCredential.IdentityUserID)
 	}
 	if revokeActiveSessions || roleChanged {
-		s.tokens.InvalidateUser(updated.IdentityUserID)
+		s.tokens.InvalidateUser(stored.FederatedCredential.IdentityUserID)
 	}
-	return s.Get(ctx, id)
+	return new(toFederatedCredentialDTO(stored)), nil
 }
 
 func (s *FederatedCredentialService) Delete(ctx context.Context, id string) error {
-	credential, err := findCredential(s.db.WithContext(ctx), id)
-	if err != nil {
-		return err
-	}
-
-	err = s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if deleteErr := tx.Delete(&FederatedCredential{}, "id = ?", credential.ID).Error; deleteErr != nil {
-			return fmt.Errorf("failed to delete federated credential: %w", deleteErr)
+	var credential database.FederatedCredential
+	err := s.db.InTx(ctx, func(tx *database.Queries) (err error) {
+		if credential, err = tx.GetFederatedCredentialForUpdate(ctx, id); err != nil {
+			return credentialLoadError(err)
 		}
-		if deleteErr := tx.Delete(&userInternal.User{}, "id = ?", credential.IdentityUserID).Error; deleteErr != nil {
-			return fmt.Errorf("failed to delete federated service user: %w", deleteErr)
+		if err = tx.DeleteUser(ctx, credential.IdentityUserID); err != nil {
+			return fmt.Errorf("failed to delete federated service user: %w", err)
 		}
 		return nil
 	})
@@ -386,7 +370,8 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 			},
 		}
 		go func() {
-			bgCtx := context.WithoutCancel(ctx)
+			bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), federatedBackgroundTimeout)
+			defer cancel()
 			if _, eventErr := s.eventService.CreateEvent(bgCtx, eventRequest); eventErr != nil {
 				slog.WarnContext(bgCtx, "failed to audit federated credential token exchange", "error", eventErr)
 			}
@@ -405,18 +390,17 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 		return nil, errInvalidGrant
 	}
 
-	var credentials []FederatedCredential
-	if findErr := s.db.WithContext(ctx).
-		Where("issuer_url = ? AND enabled = ?", strings.TrimSuffix(issuer, "/"), true).
-		Order("created_at ASC").
-		Order("id ASC").
-		Find(&credentials).Error; findErr != nil {
+	credentials, findErr := s.db.ListEnabledFederatedCredentials(ctx, strings.TrimSuffix(issuer, "/"))
+	if findErr != nil {
 		logReason = "credential_lookup_failed"
 		return nil, fmt.Errorf("failed to list federated credentials for issuer: %w", findErr)
 	}
 	now := time.Now()
-	credentials = slices.DeleteFunc(credentials, func(credential FederatedCredential) bool {
+	credentials = slices.DeleteFunc(credentials, func(credential database.FederatedCredential) bool {
 		return credential.ExpiresAt != nil && now.After(*credential.ExpiresAt)
+	})
+	slices.SortFunc(credentials, func(a, b database.FederatedCredential) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 	})
 	if len(credentials) == 0 {
 		logReason = "issuer_not_allowed"
@@ -435,7 +419,7 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 		audiences = append([]string{}, verifiedToken.Audience...)
 	}
 
-	matchIndex := slices.IndexFunc(credentials, func(credential FederatedCredential) bool {
+	matchIndex := slices.IndexFunc(credentials, func(credential database.FederatedCredential) bool {
 		return credentialMatchesToken(&credential, verifiedToken.Audience, verifiedClaims)
 	})
 	if matchIndex < 0 {
@@ -445,10 +429,8 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 	credential := &credentials[matchIndex]
 	credentialID, credentialName = credential.ID, credential.Name
 	logReason = "token_replay_rejected"
-	if verifiedToken.Expiry.IsZero() || time.Now().After(verifiedToken.Expiry) {
-		return nil, errInvalidGrant
-	}
-	if pruneErr := s.db.WithContext(ctx).Where("expires_at < ?", time.Now()).Delete(&FederatedTokenReplay{}).Error; pruneErr != nil {
+	now = time.Now().UTC()
+	if pruneErr := s.db.DeleteExpiredFederatedTokenReplays(ctx, now); pruneErr != nil {
 		return nil, fmt.Errorf("failed to prune federated token replay records: %w", pruneErr)
 	}
 	tokenID := strings.TrimSpace(kit.ToString(arcaneoidc.GetByPath(verifiedClaims, "jti").OrEmpty()))
@@ -457,17 +439,23 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 		tokenID = req.SubjectToken
 		tokenKind = "token"
 	}
-	replay := FederatedTokenReplay{
+	//exhaustruct:enforce
+	replayErr := s.db.CreateFederatedTokenReplay(ctx, database.CreateFederatedTokenReplayParams{
+		ID:        uuid.New().String(),
 		TokenHash: kit.SHA256Hex(issuer + "\x00" + tokenKind + "\x00" + tokenID),
 		IssuerURL: issuer,
-		ExpiresAt: verifiedToken.Expiry,
+		ExpiresAt: verifiedToken.Expiry.UTC(),
+		CreatedAt: now,
+		UpdatedAt: &now,
+	})
+	if database.IsDuplicateKeyError(replayErr) {
+		return nil, errInvalidGrant
 	}
-	if replayErr := s.db.WithContext(ctx).Create(&replay).Error; replayErr != nil {
-		message := strings.ToLower(replayErr.Error())
-		if strings.Contains(message, "unique") || strings.Contains(message, "duplicate key") {
-			return nil, errInvalidGrant
-		}
+	if replayErr != nil {
 		return nil, fmt.Errorf("failed to record federated token replay guard: %w", replayErr)
+	}
+	if time.Now().After(verifiedToken.Expiry) {
+		return nil, errInvalidGrant
 	}
 
 	identityUser, err := s.userService.GetUserByID(ctx, credential.IdentityUserID)
@@ -487,17 +475,20 @@ func (s *FederatedCredentialService) ExchangeToken(ctx context.Context, req type
 		return nil, err
 	}
 
-	go func() {
-		bgCtx := context.WithoutCancel(ctx)
-		localNow := time.Now()
-		cutoff := localNow.Add(-federatedCredentialLastUsedWriteWindow)
-		if updateLastUsedErr := s.db.WithContext(bgCtx).
-			Model(&FederatedCredential{}).
-			Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", credential.ID, cutoff).
-			Update("last_used_at", localNow).Error; updateLastUsedErr != nil {
-			slog.WarnContext(bgCtx, "failed to update federated credential last_used_at", "credentialId", credential.ID, "error", updateLastUsedErr)
-		}
-	}()
+	if time.Since(kit.FromPtr(credential.LastUsedAt)) > federatedCredentialLastUsedWriteWindow {
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), federatedBackgroundTimeout)
+			defer cancel()
+			usedAt := time.Now().UTC()
+			if lastUsedErr := s.db.SetFederatedCredentialLastUsed(bgCtx, database.SetFederatedCredentialLastUsedParams{ //exhaustruct:enforce
+				Now:        &usedAt,
+				ID:         credential.ID,
+				UsedBefore: new(usedAt.Add(-federatedCredentialLastUsedWriteWindow)),
+			}); lastUsedErr != nil {
+				slog.WarnContext(bgCtx, "failed to update federated credential last_used_at", "credentialId", credential.ID, "error", lastUsedErr)
+			}
+		}()
+	}
 
 	logResult = "success"
 	logReason = "matched"
@@ -564,7 +555,7 @@ func (s *FederatedCredentialService) verifySubjectToken(ctx context.Context, iss
 	return idToken, claims, nil
 }
 
-func credentialMatchesToken(credential *FederatedCredential, tokenAudiences []string, claims map[string]any) bool {
+func credentialMatchesToken(credential *database.FederatedCredential, tokenAudiences []string, claims map[string]any) bool {
 	audienceMatched := slices.ContainsFunc(credential.Audiences, func(audience string) bool {
 		audience = strings.TrimSpace(audience)
 		return audience != "" && slices.Contains(tokenAudiences, audience)

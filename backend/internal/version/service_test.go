@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,7 +98,7 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 	}))
 	defer server.Close()
 
-	require.NoError(t, db.WithContext(ctx).Create(&imageupdateInternal.ImageUpdateRecord{
+	require.NoError(t, db.SaveImageUpdate(ctx, database.SaveImageUpdateParams{
 		ID:             imageID,
 		Repository:     "ghcr.io/getarcaneapp/arcane",
 		Tag:            "latest",
@@ -107,7 +108,7 @@ func TestVersionService_GetAppVersionInfoDoesNotUseStoredDigestUpdateForSemverBu
 		CurrentDigest:  &currentDigest,
 		LatestDigest:   &latestDigest,
 		CheckTime:      time.Now().UTC(),
-	}).Error)
+	}))
 
 	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -153,7 +154,7 @@ func newVersionSettingsService(t *testing.T, updateCheckEnabled bool) *settingsI
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
-	require.NoError(t, svc.SetBoolSetting(t.Context(), "updateCheckEnabled", updateCheckEnabled))
+	require.NoError(t, svc.UpdateSetting(t.Context(), "updateCheckEnabled", strconv.FormatBool(updateCheckEnabled)))
 	return svc
 }
 

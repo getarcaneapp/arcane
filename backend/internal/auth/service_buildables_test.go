@@ -27,7 +27,7 @@ func TestGetAutoLoginConfig_DisabledWhenLocalAuthDisabled(t *testing.T) {
 
 	settingsSvc, err := newSettingsServiceForAuthTest(t, ctx, db)
 	require.NoError(t, err)
-	require.NoError(t, settingsSvc.SetBoolSetting(ctx, "authLocalEnabled", false))
+	require.NoError(t, settingsSvc.UpdateSetting(ctx, "authLocalEnabled", "false"))
 
 	s := newTestAuthService(t)
 	s.config = &config.Config{

@@ -27,6 +27,7 @@ import (
 
 	"getarcane.dev/arcane/v3/buildables"
 	activityInternal "getarcane.dev/arcane/v3/internal/activity"
+	buildInternal "getarcane.dev/arcane/v3/internal/build"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	containerInternal "getarcane.dev/arcane/v3/internal/container"
@@ -76,6 +77,7 @@ type (
 		Project     *projectInternal.ProjectService
 		Container   *containerInternal.ContainerService
 		Image       *imageInternal.ImageService
+		Build       *buildInternal.BuildService
 		KV          *kvInternal.KVService
 		Docker      *dockerInternal.DockerClientService
 	}
@@ -123,7 +125,6 @@ func Bootstrap(ctx context.Context) error {
 
 	SetupSlogLogger(cfg, nil)
 	defer FlushLogs()
-	database.SetGormLogger(BuildGormLogger(cfg))
 	slog.InfoContext(ctx, "Arcane is starting...", "version", config.Version)
 	if strings.TrimSpace(buildables.EnabledFeatures) != "" {
 		slog.WarnContext(ctx, "Buildables are deprecated. Configure plugins in data/plugins.yaml and rebuild without ENABLED_FEATURES.", "buildables", buildables.EnabledFeatures)
@@ -174,7 +175,6 @@ func Bootstrap(ctx context.Context) error {
 	}()
 	if providers.loggerProvider != nil {
 		SetupSlogLogger(cfg, otelslog.NewHandler(logging.InstrumentationName, otelslog.WithLoggerProvider(providers.loggerProvider)))
-		db.Logger = BuildGormLogger(cfg)
 	}
 	if providers.tracerProvider != nil || providers.meterProvider != nil || providers.loggerProvider != nil {
 		slog.InfoContext(ctx, "OpenTelemetry export enabled", "traces", providers.tracerProvider != nil, "metrics", providers.meterProvider != nil, "logs", providers.loggerProvider != nil)
@@ -486,6 +486,7 @@ func initializeStartupState(p initializeStartupStateParams) error {
 		{name: "recover stuck project statuses", run: p.Project.RecoverStuckProjectStatuses},
 		{name: "remove interrupted project restore directories", run: p.Project.RemoveRestoreScratchDirectories},
 		{name: "fail interrupted image patches", run: p.Image.RecoverInterruptedPatches},
+		{name: "fail interrupted image builds", run: p.Build.FailInterruptedBuilds},
 	} {
 		taskCtx, cancelTask := context.WithTimeout(p.AppCtx, startupTaskTimeout)
 		if err := task.run(taskCtx); err != nil {

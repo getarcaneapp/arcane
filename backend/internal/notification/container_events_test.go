@@ -198,7 +198,7 @@ func TestStoppedOnPurpose(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := newNotificationTestService(t, setupNotificationTestDB(t), &config.Config{})
 			if tt.updating {
-				defer svc.eventSvc.BeginComposeSuppressionWindow("web")()
+				defer svc.eventSvc.Correlation.BeginComposeWindow("web")()
 			}
 			msg := containerEventMessage("a", mobyEvents.ActionDie, map[string]string{"exitCode": tt.exitCode, "com.docker.compose.project": "web"})
 			msg.TimeNano = time.Now().UnixNano()

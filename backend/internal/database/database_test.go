@@ -15,7 +15,6 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/pressly/goose/v3"
-	"gorm.io/gorm"
 
 	"getarcane.dev/arcane/v3/internal/database/migrations"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -1259,11 +1258,9 @@ func TestInitialize_RecordsGooseVersionOnFreshSQLite(t *testing.T) {
 
 	for _, phase := range []string{"fresh", "reopened"} {
 		t.Run(phase+" pool enforces foreign keys", func(t *testing.T) {
-			sqlDB, poolErr := db.DB.DB()
-			require.NoError(t, poolErr)
 			connections := make([]*stdsql.Conn, 0, sqliteWriteConns)
 			for range sqliteWriteConns {
-				conn, connErr := sqlDB.Conn(ctx)
+				conn, connErr := db.Writer.Conn(ctx)
 				require.NoError(t, connErr)
 				connections = append(connections, conn)
 				t.Cleanup(func() { require.NoError(t, conn.Close()) })
@@ -1277,9 +1274,9 @@ func TestInitialize_RecordsGooseVersionOnFreshSQLite(t *testing.T) {
 				require.ErrorContains(t, insertErr, "FOREIGN KEY constraint failed")
 			}
 		})
-		require.NoError(t, db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, db.InTx(ctx, func(tx *Queries) error {
 			var queryOnly int
-			require.NoError(t, tx.Raw("PRAGMA query_only").Scan(&queryOnly).Error)
+			require.NoError(t, tx.db.QueryRowContext(ctx, "PRAGMA query_only").Scan(&queryOnly))
 			require.Equal(t, 1, queryOnly, "read-only transactions must use the deferred reader pool")
 			return nil
 		}, &stdsql.TxOptions{Isolation: stdsql.LevelRepeatableRead, ReadOnly: true}))
@@ -1300,7 +1297,7 @@ func TestInitialize_RecordsGooseVersionOnFreshSQLite(t *testing.T) {
 			cascadeDB, cascadeErr := Initialize(ctx, "file:"+filepath.Join(t.TempDir(), "cascade.db"), MigrationOptions{})
 			require.NoError(t, cascadeErr)
 			t.Cleanup(func() { require.NoError(t, cascadeDB.Close()) })
-			require.NoError(t, cascadeDB.Exec(`
+			_, cascadeErr = cascadeDB.Writer.ExecContext(ctx, `
 				INSERT INTO users (id, username, password_hash, roles) VALUES
 					('target', 'target', 'unused', '[]'), ('other', 'other', 'unused', '[]');
 				INSERT INTO roles (id, name) VALUES ('target', 'Target'), ('other', 'Other');
@@ -1319,28 +1316,30 @@ func TestInitialize_RecordsGooseVersionOnFreshSQLite(t *testing.T) {
 					('system', 'system', 'containers:read', NULL);
 				INSERT INTO oidc_role_mappings (id, claim_value, role_id, environment_id) VALUES
 					('target', 'target', 'target', 'target'), ('other', 'other', 'other', 'other');
-			`).Error)
-			require.NoError(t, cascadeDB.Table(parent).Where("id = ?", "target").Delete(nil).Error)
+			`)
+			require.NoError(t, cascadeErr)
+			_, cascadeErr = cascadeDB.Writer.ExecContext(ctx, "DELETE FROM "+parent+" WHERE id = 'target'")
+			require.NoError(t, cascadeErr)
 			for _, table := range []string{
 				"users", "api_keys", "environments", "roles",
 				"user_role_assignments", "api_key_permissions", "oidc_role_mappings",
 			} {
 				var count int64
-				require.NoError(t, cascadeDB.Table(table).Where("id = ?", "other").Count(&count).Error)
+				require.NoError(t, cascadeDB.Writer.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE id = ?", "other").Scan(&count))
 				require.EqualValues(t, 1, count, table)
 			}
 			for _, table := range deletedTables {
 				var count int64
-				require.NoError(t, cascadeDB.Table(table).Where("id = ?", "target").Count(&count).Error)
+				require.NoError(t, cascadeDB.Writer.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE id = ?", "target").Scan(&count))
 				require.Zero(t, count, table)
 			}
 			for _, table := range []string{"api_keys", "api_key_permissions"} {
 				var count int64
-				require.NoError(t, cascadeDB.Table(table).Where("id = ?", "system").Count(&count).Error)
+				require.NoError(t, cascadeDB.Writer.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" WHERE id = ?", "system").Scan(&count))
 				require.EqualValues(t, 1, count, table)
 			}
 			var violations int
-			require.NoError(t, cascadeDB.Raw(`SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&violations).Error)
+			require.NoError(t, cascadeDB.Writer.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_check`).Scan(&violations))
 			require.Zero(t, violations)
 		})
 	}

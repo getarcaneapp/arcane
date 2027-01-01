@@ -8,25 +8,19 @@ import (
 	"kit.getarcane.app/concurrency"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	"getarcane.dev/arcane/v3/pkg/agent"
 )
 
-type testEnvironmentRow struct {
-	AccessToken *string
-	ID          string `gorm:"primaryKey"`
-	Name        string
-	ApiUrl      string
-	Enabled     bool
-}
-
-func (testEnvironmentRow) TableName() string { return "environments" }
-
-func setupProxyTestService(t *testing.T, rows []testEnvironmentRow) *Service {
+func setupProxyTestService(t *testing.T, rows []database.CreateEnvironmentParams) *Service {
 	t.Helper()
 
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Create(&rows).Error)
+	for _, row := range rows {
+		_, err := db.CreateEnvironment(t.Context(), row)
+		require.NoError(t, err)
+	}
 
 	return New(Config{
 		DB:       db,
@@ -36,12 +30,12 @@ func setupProxyTestService(t *testing.T, rows []testEnvironmentRow) *Service {
 }
 
 func TestListEnabledRemoteEnvironmentIDs(t *testing.T) {
-	service := setupProxyTestService(t, []testEnvironmentRow{
+	service := setupProxyTestService(t, []database.CreateEnvironmentParams{
 		{ID: "0", Name: "Local", Enabled: true, AccessToken: new("local-token")},
-		{ID: "remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
-		{ID: "disabled", Name: "Disabled", Enabled: false, AccessToken: new("disabled-token")},
-		{ID: "tokenless", Name: "Tokenless", Enabled: true},
-		{ID: "blank-token", Name: "Blank", Enabled: true, AccessToken: new("  ")},
+		{ID: "remote", ApiURL: "agent://remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
+		{ID: "disabled", ApiURL: "agent://disabled", Name: "Disabled", Enabled: false, AccessToken: new("disabled-token")},
+		{ID: "tokenless", ApiURL: "agent://tokenless", Name: "Tokenless", Enabled: true},
+		{ID: "blank-token", ApiURL: "agent://blank-token", Name: "Blank", Enabled: true, AccessToken: new("  ")},
 	})
 
 	ids, err := service.ListEnabledRemoteEnvironmentIDs(t.Context())
@@ -51,9 +45,9 @@ func TestListEnabledRemoteEnvironmentIDs(t *testing.T) {
 }
 
 func TestTargetByID(t *testing.T) {
-	service := setupProxyTestService(t, []testEnvironmentRow{
+	service := setupProxyTestService(t, []database.CreateEnvironmentParams{
 		{ID: "0", Name: "Local", Enabled: true},
-		{ID: "remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
+		{ID: "remote", ApiURL: "agent://remote", Name: "Remote", Enabled: true, AccessToken: new("remote-token")},
 	})
 
 	target, err := service.TargetByID(t.Context(), "remote")

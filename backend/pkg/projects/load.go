@@ -137,6 +137,7 @@ func DetectDirectoryComposeFile(ctx context.Context, dir string) (string, error)
 	customCandidates := make([]string, 0)
 	dirMatchedCandidates := make([]string, 0)
 	composeNamedCandidates := make([]string, 0)
+	var unreadable error
 
 	for _, entry := range entries {
 		if entry.IsDirectory {
@@ -161,6 +162,9 @@ func DetectDirectoryComposeFile(ctx context.Context, dir string) (string, error)
 				continue
 			}
 		} else if !dirMatched && !composeNamed {
+			if _, readErr := (acfs.Host{}).ReadFile(ctx, candidatePath); readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+				unreadable = fmt.Errorf("%w: %q: %w", ErrComposeFileUnreadable, candidatePath, readErr)
+			}
 			continue
 		}
 
@@ -191,6 +195,8 @@ func DetectDirectoryComposeFile(ctx context.Context, dir string) (string, error)
 	case len(customCandidates) > 1:
 		return "", fmt.Errorf("multiple custom compose files found in %q", dir)
 
+	case unreadable != nil:
+		return "", common.Classify(common.ErrComposeFileNotFound, unreadable)
 	default:
 		return "", common.Classify(common.ErrComposeFileNotFound, fmt.Errorf("no compose file found in %q", dir))
 	}

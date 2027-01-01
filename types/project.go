@@ -89,7 +89,7 @@ type (
 	CreateProjectBackupRequest struct {
 		StopContainers  *bool                   `json:"stopContainers,omitempty" doc:"Stop the project's running containers during the snapshot; other containers keep running; defaults to true"`
 		Destination     VolumeBackupDestination `json:"destination,omitempty" enum:"local,s3,local_s3" doc:"Where the backup is stored; defaults to local"`
-		S3DestinationID string                  `json:"s3DestinationId,omitempty" doc:"Saved S3 destination for s3 and local_s3"`
+		S3DestinationID string                  `json:"s3DestinationId,omitempty" trim:"true" doc:"Saved S3 destination for s3 and local_s3"`
 		Volumes         []string                `json:"volumes,omitzero" doc:"Compose keys of the volumes to include; omitted means every volume that exists and keeps its data in Docker, empty means none"`
 	}
 
@@ -158,7 +158,7 @@ type (
 		LastRun           *ProjectBackup            `json:"lastRun,omitempty"`
 		ID                string                    `json:"id"`
 		Schedule          string                    `json:"schedule"`
-		S3DestinationID   string                    `json:"s3DestinationId,omitempty"`
+		S3DestinationID   string                    `json:"s3DestinationId,omitempty" trim:"true"`
 		S3DestinationName string                    `json:"s3DestinationName,omitempty"`
 		SelectionMode     SystemVolumeSelectionMode `json:"selectionMode" enum:",all,allowlist,blocklist"`
 		ProjectIDs        []string                  `json:"projectIds" doc:"Projects the allowlist includes or the blocklist excludes; empty for all"`

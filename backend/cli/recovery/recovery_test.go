@@ -11,11 +11,9 @@ import (
 
 	mobyMount "github.com/moby/moby/api/types/mount"
 
-	activityInternal "getarcane.dev/arcane/v3/internal/activity"
 	backupInternal "getarcane.dev/arcane/v3/internal/backup"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
-	systemInternal "getarcane.dev/arcane/v3/internal/system"
 	"getarcane.dev/types/v3"
 )
 
@@ -24,19 +22,22 @@ func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, *databa
 	db := databaseTesting.New(t)
 	require.NoError(t, db.SetSetting(t.Context(), database.SetSettingParams{Key: "projectsDirectory", Value: "/app/data/projects"}))
 	for i, id := range runIDs {
-		require.NoError(t, db.Create(&systemInternal.SystemBackupRun{
-			ID: id, CreatedAt: time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC),
-			Status: systemInternal.SystemBackupStatusRunning,
-		}).Error)
+		require.NoError(t, db.CreateSystemBackupRun(t.Context(), database.CreateSystemBackupRunParams{
+			ID:        id,
+			CreatedAt: time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC),
+			Status:    types.SystemBackupStatusRunning,
+		}))
 	}
 	resourceType := "system_backup"
-	require.NoError(t, db.Create(&activityInternal.Activity{
-		ID: "activity-1", EnvironmentID: "0", Type: types.ActivityTypeResourceAction,
-		Status: types.ActivityStatusRunning, ResourceType: &resourceType,
+	_, err := db.CreateActivity(t.Context(), database.CreateActivityParams{
+		ID: "activity-1", EnvironmentID: "0", Type: string(types.ActivityTypeResourceAction),
+		Status: string(types.ActivityStatusRunning), ResourceType: &resourceType,
 		StartedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
-	}).Error)
+		Metadata:  database.JSON{"action": "create_system_backup"},
+	})
+	require.NoError(t, err)
 	var path string
-	require.NoError(t, db.Raw("SELECT file FROM pragma_database_list").Scan(&path).Error)
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list").Scan(&path))
 	return "file:" + path, db
 }
 
@@ -60,22 +61,24 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 		},
 	}))
 
-	var selected, older, safety systemInternal.SystemBackupRun
-	require.NoError(t, db.First(&selected, "id = ?", "selected").Error)
-	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, selected.Status)
+	selected, err := db.GetSystemBackupRun(t.Context(), "selected")
+	require.NoError(t, err)
+	require.Equal(t, types.SystemBackupStatusSucceeded, selected.Status)
 	require.EqualValues(t, 1234, selected.Size)
-	require.Equal(t, "snapshot-1", selected.RemoteSnapshotID)
-	require.Equal(t, "destination-1", selected.S3DestinationID)
-	require.NoError(t, db.First(&older, "id = ?", "older").Error)
-	require.Equal(t, systemInternal.SystemBackupStatusRunning, older.Status)
-	require.NoError(t, db.First(&safety, "id = ?", "safety").Error)
-	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, safety.Status)
-	require.Equal(t, systemInternal.SystemBackupTriggerSafety, safety.Trigger)
-	require.Equal(t, "safety-snapshot", safety.LocalSnapshotID)
+	require.Equal(t, "snapshot-1", *selected.RemoteSnapshotID)
+	require.Equal(t, "destination-1", *selected.S3DestinationID)
+	older, err := db.GetSystemBackupRun(t.Context(), "older")
+	require.NoError(t, err)
+	require.Equal(t, types.SystemBackupStatusRunning, older.Status)
+	safety, err := db.GetSystemBackupRun(t.Context(), "safety")
+	require.NoError(t, err)
+	require.Equal(t, types.SystemBackupStatusSucceeded, safety.Status)
+	require.Equal(t, types.SystemBackupTriggerSafety, safety.Trigger)
+	require.Equal(t, "safety-snapshot", *safety.LocalSnapshotID)
 	require.EqualValues(t, 4321, safety.Size)
-	var entry activityInternal.Activity
-	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
-	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
+	entry, err := db.GetActivity(t.Context(), "activity-1")
+	require.NoError(t, err)
+	require.Equal(t, string(types.ActivityStatusSuccess), entry.Status)
 	projectsSetting, err := db.GetSetting(t.Context(), "projectsDirectory")
 	require.NoError(t, err)
 	require.Equal(t, "/srv/projects", projectsSetting)
@@ -98,12 +101,12 @@ func TestFinalizeRestoredBackupInternalFallsBackForLegacyManifest(t *testing.T) 
 		"ARCANE_ENVIRONMENT":  "test",
 	}, "", "", types.RecoveryRestoreRequest{BackupID: "missing-discovery-id"}))
 
-	var newest systemInternal.SystemBackupRun
-	require.NoError(t, db.First(&newest, "id = ?", "newest").Error)
-	require.Equal(t, systemInternal.SystemBackupStatusSucceeded, newest.Status)
-	var entry activityInternal.Activity
-	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
-	require.Equal(t, types.ActivityStatusSuccess, entry.Status)
+	newest, err := db.GetSystemBackupRun(t.Context(), "newest")
+	require.NoError(t, err)
+	require.Equal(t, types.SystemBackupStatusSucceeded, newest.Status)
+	entry, err := db.GetActivity(t.Context(), "activity-1")
+	require.NoError(t, err)
+	require.Equal(t, string(types.ActivityStatusSuccess), entry.Status)
 }
 
 func countingArcane(restarts *int) arcaneContainer {

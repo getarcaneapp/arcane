@@ -775,7 +775,10 @@ func (s *Service) writeUpload(ctx context.Context, dockerClient *mobyClient.Clie
 	if _, seekErr := job.archive.Seek(0, io.SeekStart); seekErr != nil {
 		return fmt.Errorf("failed to read uploaded archive: %w", seekErr)
 	}
-	if _, err = dockerClient.CopyToContainer(ctx, containerID, mobyClient.CopyToContainerOptions{DestinationPath: tmpDir, Content: job.archive}); err != nil {
+	if err = volumes.CopyToVolume(ctx, dockerClient, containerID, tmpDir, func(directory string) error {
+		_, copyErr := dockerClient.CopyToContainer(ctx, containerID, mobyClient.CopyToContainerOptions{DestinationPath: directory, Content: job.archive})
+		return copyErr
+	}); err != nil {
 		return fmt.Errorf("failed to restore from uploaded archive: %w", err)
 	}
 

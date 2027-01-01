@@ -3,16 +3,20 @@ package federated
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
+	"uuid"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
 
 	authInternal "getarcane.dev/arcane/v3/internal/auth"
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
@@ -21,6 +25,9 @@ import (
 func normalizeFederatedCredential(req types.FederatedCredential) (types.FederatedCredential, error) {
 	if err := normalization.Normalize(&req); err != nil {
 		return req, common.Classify(common.ErrFederatedCredentialInvalid, err)
+	}
+	if req.ExpiresAt != nil {
+		req.ExpiresAt = new(req.ExpiresAt.UTC())
 	}
 	normalized := types.FederatedCredential{
 		Name:         req.Name,
@@ -67,43 +74,106 @@ func validateSubjectMatch(matchType, subjectMatch string) error {
 	return nil
 }
 
-func (s *FederatedCredentialService) validateRoleGrant(ctx context.Context, callerPerms *authz.PermissionSet, roleID string, environmentID *string) error {
-	if err := s.roleService.ValidateRoleAssignmentAgainstCaller(ctx, callerPerms, roleID, environmentID); err != nil {
-		if errors.Is(err, common.ErrRolePermissionEscalation) {
-			return common.Classify(common.ErrFederatedCredentialPermissionEscalation, fmt.Errorf("cannot map a federated credential to a role you do not hold: %w", err))
-		}
+func (s *FederatedCredentialService) validateRoleGrant(ctx context.Context, tx *database.Queries, callerPerms *authz.PermissionSet, roleID string, environmentID *string) error {
+	err := s.roleService.ValidateRoleAssignmentAgainstCaller(ctx, tx, callerPerms, roleID, environmentID)
+	if errors.Is(err, common.ErrRolePermissionEscalation) {
+		return common.Classify(common.ErrFederatedCredentialPermissionEscalation, fmt.Errorf("cannot map a federated credential to a role you do not hold: %w", err))
+	}
+	if err != nil {
 		return common.Classify(common.ErrFederatedCredentialInvalid, fmt.Errorf("invalid federated credential: %w", err))
 	}
 	if environmentID == nil {
 		return nil
 	}
-	return roleInternal.VerifyIDsExist(s.db.WithContext(ctx).Table("environments"), map[string]struct{}{*environmentID: {}}, "environment")
+	return roleInternal.VerifyIDsExist(ctx, tx.FindEnvironmentIDs, map[string]struct{}{*environmentID: {}}, "environment")
 }
 
-func toFederatedCredentialDTO(credential *FederatedCredential) types.FederatedCredential {
-	if credential == nil {
-		return types.FederatedCredential{}
+func createWithServiceUser(ctx context.Context, tx *database.Queries, username string, displayName *string, credential types.FederatedCredential) (string, error) {
+	now := time.Now().UTC()
+	userID := uuid.New().String()
+	if err := tx.CreateUser(ctx, database.CreateUserParams{
+		ID:               userID,
+		Username:         username,
+		DisplayName:      displayName,
+		CreatedAt:        now,
+		UpdatedAt:        &now,
+		IsServiceAccount: true,
+		TimeFormat:       types.TimeFormatAuto,
+	}); err != nil {
+		return "", fmt.Errorf("failed to create federated service user: %w", err)
 	}
-	return types.FederatedCredential{
-		ID:              credential.ID,
+
+	credentialID := uuid.New().String()
+	//exhaustruct:enforce
+	if err := tx.SaveFederatedCredential(ctx, database.SaveFederatedCredentialParams{
+		ID:              credentialID,
 		Name:            credential.Name,
 		Description:     credential.Description,
 		Enabled:         credential.Enabled,
 		IssuerURL:       credential.IssuerURL,
-		Audiences:       []string(credential.Audiences),
+		Audiences:       credential.Audiences,
 		SubjectClaim:    credential.SubjectClaim,
 		SubjectMatch:    credential.SubjectMatch,
 		MatchType:       credential.MatchType,
 		RoleID:          credential.RoleID,
 		EnvironmentID:   credential.EnvironmentID,
-		IdentityUserID:  credential.IdentityUserID,
+		IdentityUserID:  userID,
 		TokenTTLSeconds: credential.TokenTTLSeconds,
+		LastUsedAt:      nil,
+		ExpiresAt:       credential.ExpiresAt,
+		CreatedAt:       now,
+		UpdatedAt:       &now,
+	}); err != nil {
+		return "", fmt.Errorf("failed to create federated credential: %w", err)
+	}
+
+	//exhaustruct:enforce
+	if err := tx.CreateUserAssignment(ctx, database.CreateUserAssignmentParams{
+		ID:            uuid.New().String(),
+		UserID:        userID,
+		RoleID:        credential.RoleID,
+		EnvironmentID: credential.EnvironmentID,
+		Source:        roleInternal.RoleAssignmentSourceManual,
+		CreatedAt:     now,
+		UpdatedAt:     &now,
+		ResourceType:  nil,
+		ResourceID:    nil,
+	}); err != nil {
+		return "", fmt.Errorf("failed to create federated role assignment: %w", err)
+	}
+	return credentialID, nil
+}
+
+func credentialLoadError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return common.Classify(common.ErrFederatedCredentialNotFound, errors.New("federated credential not found"))
+	}
+	return fmt.Errorf("failed to load federated credential: %w", err)
+}
+
+func toFederatedCredentialDTO(row database.GetFederatedCredentialRow) types.FederatedCredential {
+	credential := row.FederatedCredential
+	//exhaustruct:enforce
+	return types.FederatedCredential{
+		CreatedAt:       credential.CreatedAt,
+		Description:     credential.Description,
+		EnvironmentID:   credential.EnvironmentID,
 		LastUsedAt:      credential.LastUsedAt,
 		ExpiresAt:       credential.ExpiresAt,
-		CreatedAt:       credential.CreatedAt,
 		UpdatedAt:       credential.UpdatedAt,
-		ServiceUsername: kit.FromPtr(credential.IdentityUser).Username,
-		RoleName:        kit.FromPtr(credential.Role).Name,
-		EnvironmentName: kit.FromPtr(credential.Environment).Name,
+		ID:              credential.ID,
+		Name:            credential.Name,
+		IssuerURL:       credential.IssuerURL,
+		SubjectClaim:    credential.SubjectClaim,
+		SubjectMatch:    credential.SubjectMatch,
+		MatchType:       credential.MatchType,
+		RoleID:          credential.RoleID,
+		IdentityUserID:  credential.IdentityUserID,
+		ServiceUsername: row.ServiceUsername,
+		RoleName:        row.RoleName,
+		EnvironmentName: kit.FromPtr(row.EnvironmentName),
+		Audiences:       credential.Audiences,
+		TokenTTLSeconds: credential.TokenTTLSeconds,
+		Enabled:         credential.Enabled,
 	}
 }

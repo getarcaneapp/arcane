@@ -11,12 +11,15 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"time"
+	"uuid"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	projectdetails "getarcane.dev/arcane/v3/internal/project/children/details"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -24,7 +27,7 @@ import (
 
 type (
 	pendingRevision struct {
-		row             ProjectRevision
+		row             database.CreateProjectRevisionParams
 		fileName        string
 		overrideName    string
 		createdOverride string
@@ -33,7 +36,7 @@ type (
 	}
 
 	revisionRequest struct {
-		project             *Project
+		project             *database.Project
 		directory           string
 		actor               string
 		source              string
@@ -125,7 +128,7 @@ func (s *ProjectService) currentSnapshot(ctx context.Context, req revisionReques
 	return current, nil
 }
 
-func (s *ProjectService) checkComposeEdit(ctx context.Context, proj *Project, dir string, edit types.ProjectEdit) (string, error) {
+func (s *ProjectService) checkComposeEdit(ctx context.Context, proj *database.Project, dir string, edit types.ProjectEdit) (string, error) {
 	if edit.ExpectedComposeHash != "" {
 		if _, err := s.currentSnapshot(ctx, revisionRequest{project: proj, directory: dir, edit: edit}); err != nil {
 			return "", err
@@ -150,7 +153,7 @@ func (s *ProjectService) checkComposeEdit(ctx context.Context, proj *Project, di
 		if selectionErr != nil {
 			return "", selectionErr
 		}
-		if !proj.restoreSelectionCompatible(ctx, revision.ComposeSnapshot, opts.ConfigFiles) {
+		if !restoreSelectionCompatible(ctx, proj, revision.ComposeSnapshot, opts.ConfigFiles) {
 			return "", common.Classify(common.ErrConflict, errors.New("cannot restore this revision with the submitted COMPOSE_FILE selection"))
 		}
 	}
@@ -194,13 +197,17 @@ func (s *ProjectService) captureRevision(ctx context.Context, req revisionReques
 	if err != nil {
 		return nil, fmt.Errorf("encrypt Compose revision: %w", err)
 	}
+	now := time.Now().UTC()
 	pending := &pendingRevision{
 		limit:           limit,
 		fileName:        current.ComposeFileName,
 		overrideName:    kit.FromPtr(current.OverrideFileName),
 		createdOverride: kit.Ternary(overrideChanged && current.OverrideFileName == nil, cmp.Or(req.restoreOverrideName, projects.DefaultComposeOverrideFileName), ""),
 		multiFile:       current.MultiFile,
-		row: ProjectRevision{
+		row: database.CreateProjectRevisionParams{ //exhaustruct:enforce
+			ID:          uuid.New().String(),
+			CreatedAt:   now,
+			UpdatedAt:   &now,
 			ProjectID:   req.project.ID,
 			Content:     encrypted,
 			ContentHash: fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -208,7 +215,7 @@ func (s *ProjectService) captureRevision(ctx context.Context, req revisionReques
 			Source:      req.source,
 		},
 	}
-	if err = s.db.WithContext(ctx).Create(&pending.row).Error; err != nil {
+	if err = s.db.CreateProjectRevision(ctx, pending.row); err != nil {
 		return nil, fmt.Errorf("save Compose revision: %w", err)
 	}
 	return pending, nil
@@ -219,8 +226,6 @@ func (s *ProjectService) finishRevision(ctx context.Context, pending *pendingRev
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	db := s.db.WithContext(ctx)
-	query := db.Where("project_id = ?", pending.row.ProjectID)
 	if rollbackPath != "" {
 		// Keep the recovery copy unless rollback restored both file contents and absence.
 		if pending.createdOverride != "" {
@@ -237,12 +242,14 @@ func (s *ProjectService) finishRevision(ctx context.Context, pending *pendingRev
 		if err != nil || composeHash(current) != pending.row.ContentHash {
 			return
 		}
-		query = query.Where("id = ?", pending.row.ID)
-	} else {
-		keep := db.Model(&ProjectRevision{}).Select("id").Where("project_id = ?", pending.row.ProjectID).Order("created_at DESC, id DESC").Limit(pending.limit)
-		query = query.Where("id NOT IN (?)", keep)
 	}
-	if err := query.Delete(&ProjectRevision{}).Error; err != nil {
+	var err error
+	if rollbackPath != "" {
+		err = s.db.DeleteProjectRevision(ctx, database.DeleteProjectRevisionParams{ProjectID: pending.row.ProjectID, ID: pending.row.ID})
+	} else {
+		err = s.db.PruneProjectRevisions(ctx, database.PruneProjectRevisionsParams{ProjectID: pending.row.ProjectID, Keep: int64(pending.limit)})
+	}
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to clean up Compose revisions", "projectId", pending.row.ProjectID, "error", err)
 	}
 }

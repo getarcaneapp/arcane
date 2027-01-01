@@ -11,6 +11,7 @@ import (
 	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/internal/updater/children/patch"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
@@ -119,12 +120,12 @@ func (h *UpdaterHandler) GetUpdaterHistory(ctx context.Context, input *GetUpdate
 		}
 		return &handlerutil.Out[[]types.AutoUpdateRecord]{Body: body}, nil
 	}
-	history, err := h.updaterService.GetHistory(ctx, cmp.Or(max(input.Limit, 0), 50))
+	history, err := h.updaterService.deps.DB.ListAutoUpdateRecords(ctx, int64(cmp.Or(max(input.Limit, 0), 50)))
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to get updater history: " + err.Error())
 	}
 
-	records, err := mapping.MapSlice[AutoUpdateRecord, types.AutoUpdateRecord](history)
+	records, err := mapping.MapSlice[database.AutoUpdateRecord, types.AutoUpdateRecord](history)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to get updater history: " + err.Error())
 	}

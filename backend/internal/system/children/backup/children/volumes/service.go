@@ -3,6 +3,7 @@ package volumes
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -13,7 +14,6 @@ import (
 	"uuid"
 
 	"github.com/italypaleale/francis/builtin/workflow"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -32,6 +32,7 @@ import (
 	volumeInternal "getarcane.dev/arcane/v3/internal/volume"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -124,7 +125,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 			if decodeErr := t.Payload(&input); decodeErr != nil {
 				return nil, decodeErr
 			}
-			result, backupErr := s.backUpSelection(ctx, input, volumeInternal.VolumeBackupTriggerManual, t.ActivityID())
+			result, backupErr := s.backUpSelection(ctx, input, types.VolumeBackupTriggerManual, t.ActivityID())
 			if backupErr != nil {
 				return nil, backupErr
 			}
@@ -166,7 +167,7 @@ func (s *Service) RegisterWorkflows(engine *flow.Engine) error {
 	return err
 }
 
-func policyDTO(policy *backupInternal.Policy, s3DestinationName string, lastRun *types.SystemBackupRun) types.SystemVolumeBackupPolicy {
+func policyDTO(policy *database.BackupPolicy, s3DestinationName string, lastRun *types.SystemBackupRun) types.SystemVolumeBackupPolicy {
 	return types.SystemVolumeBackupPolicy{ //exhaustruct:enforce
 		LastRun:           lastRun,
 		ID:                policy.ID,
@@ -190,17 +191,15 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 		return nil, err
 	}
 	destinations := s.remoteDestinations.DestinationsByID(ctx)
-	latestRunQuery, wildcard := "policy_id LIKE ?", "%"
-	if s.db.Name() == "sqlite" {
-		latestRunQuery, wildcard = "policy_id GLOB ?", "*"
-	}
 	policies := make([]types.SystemVolumeBackupPolicy, 0, len(stored))
 	for i := range stored {
-		var lastRun volumeInternal.VolumeBackup
-		runErr := s.db.WithContext(ctx).
-			Where(latestRunQuery, types.SystemVolumePolicyPrefix+stored[i].ID+":"+wildcard).
-			Order("created_at DESC").First(&lastRun).Error
-		if runErr != nil && !errors.Is(runErr, gorm.ErrRecordNotFound) {
+		prefix := types.SystemVolumePolicyPrefix + stored[i].ID
+		lastRun, runErr := s.db.GetLatestManagedVolumeBackup(ctx, database.GetLatestManagedVolumeBackupParams{ //exhaustruct:enforce
+			Pattern:      prefix + ":%",
+			PolicyFrom:   kit.Ternary(s.db.Provider == "sqlite", new(prefix+":"), nil),
+			PolicyBefore: kit.Ternary(s.db.Provider == "sqlite", new(prefix+";"), nil),
+		})
+		if runErr != nil && !errors.Is(runErr, sql.ErrNoRows) {
 			return nil, fmt.Errorf("load latest system-managed volume backup: %w", runErr)
 		}
 		policies = append(policies, policyDTO(&stored[i], destinations[stored[i].S3DestinationID].Name, func() *types.SystemBackupRun {
@@ -213,15 +212,15 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 				ID:                lastRun.ID,
 				Size:              lastRun.Size,
 				CreatedAt:         lastRun.CreatedAt,
-				Status:            string(lastRun.Status),
-				Trigger:           string(lastRun.Trigger),
+				Status:            lastRun.Status,
+				Trigger:           lastRun.Trigger,
 				Destination:       types.SystemBackupDestination(lastRun.Destination),
-				LocalSnapshotID:   lastRun.LocalSnapshotID,
-				RemoteSnapshotID:  lastRun.RemoteSnapshotID,
-				S3DestinationID:   lastRun.S3DestinationID,
-				S3DestinationName: destinations[lastRun.S3DestinationID].Name,
-				PolicyID:          lastRun.PolicyID,
-				Error:             lastRun.Error,
+				LocalSnapshotID:   kit.FromPtr(lastRun.LocalSnapshotID),
+				RemoteSnapshotID:  kit.FromPtr(lastRun.RemoteSnapshotID),
+				S3DestinationID:   kit.FromPtr(lastRun.S3DestinationID),
+				S3DestinationName: destinations[kit.FromPtr(lastRun.S3DestinationID)].Name,
+				PolicyID:          kit.FromPtr(lastRun.PolicyID),
+				Error:             kit.FromPtr(lastRun.Error),
 			}
 		}()))
 	}
@@ -236,7 +235,11 @@ func (s *Service) normalizeSystemVolumePolicyUpdate(ctx context.Context, input t
 	if err != nil {
 		return types.SystemVolumeBackupPolicy{}, err
 	}
-	names := kit.Unique(kit.TrimNonEmpty(input.VolumeNames))
+	names := kit.TrimNonEmpty(input.VolumeNames)
+	for i, name := range names {
+		names[i] = volumes.EngineName(name)
+	}
+	names = kit.Unique(names)
 	slices.Sort(names)
 	return types.SystemVolumeBackupPolicy{
 		ID:              input.ID,
@@ -255,21 +258,26 @@ func (s *Service) normalizeSystemVolumePolicyUpdate(ctx context.Context, input t
 
 func (s *Service) UpdateConfig(ctx context.Context, updates []types.UpdateSystemVolumeBackupPolicy) (*types.SystemVolumeBackupPolicyCollection, error) {
 	if runErr := s.policies.Reconcile(ctx, backupInternal.PolicyReconciliation[types.UpdateSystemVolumeBackupPolicy]{
-		Kind:     backupInternal.PolicyVolume,
-		Domain:   "system-managed volume",
-		UpdateID: func(update types.UpdateSystemVolumeBackupPolicy) string { return update.ID },
-		Build: func(ctx context.Context, policy *backupInternal.Policy, update types.UpdateSystemVolumeBackupPolicy) error {
+		Kind:               backupInternal.PolicyVolume,
+		Domain:             "system-managed volume",
+		RemoteDestinations: s.remoteDestinations,
+		Fields: func(update types.UpdateSystemVolumeBackupPolicy) types.UpdateBackupPolicy {
+			return update.UpdateBackupPolicy
+		},
+		Build: func(ctx context.Context, policy *database.BackupPolicy, update types.UpdateSystemVolumeBackupPolicy) error {
 			normalized, normalizeErr := s.normalizeSystemVolumePolicyUpdate(ctx, update)
 			if normalizeErr != nil {
 				return normalizeErr
 			}
-			*policy = backupInternal.Policy{ //exhaustruct:enforce
-				BaseModel:       policy.BaseModel,
+			*policy = database.BackupPolicy{ //exhaustruct:enforce
+				ID:              policy.ID,
+				CreatedAt:       policy.CreatedAt,
+				UpdatedAt:       policy.UpdatedAt,
 				SubjectKind:     backupInternal.PolicyVolume,
 				SubjectID:       "",
 				Schedule:        normalized.Schedule,
 				S3DestinationID: normalized.S3DestinationID,
-				Options: backupInternal.PolicyOptions{ //exhaustruct:enforce
+				Options: database.BackupPolicyOptions{ //exhaustruct:enforce
 					Volumes:         nil,
 					SelectionMode:   normalized.SelectionMode,
 					EnvironmentIDs:  nil,
@@ -397,7 +405,7 @@ func (s *Service) prepareSystemVolumeBackups(
 }
 
 func (s *Service) executeSystemVolumeBackups(
-	ctx context.Context, input selectionInput, trigger volumeInternal.VolumeBackupTrigger, activityID string,
+	ctx context.Context, input selectionInput, trigger, activityID string,
 ) (result *types.SystemVolumeBackupRunResult, err error) {
 	succeeded, failed, skipped, failures := 0, 0, 0, make([]types.SystemVolumeBackupFailure, 0)
 	reportProgress := func(ctx context.Context) {
@@ -466,7 +474,7 @@ func (s *Service) executeSystemVolumeBackups(
 			return nil, cancellationErr
 		}
 		reportProgress(ctx)
-		overridden, backupErr := s.volumes.HasEnabledBackupPolicy(ctx, candidate.Name)
+		overridden, backupErr := s.policies.HasEnabled(ctx, backupInternal.PolicyVolume, candidate.Name)
 		if backupErr == nil && !overridden {
 			_, backupErr = s.volumes.CreateSystemManagedBackup(ctx, candidate.Name, types.SystemUser, trigger, seriesID, policy)
 		}
@@ -535,11 +543,22 @@ func (s *Service) runScheduledSystemVolumeBackup(ctx context.Context, policyID, 
 	if err != nil {
 		return types.SchedulerOutcome{}, err
 	}
+	current, err := s.policies.Enabled(ctx, policyID)
+	if err != nil {
+		return types.SchedulerOutcome{}, err
+	}
+	if current == nil {
+		return types.SchedulerOutcome{Status: types.RunStatusSkipped}, nil
+	}
 	result, err := func() (*types.SystemVolumeBackupRunResult, error) {
-		input, _, prepareErr := s.prepareSystemVolumeBackups(ctx, types.RunSystemVolumeBackupsRequest{PolicyID: policyID},
-			func(context.Context) (*runs.Lease, error) { return lease, nil })
-		if prepareErr != nil {
-			return nil, prepareErr
+		options, optionsErr := s.volumes.ListBackupVolumeOptions(ctx)
+		if optionsErr != nil {
+			return nil, optionsErr
+		}
+		selected := policyDTO(policy, "", nil)
+		input := selectionInput{
+			Policy:     selected,
+			Candidates: selectSystemVolumeBackupCandidates(selected, options),
 		}
 		frozen, marshalErr := json.Marshal(input)
 		if marshalErr != nil {
@@ -553,7 +572,7 @@ func (s *Service) runScheduledSystemVolumeBackup(ctx context.Context, policyID, 
 		}); progressErr != nil {
 			return nil, progressErr
 		}
-		return s.executeSystemVolumeBackups(ctx, input, volumeInternal.VolumeBackupTriggerScheduled, activityID)
+		return s.executeSystemVolumeBackups(ctx, input, types.VolumeBackupTriggerScheduled, activityID)
 	}()
 	if err != nil {
 		slog.ErrorContext(ctx, "Scheduled system-managed volume backups failed", "policyId", policyID, "error", err)
@@ -576,7 +595,7 @@ func (s *Service) resumeSelection(ctx context.Context, previous types.SchedulerR
 	if err := json.Unmarshal(previous.Outcome.Targets[index].RecoveryData, &input); err != nil {
 		return types.SchedulerOutcome{}, err
 	}
-	result, err := s.backUpSelection(ctx, input, volumeInternal.VolumeBackupTriggerScheduled, activityID)
+	result, err := s.backUpSelection(ctx, input, types.VolumeBackupTriggerScheduled, activityID)
 	if err != nil {
 		return types.SchedulerOutcome{Status: types.RunStatusNeedsAttention, Message: err.Error()}, err
 	}
@@ -584,11 +603,11 @@ func (s *Service) resumeSelection(ctx context.Context, previous types.SchedulerR
 }
 
 // backUpSelection takes over the system admission, resumes the selection's interrupted volumes, and backs up the rest.
-func (s *Service) backUpSelection(ctx context.Context, input selectionInput, trigger volumeInternal.VolumeBackupTrigger, activityID string) (*types.SystemVolumeBackupRunResult, error) {
+func (s *Service) backUpSelection(ctx context.Context, input selectionInput, trigger, activityID string) (*types.SystemVolumeBackupRunResult, error) {
 	lease, admitted, err := s.engine.AcquireRun(ctx, backupInternal.SystemAdmissionScope, backupInternal.SystemAdmissionID, input.Claim)
 	if err == nil && !admitted {
 		// A resumed scheduled run waits. A manual run fails fast: a newer manual start may park the admission behind it.
-		if trigger != volumeInternal.VolumeBackupTriggerScheduled {
+		if trigger != types.VolumeBackupTriggerScheduled {
 			return nil, s.alreadyRunning
 		}
 		lease, err = s.engine.AwaitRun(ctx, backupInternal.SystemAdmissionScope, backupInternal.SystemAdmissionID)
@@ -662,7 +681,7 @@ func selectionOutcome(result *types.SystemVolumeBackupRunResult, remoteDisabled 
 	}
 }
 
-func (s *Service) rescheduleSystemVolumeBackup(ctx context.Context, policy *backupInternal.Policy) {
+func (s *Service) rescheduleSystemVolumeBackup(ctx context.Context, policy *database.BackupPolicy) {
 	if s.config.AgentEnabled {
 		return
 	}

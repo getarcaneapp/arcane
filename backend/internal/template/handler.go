@@ -11,6 +11,7 @@ import (
 	"kit.getarcane.app/mapping"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/handlerutil"
 	"getarcane.dev/types/v3"
 )
@@ -162,15 +163,8 @@ func (h *TemplateHandler) GetTemplateContent(ctx context.Context, input *GetTemp
 }
 
 func (h *TemplateHandler) CreateTemplate(ctx context.Context, input *CreateTemplateInput) (*handlerutil.Out[types.Template], error) {
-	tmpl := &ComposeTemplate{
-		Name:        input.Body.Name,
-		Description: input.Body.Description,
-		Content:     input.Body.Content,
-		EnvContent:  kit.Ternary(kit.FromPtr(input.Body.EnvContent) != "", input.Body.EnvContent, nil),
-		IsCustom:    true,
-	}
-
-	if err := h.templateService.CreateTemplate(ctx, tmpl); err != nil {
+	tmpl, err := h.templateService.CreateTemplate(ctx, input.Body)
+	if err != nil {
 		apiErr := common.ToAPIError(err)
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
@@ -288,7 +282,7 @@ func (h *TemplateHandler) GetRegistries(ctx context.Context, _ *GetTemplateRegis
 		return nil, huma.Error500InternalServerError("Failed to fetch registry")
 	}
 
-	out, mapErr := mapping.MapSlice[TemplateRegistry, types.TemplateRegistry](registries)
+	out, mapErr := mapping.MapSlice[database.TemplateRegistry, types.TemplateRegistry](registries)
 	if mapErr != nil {
 		return nil, huma.Error500InternalServerError("Failed to fetch registry")
 	}
@@ -317,7 +311,7 @@ func (h *TemplateHandler) CreateRegistry(ctx context.Context, input *CreateTempl
 		return nil, huma.Error400BadRequest("invalid request body", err)
 	}
 
-	registry := &TemplateRegistry{
+	registry := &types.TemplateRegistry{
 		Name:        input.Body.Name,
 		URL:         input.Body.URL,
 		Description: input.Body.Description,
@@ -328,15 +322,10 @@ func (h *TemplateHandler) CreateRegistry(ctx context.Context, input *CreateTempl
 		return nil, huma.NewError(apiErr.HTTPStatus(), apiErr.Message)
 	}
 
-	var out types.TemplateRegistry
-	if mapErr := mapping.MapStruct(registry, &out); mapErr != nil {
-		return nil, huma.Error500InternalServerError("Failed to map registry: " + mapErr.Error())
-	}
-
 	return &handlerutil.Out[types.TemplateRegistry]{
 		Body: types.ApiResponse[types.TemplateRegistry]{
 			Success: true,
-			Data:    out,
+			Data:    *registry,
 		},
 	}, nil
 }

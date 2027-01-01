@@ -65,15 +65,15 @@ func (s *Service) AuthorizeBinding(
 func (s *Service) RotateApiKey(
 	ctx context.Context,
 	environmentID string,
-	previousApiKeyID *string,
-	link func(ctx context.Context, apiKeyID, apiKey string) error,
+	link func(ctx context.Context, apiKeyID, apiKey string) (previousApiKeyID *string, err error),
 ) (string, error) {
 	apiKeyDto, err := s.apiKeys.CreateEnvironmentApiKey(ctx, environmentID)
 	if err != nil {
 		return "", fmt.Errorf("failed to create environment API key: %w", err)
 	}
 
-	if linkErr := link(ctx, apiKeyDto.ID, apiKeyDto.Key); linkErr != nil {
+	previousApiKeyID, linkErr := link(ctx, apiKeyDto.ID, apiKeyDto.Key)
+	if linkErr != nil {
 		// The new key was never linked; remove it so a failed rotation does
 		// not leave an orphaned valid credential behind.
 		if delErr := s.apiKeys.DeleteApiKey(ctx, apiKeyDto.ID); delErr != nil && !errors.Is(delErr, apikeyInternal.ErrApiKeyNotFound) {

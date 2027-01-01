@@ -350,9 +350,6 @@ func (s *SettingsService) UpdateSetting(ctx context.Context, key, value string) 
 }
 
 func (s *SettingsService) UpdateSettingWithChanges(ctx context.Context, key, value string, changes func(tx *database.Queries) error) error {
-	if s.appConfig.UIConfigurationDisabled {
-		return common.Classify(common.ErrValidation, errors.New("this cannot be changed because UI configuration is disabled"))
-	}
 	_, byKey := settingsFields()
 	if err := validateValue(byKey[key], value); err != nil {
 		return err
@@ -877,14 +874,6 @@ func (s *SettingsService) GetStringSetting(ctx context.Context, key string) stri
 	return s.settingValue(ctx, key, func(value string) (string, error) {
 		return value, nil
 	})
-}
-
-func (s *SettingsService) SetBoolSetting(ctx context.Context, key string, value bool) error {
-	return s.UpdateSetting(ctx, key, strconv.FormatBool(value))
-}
-
-func (s *SettingsService) SetIntSetting(ctx context.Context, key string, value int) error {
-	return s.UpdateSetting(ctx, key, strconv.Itoa(value))
 }
 
 // SetContainerListed updates a container list for a container's automation setting. The mode is read

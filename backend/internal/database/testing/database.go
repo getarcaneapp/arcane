@@ -33,3 +33,9 @@ func New(t stdtesting.TB) *database.DB {
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	return db
 }
+
+func Exec(t stdtesting.TB, db *database.DB, query string, args ...any) {
+	t.Helper()
+	_, err := db.Writer.ExecContext(t.Context(), query, args...)
+	require.NoError(t, err)
+}

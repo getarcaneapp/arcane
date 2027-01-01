@@ -1,6 +1,7 @@
 package vulnerabilities
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -61,11 +62,11 @@ func newGetCmd() *cobra.Command {
 					output.Header("Last Scan")
 					output.KeyValue("Image", data.ImageName)
 					output.KeyValue("Status", string(data.Status))
-					output.KeyValue("Scanned", data.ScanTime)
+					output.KeyValue("Scanned", cmp.Or(data.CompletedAt, &data.ScanTime))
 					output.KeyValue("Scanner", data.ScannerVersion)
 					output.KeyValue("Phase", strings.ReplaceAll(string(data.ScanPhase), "_", " "))
 					output.KeyValue("Error", data.Error)
-					if data.Status != types.VulnerabilityScanStatusCompleted {
+					if data.Status != types.VulnerabilityScanStatusCompleted && data.CompletedAt == nil {
 						return nil
 					}
 					printSeveritySummary(data.Summary)

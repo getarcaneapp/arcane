@@ -34,7 +34,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	"getarcane.dev/arcane/v3/internal/event/children/correlation"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/agent"
@@ -50,7 +49,7 @@ type (
 		Created        *concurrency.Signal[*database.Event]
 		Changes        *concurrency.Signal[types.EnvironmentChanges]
 		changeKinds    map[string]map[string]uint64
-		correlation    *correlation.Service
+		Correlation    *Correlation
 		db             *database.DB
 		cfg            *config.Config
 		httpClient     *http.Client
@@ -245,7 +244,7 @@ func NewEventService(db *database.DB, cfg *config.Config, httpClient *http.Clien
 		Changes:     concurrency.NewSignal[types.EnvironmentChanges](),
 		changeEpoch: uuid.New().String(),
 		changeKinds: map[string]map[string]uint64{},
-		correlation: correlation.NewService(time.Now),
+		Correlation: NewCorrelation(time.Now),
 		db:          db,
 		cfg:         cfg,
 		httpClient:  httpClient,
@@ -439,11 +438,7 @@ func (s *EventService) forwardEventToManagerHTTP(ctx context.Context, eventModel
 	if readErr != nil {
 		return fmt.Errorf("manager event sync failed with status %d", resp.StatusCode)
 	}
-	return fmt.Errorf("manager event sync failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
-}
-
-func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
-	return s.paginateEvents(ctx, filterValues(params.Filters["environmentId"]), params)
+	return fmt.Errorf("manager event sync failed: %w", &agent.StatusError{StatusCode: resp.StatusCode, Body: bodyBytes})
 }
 
 func (s *EventService) ListRecentEnvironmentEvents(ctx context.Context, environmentID string, typeFilters []string, limit int) ([]types.Event, error) {
@@ -481,18 +476,7 @@ func (s *EventService) AggregateRecentEnvironmentEvents(ctx context.Context) (ty
 	}, nil
 }
 
-func filterValues(value string) database.IDs {
-	switch {
-	case value == "":
-		return nil
-	case strings.Contains(value, ","):
-		return kit.TrimNonEmpty(strings.Split(value, ","))
-	default:
-		return database.IDs{value}
-	}
-}
-
-func (s *EventService) paginateEvents(ctx context.Context, environments database.IDs, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
+func (s *EventService) ListEventsPaginated(ctx context.Context, params pagination.QueryParams) ([]types.Event, pagination.Response, error) {
 	var search *string
 	if term := strings.TrimSpace(params.Search); term != "" {
 		search = new("%" + term + "%")
@@ -511,9 +495,10 @@ func (s *EventService) paginateEvents(ctx context.Context, environments database
 		exactTypes = database.IDs{}
 	}
 
-	severities := filterValues(params.Filters["severity"])
-	resourceTypes := filterValues(params.Filters["resourceType"])
-	usernames := filterValues(params.Filters["username"])
+	environments := pagination.FilterValues(params.Filters["environmentId"])
+	severities := pagination.FilterValues(params.Filters["severity"])
+	resourceTypes := pagination.FilterValues(params.Filters["resourceType"])
+	usernames := pagination.FilterValues(params.Filters["username"])
 	offset, limit := params.OffsetLimit()
 	pageSize := kit.Ternary(limit < 0, math.MaxInt64, int64(limit))
 
@@ -522,7 +507,7 @@ func (s *EventService) paginateEvents(ctx context.Context, environments database
 	var branches int
 	if len(environmentIDs) == 1 && len(typePatterns) == 0 {
 		branches = len(kit.Unique(exactTypes))
-	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && s.db.Name() == "sqlite" {
+	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && s.db.Provider == "sqlite" {
 		branches = len(environmentIDs)
 	}
 	union := recent && branches > 1 && branches <= maxUnionTypes
@@ -615,7 +600,7 @@ func (s *EventService) paginateEvents(ctx context.Context, environments database
 }
 
 func (s *EventService) GetEventSeverityCounts(ctx context.Context, environmentID string) (types.EventSeverityCounts, error) {
-	rows, err := s.db.CountEventsBySeverity(ctx, filterValues(environmentID))
+	rows, err := s.db.CountEventsBySeverity(ctx, pagination.FilterValues(environmentID))
 	if err != nil {
 		return types.EventSeverityCounts{}, fmt.Errorf("failed to count events by severity: %w", err)
 	}
@@ -654,7 +639,7 @@ func (s *EventService) DeleteEvent(ctx context.Context, eventID string) error {
 
 // DeleteEvents deletes every event, or only those of the comma-separated environment IDs.
 func (s *EventService) DeleteEvents(ctx context.Context, environmentID string) error {
-	environments := filterValues(environmentID)
+	environments := pagination.FilterValues(environmentID)
 	var affected []string
 	err := s.db.InTx(ctx, func(tx *database.Queries) (err error) {
 		affected, err = tx.ListEventEnvironments(ctx, environments)
@@ -1022,7 +1007,7 @@ func (s *EventService) runDockerEvents(ctx context.Context, containers, images, 
 				continue
 			}
 		case <-ticker.C:
-			s.correlation.Prune()
+			s.Correlation.Prune()
 			continue
 		}
 		s.RecordDockerEvent(ctx, msg)
@@ -1044,7 +1029,7 @@ func (s *EventService) RecordDockerEvent(ctx context.Context, msg mobyEvents.Mes
 		}
 		return
 	}
-	if s.ShouldSuppressDaemonEvent(string(msg.Type), msg.Actor.ID, *req.ResourceName, msg.Actor.Attributes["com.docker.compose.project"]) {
+	if s.Correlation.ShouldSuppress(string(msg.Type), msg.Actor.ID, *req.ResourceName, msg.Actor.Attributes["com.docker.compose.project"]) {
 		s.PublishChange("0", string(msg.Type))
 		return
 	}
@@ -1158,30 +1143,6 @@ func mapDaemonEvent(msg mobyEvents.Message) (CreateEventRequest, bool) {
 	}, true
 }
 
-func (s *EventService) MarkDockerExpectation(resourceType, resourceID, resourceName string) {
-	s.correlation.MarkExpectation(resourceType, resourceID, resourceName)
-}
-
-func (s *EventService) BeginComposeSuppressionWindow(composeProject string) func() {
-	return s.correlation.BeginComposeWindow(composeProject)
-}
-
-func (s *EventService) BeginDockerResourceSuppressionWindow(resourceType, resourceID, resourceName string) func() {
-	return s.correlation.BeginResourceWindow(resourceType, resourceID, resourceName)
-}
-
-func (s *EventService) BeginDockerTypeSuppressionWindow(resourceType string) func() {
-	return s.correlation.BeginTypeWindow(resourceType)
-}
-
-func (s *EventService) SetDockerUpdatingContainers(source func() []string) {
-	s.correlation.SetUpdatingContainers(source)
-}
-
-func (s *EventService) ShouldSuppressDaemonEvent(resourceType, actorID, actorName, composeProject string) bool {
-	return s.correlation.ShouldSuppress(resourceType, actorID, actorName, composeProject)
-}
-
 func (s *EventService) correlateCreatedEvent(req CreateEventRequest) {
 	if req.ResourceType == nil || req.Metadata["source"] == "docker" {
 		return
@@ -1201,5 +1162,5 @@ func (s *EventService) correlateCreatedEvent(req CreateEventRequest) {
 	default:
 		return
 	}
-	s.correlation.MarkExpectation(*req.ResourceType, kit.FromPtr(req.ResourceID), kit.FromPtr(req.ResourceName))
+	s.Correlation.MarkExpectation(*req.ResourceType, kit.FromPtr(req.ResourceID), kit.FromPtr(req.ResourceName))
 }

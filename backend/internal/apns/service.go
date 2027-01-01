@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -22,7 +23,6 @@ import (
 	"uuid"
 
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/normalization"
@@ -92,6 +92,9 @@ const (
 	pairingTokenLifetime = 5 * time.Minute
 	maxOutboxAttempts    = 10
 	outboxBatchSize      = 50
+	outboxFinishTimeout  = 30 * time.Second
+	recipientRecheckAge  = 10 * time.Second
+	maxRecipients        = 500
 	maxTitleLen          = 120
 	maxBodyLen           = 500
 )
@@ -281,22 +284,30 @@ func (s *ApnsService) RevokeChannel(ctx context.Context) error {
 		if status != http.StatusNoContent && status != http.StatusNotFound && status != http.StatusGone {
 			return fmt.Errorf("channel revocation returned %d: %s: %w", status, strings.TrimSpace(string(respBody)), common.ErrApnsRelay)
 		}
-		if updateSettingErr := s.settings.UpdateSetting(ctx, "apnsChannelId", ""); updateSettingErr != nil {
-			return updateSettingErr
-		}
+	}
+	if err := s.resetChannel(ctx); err != nil {
+		return err
+	}
+	if channelID != "" {
 		slog.InfoContext(ctx, "Revoked push relay channel", "channelId", channelID)
 	}
 	// The next channel gets a fresh key in the configured algorithm.
-	if err := s.settings.UpdateSetting(ctx, "apnsSigningKey", ""); err != nil {
+	return s.settings.UpdateSetting(ctx, "apnsSigningKey", "")
+}
+
+func (s *ApnsService) resetChannel(ctx context.Context) error {
+	if err := s.settings.UpdateSettingWithChanges(ctx, "apnsChannelId", "", func(tx *database.Queries) error {
+		if err := tx.DeleteApnsDevices(ctx); err != nil {
+			return fmt.Errorf("failed to delete push devices: %w", err)
+		}
+		if err := tx.DeleteApnsOutbox(ctx); err != nil {
+			return fmt.Errorf("failed to clear push outbox: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Where("1 = 1").Delete(&Device{}).Error; err != nil {
-		return fmt.Errorf("failed to delete push devices: %w", err)
-	}
 	s.notifyDevicesChanged()
-	if err := s.db.WithContext(ctx).Where("1 = 1").Delete(&OutboxEntry{}).Error; err != nil {
-		return fmt.Errorf("failed to clear push outbox: %w", err)
-	}
 	return nil
 }
 
@@ -340,12 +351,12 @@ func (s *ApnsService) repairRequired(ctx context.Context) bool {
 	return err == nil && strings.HasPrefix(decrypted, "ed25519:")
 }
 
-func deviceDTO(d Device) types.ApnsDevice {
+func deviceDTO(d database.ApnsDevice) types.ApnsDevice {
 	return types.ApnsDevice{
 		ID:             d.ID,
 		Label:          d.Label,
 		Events:         d.Events,
-		EnvironmentIDs: []string(d.EnvironmentIDs),
+		EnvironmentIDs: d.EnvironmentIds,
 		CreatedAt:      d.CreatedAt,
 		LastSeenAt:     d.LastSeenAt,
 	}
@@ -353,8 +364,8 @@ func deviceDTO(d Device) types.ApnsDevice {
 
 func (s *ApnsService) Status(ctx context.Context, userID string) (types.ApnsStatus, error) {
 	enabled := s.Enabled(ctx)
-	var devices []Device
-	if err := s.db.WithContext(ctx).Where("user_id = ?", userID).Order("created_at ASC").Find(&devices).Error; err != nil {
+	devices, err := s.db.ListApnsDevices(ctx, userID)
+	if err != nil {
 		return types.ApnsStatus{}, fmt.Errorf("failed to list push devices: %w", err)
 	}
 	deviceDTOs := make([]types.ApnsDevice, 0, len(devices))
@@ -384,91 +395,73 @@ func (s *ApnsService) RegisterDevice(ctx context.Context, userID string, req typ
 			events[string(t)] = t.EnabledByDefault()
 		}
 	}
-	environmentIDs := database.StringSlice(req.EnvironmentIDs)
-	if environmentIDs == nil {
-		environmentIDs = database.StringSlice{}
-	}
 	now := time.Now()
-	var existing Device
-	err := s.db.WithContext(ctx).Where("recipient_id = ?", req.RecipientID).First(&existing).Error
-	switch {
-	case err == nil && existing.UserID != userID:
+	id := uuid.New().String()
+	device, err := s.db.RegisterApnsDevice(ctx, database.RegisterApnsDeviceParams{
+		ID:             id,
+		UserID:         userID,
+		RecipientID:    req.RecipientID,
+		Label:          req.Label,
+		Events:         events,
+		EnvironmentIds: append(database.StringSlice{}, req.EnvironmentIDs...),
+		CreatedAt:      now,
+		UpdatedAt:      new(now.UTC()),
+		LastSeenAt:     &now,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
 		return types.ApnsDevice{}, common.ErrApnsDeviceConflict
-	case err == nil:
-		updated := Device{
-			BaseModel:      existing.BaseModel,
-			UserID:         existing.UserID,
-			RecipientID:    existing.RecipientID,
-			Label:          req.Label,
-			Events:         events,
-			EnvironmentIDs: environmentIDs,
-			LastSeenAt:     new(now),
-		}
-		if updateDeviceErr := s.db.WithContext(ctx).Save(&updated).Error; updateDeviceErr != nil {
-			return types.ApnsDevice{}, fmt.Errorf("failed to update push device: %w", updateDeviceErr)
-		}
-		return deviceDTO(updated), nil
-	case !errors.Is(err, gorm.ErrRecordNotFound):
-		return types.ApnsDevice{}, fmt.Errorf("failed to load push device: %w", err)
 	}
-	device := Device{UserID: userID, RecipientID: req.RecipientID, Label: req.Label, Events: events, EnvironmentIDs: environmentIDs, LastSeenAt: &now}
-	if createDeviceErr := s.db.WithContext(ctx).Create(&device).Error; createDeviceErr != nil {
-		return types.ApnsDevice{}, fmt.Errorf("failed to register push device: %w", createDeviceErr)
+	if err != nil {
+		return types.ApnsDevice{}, fmt.Errorf("failed to register push device: %w", err)
 	}
-	s.notifyDevicesChanged()
+	if device.ID == id {
+		s.notifyDevicesChanged()
+	}
 	return deviceDTO(device), nil
-}
-
-func (s *ApnsService) device(ctx context.Context, userID, id string) (*Device, error) {
-	var device Device
-	if err := s.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID).First(&device).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, common.ErrApnsDeviceNotFound
-		}
-		return nil, fmt.Errorf("failed to load push device: %w", err)
-	}
-	return &device, nil
 }
 
 func (s *ApnsService) UpdateDevice(ctx context.Context, userID, id string, change DeviceUpdate) (types.ApnsDevice, error) {
 	if err := normalization.Normalize(&change.Request); err != nil {
 		return types.ApnsDevice{}, err
 	}
-	device, err := s.device(ctx, userID, id)
+	now := time.Now()
+	device, err := s.db.UpdateApnsDevice(ctx, database.UpdateApnsDeviceParams{
+		Label:          kit.Ternary(change.Submitted["label"], &change.Request.Label, nil),
+		Events:         kit.Ternary(change.Submitted["events"], change.Request.Events, nil),
+		EnvironmentIds: kit.Ternary(change.Submitted["environmentIds"], append(database.StringSlice{}, change.Request.EnvironmentIDs...), nil),
+		UpdatedAt:      new(now.UTC()),
+		LastSeenAt:     &now,
+		ID:             id,
+		UserID:         userID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return types.ApnsDevice{}, common.ErrApnsDeviceNotFound
+	}
 	if err != nil {
-		return types.ApnsDevice{}, err
+		return types.ApnsDevice{}, fmt.Errorf("failed to update push device: %w", err)
 	}
-	updated := Device{
-		BaseModel:      device.BaseModel,
-		UserID:         device.UserID,
-		RecipientID:    device.RecipientID,
-		Label:          kit.Ternary(change.Submitted["label"], change.Request.Label, device.Label),
-		Events:         kit.Ternary(change.Submitted["events"], change.Request.Events, device.Events),
-		EnvironmentIDs: append(database.StringSlice{}, kit.Ternary(change.Submitted["environmentIds"], change.Request.EnvironmentIDs, []string(device.EnvironmentIDs))...),
-		LastSeenAt:     new(time.Now()),
-	}
-	if saveDeviceErr := s.db.WithContext(ctx).Save(&updated).Error; saveDeviceErr != nil {
-		return types.ApnsDevice{}, fmt.Errorf("failed to update push device: %w", saveDeviceErr)
-	}
-	return deviceDTO(updated), nil
+	return deviceDTO(device), nil
 }
 
 func (s *ApnsService) DeleteDevice(ctx context.Context, userID, id string) error {
-	device, err := s.device(ctx, userID, id)
+	deleted, err := s.db.DeleteApnsDevice(ctx, database.DeleteApnsDeviceParams{ID: id, UserID: userID})
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to delete push device: %w", err)
 	}
-	if deleteDeviceErr := s.db.WithContext(ctx).Delete(device).Error; deleteDeviceErr != nil {
-		return fmt.Errorf("failed to delete push device: %w", deleteDeviceErr)
+	if deleted == 0 {
+		return common.ErrApnsDeviceNotFound
 	}
 	s.notifyDevicesChanged()
 	return nil
 }
 
 func (s *ApnsService) TestDevice(ctx context.Context, userID, id string) error {
-	device, err := s.device(ctx, userID, id)
+	recipientID, err := s.db.GetApnsRecipientID(ctx, database.GetApnsRecipientIDParams{ID: id, UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return common.ErrApnsDeviceNotFound
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to load push device: %w", err)
 	}
 	channelID, signer, err := s.EnsureChannel(ctx)
 	if err != nil {
@@ -478,7 +471,7 @@ func (s *ApnsService) TestDevice(ctx context.Context, userID, id string) error {
 		"channelId":   channelID,
 		"issuedAt":    time.Now().UTC(),
 		"nonce":       strings.ReplaceAll(uuid.New().String(), "-", ""),
-		"recipientId": device.RecipientID,
+		"recipientId": recipientID,
 	})
 	if err != nil {
 		return fmt.Errorf("failed to marshal test push: %w", err)
@@ -576,26 +569,46 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 		title, severity = "Risk score alert", "warning"
 		body = fmt.Sprintf("%s in %s", subject, environmentName)
 	}
-	envelope := types.ApnsEnvelope{
-		Version:         1,
-		EventID:         uuid.New().String(),
-		OccurredAt:      time.Now().UTC(),
-		Type:            string(eventType),
-		Severity:        severity,
-		EnvironmentID:   environmentID,
-		EnvironmentName: truncate(environmentName, 100),
-		Title:           truncate(title, maxTitleLen),
-		Body:            truncate(body, maxBodyLen),
-		Route:           route,
-		RecipientIDs:    recipients,
+	enqueue := func(tx *database.Queries) error {
+		now := time.Now().UTC()
+		for batch := range slices.Chunk(recipients, maxRecipients) {
+			eventID := uuid.New().String()
+			raw, marshalErr := json.Marshal(types.ApnsEnvelope{
+				Version:         1,
+				EventID:         eventID,
+				OccurredAt:      now,
+				Type:            string(eventType),
+				Severity:        severity,
+				EnvironmentID:   environmentID,
+				EnvironmentName: truncate(environmentName, 100),
+				Title:           truncate(title, maxTitleLen),
+				Body:            truncate(body, maxBodyLen),
+				Route:           route,
+				RecipientIDs:    batch,
+			})
+			if marshalErr != nil {
+				return fmt.Errorf("failed to marshal push envelope: %w", marshalErr)
+			}
+			if createErr := tx.CreateApnsOutboxEntry(ctx, database.CreateApnsOutboxEntryParams{
+				ID:            uuid.New().String(),
+				EventID:       eventID,
+				Envelope:      string(raw),
+				NextAttemptAt: now,
+				CreatedAt:     now,
+				UpdatedAt:     &now,
+			}); createErr != nil {
+				return fmt.Errorf("failed to enqueue push notification: %w", createErr)
+			}
+		}
+		return nil
 	}
-	raw, err := json.Marshal(envelope)
+	if len(recipients) > maxRecipients {
+		err = s.db.InTx(ctx, enqueue)
+	} else {
+		err = enqueue(s.db.Queries)
+	}
 	if err != nil {
-		return false, fmt.Errorf("failed to marshal push envelope: %w", err)
-	}
-	entry := OutboxEntry{EventID: envelope.EventID, Envelope: string(raw), NextAttemptAt: time.Now()}
-	if enqueueNotificationErr := s.db.WithContext(ctx).Create(&entry).Error; enqueueNotificationErr != nil {
-		return false, fmt.Errorf("failed to enqueue push notification: %w", enqueueNotificationErr)
+		return false, err
 	}
 	go func() {
 		if drainOutboxErr := s.DrainOutbox(s.lifecycleCtx); drainOutboxErr != nil && s.lifecycleCtx.Err() == nil {
@@ -606,8 +619,8 @@ func (s *ApnsService) Enqueue(ctx context.Context, environmentID, environmentNam
 }
 
 func (s *ApnsService) recipients(ctx context.Context, environmentID string, eventType notifications.NotificationEventType) ([]string, error) {
-	var devices []Device
-	if err := s.db.WithContext(ctx).Joins("JOIN users ON users.id = apns_devices.user_id AND users.disabled = ?", false).Find(&devices).Error; err != nil {
+	devices, err := s.db.ListApnsRecipients(ctx, false)
+	if err != nil {
 		return nil, fmt.Errorf("failed to list push devices: %w", err)
 	}
 	eligible := devices[:0]
@@ -617,7 +630,7 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		if eventType != liveActivityType && !d.Events[string(eventType)] {
 			continue
 		}
-		if len(d.EnvironmentIDs) > 0 && !slices.Contains(d.EnvironmentIDs, environmentID) {
+		if len(d.EnvironmentIds) > 0 && !slices.Contains(d.EnvironmentIds, environmentID) {
 			continue
 		}
 		eligible = append(eligible, d)
@@ -627,18 +640,17 @@ func (s *ApnsService) recipients(ctx context.Context, environmentID string, even
 		return nil, nil
 	}
 
-	db := s.db.WithContext(ctx)
-	permissions, err := roleInternal.ResolvePermissionsForUsersInDB(db, slices.Collect(maps.Keys(userIDs)))
+	permissions, err := roleInternal.ResolvePermissionsForUsersInDB(ctx, s.db.Queries, slices.Collect(maps.Keys(userIDs)))
 	if err != nil {
 		// A malformed role should only exclude the affected users.
 		permissions = make(map[string]*authz.PermissionSet, len(userIDs))
 		for id := range userIDs {
-			ps, resolveErr := s.roles.ResolveUserPermissionsInDB(ctx, db, id)
+			ps, resolveErr := roleInternal.ResolvePermissionsForUsersInDB(ctx, s.db.Queries, []string{id})
 			if resolveErr != nil {
 				slog.WarnContext(ctx, "Skipping push device: cannot resolve permissions", "userId", id, "error", resolveErr)
 				continue
 			}
-			permissions[id] = ps
+			permissions[id] = ps[id]
 		}
 	}
 
@@ -682,8 +694,8 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 	if !s.Enabled(ctx) {
 		return nil
 	}
-	var entries []OutboxEntry
-	if err := s.db.WithContext(ctx).Where("next_attempt_at <= ?", time.Now()).Order("next_attempt_at ASC").Limit(outboxBatchSize).Find(&entries).Error; err != nil {
+	entries, err := s.db.ListDueApnsOutbox(ctx, database.ListDueApnsOutboxParams{Now: time.Now().UTC(), BatchSize: outboxBatchSize})
+	if err != nil {
 		slog.ErrorContext(ctx, "Failed to load push outbox", "error", err)
 		return err
 	}
@@ -712,35 +724,52 @@ func (s *ApnsService) drainOutbox(ctx context.Context) error {
 	return nil
 }
 
-func (s *ApnsService) postEvent(ctx context.Context, raw []byte, signer *relaySigner) (int, []byte, relayResult, error) {
+func (s *ApnsService) postEvent(ctx context.Context, channelID string, raw []byte, signer *relaySigner) (int, []byte, relayResult, error) {
 	status, respBody, err := s.relayRequest(ctx, http.MethodPost, "/v1/events", raw, signer)
 	switch {
 	case err == nil && (status == http.StatusAccepted || status == http.StatusOK):
 		var parsed relayResult
 		if json.Unmarshal(respBody, &parsed) == nil && len(parsed.UnknownRecipientIDs) > 0 {
-			if deleteUnknownDevicesErr := s.db.WithContext(ctx).Where("recipient_id IN ?", parsed.UnknownRecipientIDs).Delete(&Device{}).Error; deleteUnknownDevicesErr != nil {
+			if deleteUnknownDevicesErr := s.db.DeleteApnsRecipients(ctx, parsed.UnknownRecipientIDs); deleteUnknownDevicesErr != nil {
 				slog.WarnContext(ctx, "Failed to prune stale push devices", "error", deleteUnknownDevicesErr)
 			}
 			s.notifyDevicesChanged()
 		}
 		return status, respBody, parsed, nil
 	case err == nil && status == http.StatusGone:
-		if updateSettingErr := s.settings.UpdateSetting(ctx, "apnsChannelId", ""); updateSettingErr != nil {
-			slog.WarnContext(ctx, "Failed to clear revoked push channel", "error", updateSettingErr)
+		s.channelMu.Lock()
+		defer s.channelMu.Unlock()
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxFinishTimeout)
+		defer cancel()
+		if s.settings.GetStringSetting(cleanupCtx, "apnsChannelId") != channelID {
+			break
 		}
-		if deleteInvalidDevicesErr := s.db.WithContext(ctx).Where("1 = 1").Delete(&Device{}).Error; deleteInvalidDevicesErr != nil {
-			slog.WarnContext(ctx, "Failed to remove push devices after channel revocation", "error", deleteInvalidDevicesErr)
-		}
-		s.notifyDevicesChanged()
+		err = s.resetChannel(cleanupCtx)
 	}
 	return status, respBody, relayResult{}, err
 }
 
-func (s *ApnsService) sendOutboxEntry(ctx context.Context, entry OutboxEntry, channelID string, signer *relaySigner) bool {
+func (s *ApnsService) sendOutboxEntry(ctx context.Context, entry database.ListDueApnsOutboxRow, channelID string, signer *relaySigner) bool {
 	var envelope types.ApnsEnvelope
 	if err := json.Unmarshal([]byte(entry.Envelope), &envelope); err != nil {
 		s.finishOutbox(ctx, entry, envelope, "invalid envelope: "+err.Error())
 		return false
+	}
+	if entry.Attempts > 0 || time.Since(entry.NextAttemptAt) > recipientRecheckAge {
+		recipients, err := s.recipients(ctx, envelope.EnvironmentID, notifications.NotificationEventType(envelope.Type))
+		if err != nil {
+			s.retryOutbox(ctx, entry, envelope, err.Error())
+			return false
+		}
+		allowed := make(map[string]bool, len(recipients))
+		for _, id := range recipients {
+			allowed[id] = true
+		}
+		envelope.RecipientIDs = slices.DeleteFunc(envelope.RecipientIDs, func(id string) bool { return !allowed[id] })
+		if len(envelope.RecipientIDs) == 0 {
+			s.finishOutbox(ctx, entry, envelope, "")
+			return false
+		}
 	}
 	envelope.ChannelID = channelID
 	envelope.OccurredAt = time.Now().UTC()
@@ -749,40 +778,48 @@ func (s *ApnsService) sendOutboxEntry(ctx context.Context, entry OutboxEntry, ch
 		s.finishOutbox(ctx, entry, envelope, "marshal: "+err.Error())
 		return false
 	}
-	status, respBody, _, err := s.postEvent(ctx, raw, signer)
+	status, respBody, _, err := s.postEvent(ctx, channelID, raw, signer)
 	switch {
 	case err == nil && (status == http.StatusAccepted || status == http.StatusOK):
 		s.finishOutbox(ctx, entry, envelope, "")
 	case err == nil && status == http.StatusGone:
 		s.finishOutbox(ctx, entry, envelope, "relay channel revoked; devices must pair again")
 		return true
-	case err == nil && status >= 400 && status < 500 && status != http.StatusTooManyRequests:
+	case err == nil && status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusRequestTimeout:
 		s.finishOutbox(ctx, entry, envelope, fmt.Sprintf("relay returned %d: %s", status, strings.TrimSpace(string(respBody))))
 	default:
 		reason := fmt.Sprintf("relay returned %d", status)
 		if err != nil {
 			reason = err.Error()
 		}
-		s.retryOutbox(ctx, entry, envelope, reason, min(time.Duration(1<<uint(entry.Attempts+1))*5*time.Second, 15*time.Minute))
+		s.retryOutbox(ctx, entry, envelope, reason)
 	}
 	return false
 }
 
-func (s *ApnsService) retryOutbox(ctx context.Context, entry OutboxEntry, envelope types.ApnsEnvelope, reason string, backoff time.Duration) {
-	entry.Attempts++
-	if entry.Attempts >= maxOutboxAttempts {
+func (s *ApnsService) retryOutbox(ctx context.Context, entry database.ListDueApnsOutboxRow, envelope types.ApnsEnvelope, reason string) {
+	if ctx.Err() != nil {
+		return
+	}
+	if entry.Attempts+1 >= maxOutboxAttempts {
 		s.finishOutbox(ctx, entry, envelope, "gave up after "+reason)
 		return
 	}
-	entry.NextAttemptAt = time.Now().Add(backoff)
-	entry.LastError = new(reason)
-	if err := s.db.WithContext(ctx).Save(&entry).Error; err != nil {
+	now := time.Now().UTC()
+	if err := s.db.RescheduleApnsOutboxEntry(ctx, database.RescheduleApnsOutboxEntryParams{
+		NextAttemptAt: now.Add(min(time.Duration(1<<uint(entry.Attempts+1))*5*time.Second, 15*time.Minute)),
+		LastError:     &reason,
+		UpdatedAt:     &now,
+		ID:            entry.ID,
+	}); err != nil {
 		slog.WarnContext(ctx, "Failed to reschedule push outbox entry", "error", err)
 	}
 }
 
-func (s *ApnsService) finishOutbox(ctx context.Context, entry OutboxEntry, envelope types.ApnsEnvelope, failure string) {
-	if err := s.db.WithContext(ctx).Delete(&entry).Error; err != nil {
+func (s *ApnsService) finishOutbox(ctx context.Context, entry database.ListDueApnsOutboxRow, envelope types.ApnsEnvelope, failure string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxFinishTimeout)
+	defer cancel()
+	if err := s.db.DeleteApnsOutboxEntry(ctx, entry.ID); err != nil {
 		slog.WarnContext(ctx, "Failed to delete push outbox entry", "error", err)
 	}
 	if failure == "" {

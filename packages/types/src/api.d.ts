@@ -2604,6 +2604,7 @@ export type Limit = {
 	Pids?: number;
 };
 export type ListProjectDirectoriesView = 'projects' | 'settings';
+export type ListRusticImageVersionsRegistry = 'ghcr.io' | 'docker.io';
 export type ListToolsImageVersionsRegistry = 'ghcr.io' | 'docker.io';
 export type LogPreferences = {
 	autoStart?: boolean;
@@ -5251,6 +5252,7 @@ export type Settings = {
 	pollingInterval: string;
 	githubToken: string;
 	imageEventWatcherEnabled: boolean;
+	checkUnusedImages: boolean;
 	dockerClientRefreshInterval: string;
 	eventCleanupInterval: string;
 	expiredSessionsCleanupInterval: string;
@@ -5274,6 +5276,9 @@ export type Settings = {
 	toolsImageVersion: string;
 	toolsImageAlwaysPull: boolean;
 	toolsImageRegistry: 'ghcr.io' | 'docker.io';
+	rusticImageVersion: string;
+	rusticImageAlwaysPull: boolean;
+	rusticImageRegistry: 'ghcr.io' | 'docker.io';
 	updateCheckRegistry: 'auto' | 'ghcr.io' | 'docker.io' | 'public.ecr.aws';
 	scheduledPruneEnabled: boolean;
 	scheduledPruneInterval: string;
@@ -6777,6 +6782,7 @@ export type VulnerabilityScanInsights = {
 };
 export type VulnerabilityScanResult = {
 	activityId?: string;
+	completedAt?: string;
 	duration?: number;
 	error?: string;
 	hasReport?: boolean;
@@ -6797,6 +6803,7 @@ export type VulnerabilityScanSummariesResponse = {
 	summaries: Record<string, VulnerabilityScanSummary>;
 };
 export type VulnerabilityScanSummary = {
+	completedAt?: string;
 	error?: string;
 	imageId: string;
 	scanPhase?: 'creating_container' | 'scanning_image' | 'storing_results';

@@ -28,12 +28,8 @@ func (m *Module) Service() *WebhookService {
 }
 
 func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppContext) {
-	RegisterWebhooks(api, m.Service(), appCtx)
-}
-
-func RegisterWebhooks(api huma.API, webhookService *WebhookService, appCtx handlerutil.ActivityAppContext) {
 	h := &WebhookHandler{
-		webhookService: webhookService,
+		webhookService: m.Service(),
 		appCtx:         appCtx,
 	}
 

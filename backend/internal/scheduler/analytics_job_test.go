@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -68,7 +69,7 @@ func TestAnalyticsJob_Run_OnlyReportsEnabledReleases(t *testing.T) {
 			defer server.Close()
 
 			config.Version = tt.version
-			require.NoError(t, settingsService.SetBoolSetting(ctx, "analyticsEnabled", tt.enabled))
+			require.NoError(t, settingsService.UpdateSetting(ctx, "analyticsEnabled", strconv.FormatBool(tt.enabled)))
 			job := NewAnalyticsJob(settingsService, kvService, server.Client(), &config.Config{Environment: config.AppEnvironmentProduction})
 			job.heartbeatURL = server.URL
 

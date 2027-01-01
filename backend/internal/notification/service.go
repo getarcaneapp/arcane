@@ -3,6 +3,7 @@ package notification
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -20,7 +21,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
 	"golang.org/x/sync/errgroup"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/concurrency"
@@ -233,6 +233,9 @@ func (s *NotificationService) DispatchNotification(ctx context.Context, accessTo
 		}
 		return types.NotificationDispatchResponse{}, err
 	}
+	if !env.Enabled {
+		return types.NotificationDispatchResponse{}, ErrUnauthorizedNotificationDispatch
+	}
 
 	target := NotificationTarget{
 		EnvironmentID:   env.ID,
@@ -359,23 +362,23 @@ func (s *NotificationService) deliverForTarget(ctx context.Context, target Notif
 	}
 }
 
-func (s *NotificationService) GetAllSettings(ctx context.Context) ([]NotificationSettings, error) {
-	var notificationSettings []NotificationSettings
-	if err := s.db.WithContext(ctx).Find(&notificationSettings).Error; err != nil {
+func (s *NotificationService) GetAllSettings(ctx context.Context) ([]database.NotificationSetting, error) {
+	notificationSettings, err := s.db.ListNotificationSettings(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("failed to get notification settings: %w", err)
 	}
 	return notificationSettings, nil
 }
 
-func (s *NotificationService) GetSettingsByProvider(ctx context.Context, provider notifications.NotificationProvider) (*NotificationSettings, error) {
-	var setting NotificationSettings
-	if err := s.db.WithContext(ctx).Where("provider = ?", provider).First(&setting).Error; err != nil {
+func (s *NotificationService) GetSettingsByProvider(ctx context.Context, provider notifications.NotificationProvider) (*database.NotificationSetting, error) {
+	setting, err := s.db.GetNotificationSetting(ctx, string(provider))
+	if err != nil {
 		return nil, err
 	}
 	return &setting, nil
 }
 
-func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provider notifications.NotificationProvider, enabled bool, localConfig database.JSON) (*NotificationSettings, error) {
+func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provider notifications.NotificationProvider, enabled bool, localConfig database.JSON) (*database.NotificationSetting, error) {
 	switch {
 	case provider == notifications.NotificationProviderGeneric:
 		genericConfig, decodeErr := notifications.DecodeConfig[notifications.GenericConfig](localConfig, "Generic")
@@ -410,33 +413,43 @@ func (s *NotificationService) CreateOrUpdateSettings(ctx context.Context, provid
 		}
 	}
 
-	var setting NotificationSettings
-
-	err := s.db.WithContext(ctx).Where("provider = ?", provider).First(&setting).Error
-	existingConfig := kit.Ternary(err == nil, setting.Config, database.JSON(nil))
-
-	encryptedConfig, encryptErr := encryptNotificationConfigCredentials(provider, localConfig, existingConfig)
-	if encryptErr != nil {
-		return nil, encryptErr
-	}
-	localConfig = encryptedConfig
-	if _, ok := localConfig["events"]; !ok {
-		if existingEvents, localOk := existingConfig["events"]; localOk {
-			localConfig["events"] = existingEvents
+	var setting database.NotificationSetting
+	save := func(q *database.Queries) error {
+		existing, err := q.GetNotificationConfig(ctx, string(provider))
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("failed to get notification settings: %w", err)
 		}
+
+		encryptedConfig, err := encryptNotificationConfigCredentials(provider, localConfig, existing.Config)
+		if err != nil {
+			return err
+		}
+		if _, ok := encryptedConfig["events"]; !ok {
+			if existingEvents, localOk := existing.Config["events"]; localOk {
+				encryptedConfig["events"] = existingEvents
+			}
+		}
+
+		setting, err = q.SaveNotificationSetting(ctx, database.SaveNotificationSettingParams{
+			Provider: string(provider),
+			Enabled:  &enabled,
+			Config:   encryptedConfig,
+			Now:      new(time.Now().UTC()),
+			Previous: existing.Stored,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to save notification settings: %w", err)
+		}
+		return nil
 	}
 
-	setting = NotificationSettings{
-		CreatedAt: setting.CreatedAt,
-		Config:    localConfig,
-		Provider:  provider,
-		ID:        setting.ID,
-		Enabled:   enabled,
+	err := save(s.db.Queries)
+	for errors.Is(err, sql.ErrNoRows) {
+		err = s.db.InTx(ctx, save)
 	}
-	if saveErr := s.db.WithContext(ctx).Save(&setting).Error; saveErr != nil {
-		return nil, fmt.Errorf("failed to save notification settings: %w", saveErr)
+	if err != nil {
+		return nil, err
 	}
-
 	return &setting, nil
 }
 
@@ -553,11 +566,11 @@ func cloneNotificationConfig(localConfig database.JSON) database.JSON {
 }
 
 func (s *NotificationService) DeleteSettings(ctx context.Context, provider notifications.NotificationProvider) error {
-	result := s.db.WithContext(ctx).Where("provider = ?", provider).Delete(&NotificationSettings{})
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete notification settings: %w", result.Error)
+	deleted, err := s.db.DeleteNotificationSetting(ctx, string(provider))
+	if err != nil {
+		return fmt.Errorf("failed to delete notification settings: %w", err)
 	}
-	if result.RowsAffected == 0 {
+	if deleted == 0 {
 		return common.Classify(common.ErrNotFound, fmt.Errorf("no notification settings are saved for %s", provider))
 	}
 	return nil
@@ -576,10 +589,10 @@ func (s *NotificationService) send(
 	ctx context.Context,
 	target NotificationTarget,
 	eventType notifications.NotificationEventType,
-	setting *NotificationSettings,
+	setting *database.NotificationSetting,
 	content notifications.Content,
 ) (handled bool, err error) {
-	providerAttr := attribute.String("arcane.notification.provider", string(setting.Provider))
+	providerAttr := attribute.String("arcane.notification.provider", setting.Provider)
 	ctx, span := otel.Tracer(logging.InstrumentationName).Start(ctx, "notification.send", trace.WithAttributes(
 		providerAttr,
 		attribute.String("arcane.notification.kind", string(eventType)),
@@ -596,7 +609,7 @@ func (s *NotificationService) send(
 	}()
 
 	content.AppURL = s.config.GetAppURL()
-	handled, err = notifications.Deliver(ctx, setting.Provider, setting.Config, content)
+	handled, err = notifications.Deliver(ctx, notifications.NotificationProvider(setting.Provider), setting.Config, content)
 	if handled {
 		outcomeAttr := attribute.String("arcane.notification.outcome", kit.Ternary(err == nil, "success", "failure"))
 		notificationsSent.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(providerAttr, outcomeAttr))
@@ -618,12 +631,12 @@ func (s *NotificationService) notifyEnabledProviders(
 		return 0, fmt.Errorf("failed to get notification settings: %w", err)
 	}
 
-	eligible := make([]NotificationSettings, 0, len(notificationSettings))
+	eligible := make([]database.NotificationSetting, 0, len(notificationSettings))
 	for _, setting := range notificationSettings {
-		if progress != nil && progress.failed != nil && !progress.failed[setting.Provider] {
+		if progress != nil && progress.failed != nil && !progress.failed[notifications.NotificationProvider(setting.Provider)] {
 			continue
 		}
-		if setting.Enabled && s.isEventEnabled(setting.Config, eventType) {
+		if kit.FromPtr(setting.Enabled) && s.isEventEnabled(setting.Config, eventType) {
 			eligible = append(eligible, setting)
 		}
 	}
@@ -656,7 +669,7 @@ func (s *NotificationService) notifyEnabledProviders(
 			continue
 		}
 
-		providerName := string(setting.Provider)
+		providerName := setting.Provider
 		req := eventInternal.CreateEventRequest{
 			Type:          eventInternal.EventTypeNotificationSend,
 			Severity:      eventInternal.EventSeveritySuccess,
@@ -673,7 +686,7 @@ func (s *NotificationService) notifyEnabledProviders(
 			delivered++
 		} else {
 			if progress != nil {
-				progress.failed[setting.Provider] = true
+				progress.failed[notifications.NotificationProvider(setting.Provider)] = true
 			}
 			msg := sendErrs[i].Error()
 			errs = append(errs, fmt.Sprintf("%s: %s", providerName, msg))
@@ -1124,7 +1137,7 @@ func normalizeNotificationTestType(raw string) (string, notifications.Notificati
 
 func (s *NotificationService) TestNotification(ctx context.Context, provider notifications.NotificationProvider, testType string) (string, error) {
 	setting, err := s.GetSettingsByProvider(ctx, provider)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", common.Classify(common.ErrBadRequest, fmt.Errorf("please save your %s settings before testing", provider))
 	}
 	if err != nil {
@@ -1137,8 +1150,8 @@ func (s *NotificationService) TestNotification(ctx context.Context, provider not
 
 	var warning string
 	switch {
-	case !setting.Enabled:
-		warning = fmt.Sprintf("%s is disabled, so real notifications will not send", setting.Provider)
+	case !kit.FromPtr(setting.Enabled):
+		warning = setting.Provider + " is disabled, so real notifications will not send"
 	case eventType != "" && !s.isEventEnabled(setting.Config, eventType):
 		warning = fmt.Sprintf("%s events are disabled for %s, so real notifications will not send", eventType, setting.Provider)
 	case eventType == "" && !slices.ContainsFunc(notifications.AllNotificationEventTypes, func(candidate notifications.NotificationEventType) bool {
