@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -187,69 +186,36 @@ func TestApplyRecoveredEnvironmentRenamesLegacyKeys(t *testing.T) {
 	}, result)
 }
 
-func TestPrepareUpgradeImage(t *testing.T) {
+func TestPullUpgradeImageReusesManagerPull(t *testing.T) {
 	const (
 		selected = "registry.example.com/private/manager:latest"
 		frozen   = "registry.example.com/private/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-		imageID  = "sha256:local"
 	)
-	for _, tt := range []struct {
-		name, ref, expectedID string
-		wantPull, wantTag     bool
-	}{
-		{name: "self-upgrade uses the local image", ref: selected, expectedID: imageID},
-		{name: "self-upgrade tags the local digest", ref: frozen, expectedID: imageID, wantTag: true},
-		{name: "rejects a changed tag", ref: selected, expectedID: "sha256:other"},
-		{name: "rejects a changed digest before tagging", ref: frozen, expectedID: "sha256:other"},
-		{name: "CLI pulls the selected image", ref: selected, wantPull: true},
-		{name: "CLI pulls and tags the digest", ref: frozen, wantPull: true, wantTag: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(selfcontainer.UpgradeImageIDEnv, tt.expectedID)
-			var pulled, tagged atomic.Bool
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch {
-				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/images/create"):
-					pulled.Store(true)
-					if !tt.wantPull {
-						http.Error(w, "pull access denied", http.StatusUnauthorized)
-						return
-					}
-					w.Header().Set("Content-Type", "application/json")
-					_, err := w.Write([]byte(`{"status":"Downloaded"}`))
-					assert.NoError(t, err)
-				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/images/"+frozen+"/tag"):
-					assert.Equal(t, "registry.example.com/private/manager", r.URL.Query().Get("repo"))
-					assert.Equal(t, "latest", r.URL.Query().Get("tag"))
-					tagged.Store(true)
-					w.WriteHeader(http.StatusCreated)
-				case r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/images/"+tt.ref+"/json") ||
-					tagged.Load() && strings.HasSuffix(r.URL.Path, "/images/"+selected+"/json")):
-					w.Header().Set("Content-Type", "application/json")
-					_, err := w.Write([]byte(`{"Id":"` + imageID + `"}`))
-					assert.NoError(t, err)
-				default:
-					http.NotFound(w, r)
-				}
-			}))
-			t.Cleanup(server.Close)
-			dockerClient, err := mobyClient.New(
-				mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
-				mobyClient.WithAPIVersion("1.41"),
-			)
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = dockerClient.Close() })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/images/create"):
+			http.Error(w, "pull access denied", http.StatusNotFound)
+		case strings.HasSuffix(r.URL.Path, "/tag"):
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, err := w.Write([]byte(`{"Id":"sha256:local"}`))
+			assert.NoError(t, err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+		mobyClient.WithAPIVersion("1.41"),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = dockerClient.Close() })
 
-			got, err := prepareUpgradeImage(t.Context(), dockerClient, tt.ref, selected)
-			require.Equal(t, tt.wantPull, pulled.Load())
-			require.Equal(t, tt.wantTag, tagged.Load())
-			if tt.expectedID == "sha256:other" {
-				require.ErrorContains(t, err, "expected "+tt.expectedID)
-				require.Empty(t, got)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, imageID, got)
-		})
+	for _, imageToPull := range []string{selected, frozen} {
+		t.Setenv(selfcontainer.UpgradeImagePulledEnv, "")
+		require.ErrorContains(t, pullUpgradeImage(t.Context(), dockerClient, imageToPull, selected), "pull access denied")
+
+		t.Setenv(selfcontainer.UpgradeImagePulledEnv, "true")
+		require.NoError(t, pullUpgradeImage(t.Context(), dockerClient, imageToPull, selected))
 	}
 }

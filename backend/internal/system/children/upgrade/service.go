@@ -481,16 +481,6 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		return "", fmt.Errorf("pull upgrader image: %w", pullErr)
 	}
 	slog.InfoContext(ctx, "Upgrader image pulled successfully", "image", prepared.pullImage)
-	// Pin the helper to the local image and let it reuse the pull without registry credentials.
-	pulled, err := s.dockerService.Call(ctx, dockerInternal.TimeoutImage, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
-		return cli.ImageInspect(ctx, prepared.pullImage)
-	})
-	if err != nil {
-		return "", fmt.Errorf("inspect pulled upgrader image: %w", err)
-	}
-	if pulled.ID == "" {
-		return "", fmt.Errorf("missing image ID for pulled upgrader image %s", prepared.pullImage)
-	}
 	if prepared.saveCompose != nil {
 		prepared.saveCompose(ctx)
 	}
@@ -522,7 +512,8 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	if err != nil {
 		return "", fmt.Errorf("resolve upgrader docker runtime: %w", err)
 	}
-	containerEnv = append(containerEnv, selfcontainer.UpgradeImageIDEnv+"="+pulled.ID)
+	// The upgrader has no registry credentials, so it must reuse the image pulled above.
+	containerEnv = append(containerEnv, selfcontainer.UpgradeImagePulledEnv+"=true")
 
 	upgradeCmd := []string{prepared.binaryPath, "upgrade", "--container", prepared.containerName}
 	if prepared.targetImage != "" {
@@ -547,7 +538,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
-				Image: pulled.ID,
+				Image: prepared.pullImage,
 				Cmd:   upgradeCmd,
 				// Root for the Docker socket; Windows images already run as ContainerAdministrator.
 				User: kit.Ternary(strings.EqualFold(prepared.current.Platform, "windows"), "", "0:0"),

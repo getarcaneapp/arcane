@@ -28,8 +28,8 @@ const (
 	LabelArcaneUpgrader   = "com.getarcaneapp.arcane.upgrader"
 	UpgraderAlias         = "arcane-upgrader"
 	TrivyAlias            = "arcane-trivy"
-	// UpgradeImageIDEnv identifies the image the manager already pulled for self-upgrade.
-	UpgradeImageIDEnv = "ARCANE_UPGRADE_IMAGE_ID"
+	// UpgradeImagePulledEnv tells the upgrader that the manager already pulled the target image.
+	UpgradeImagePulledEnv = "ARCANE_UPGRADE_IMAGE_PULLED"
 )
 
 // HelperNetworking gives a helper container a stable alias on its user-defined
