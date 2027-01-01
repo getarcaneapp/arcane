@@ -49,13 +49,14 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 	if err != nil {
 		return "", fmt.Errorf("failed to load existing syncs: %w", err)
 	}
-	// Keyed by directory, so renaming a compose file keeps its project.
-	children := make(map[string]database.GitOpsSync)
+	var children []database.GitOpsSync
+	childrenByDir := make(map[string]database.GitOpsSync)
 	claimed := make(map[string]bool)
 	for _, record := range records {
 		composePath := repositoryPath(record.ComposePath)
 		if kit.FromPtr(record.ParentSyncID) == parent.ID {
-			children[path.Dir(composePath)] = record
+			children = append(children, record)
+			childrenByDir[path.Dir(composePath)] = record
 		} else {
 			claimed[composePath] = true
 		}
@@ -64,17 +65,16 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 	found := len(stacks)
 	// A stack stays with the sync that first delivered it; one that never did gives way.
 	stacks = slices.DeleteFunc(stacks, func(stack discoveredStack) bool {
-		return claimed[stack.composePath] && children[path.Dir(stack.composePath)].LastSyncCommit == nil
+		return claimed[stack.composePath] && childrenByDir[path.Dir(stack.composePath)].LastSyncCommit == nil
 	})
+
+	matched, unmatched := matchDiscoveredSyncs(stacks, children, parent.TargetType)
 
 	var created, synced, unchanged, removed int
 	var failures []string
 	retry := false
 	// Removed first, so a stack that moved can reuse its ports.
-	for dir, child := range children {
-		if slices.ContainsFunc(stacks, func(stack discoveredStack) bool { return path.Dir(stack.composePath) == dir }) {
-			continue
-		}
+	for _, child := range unmatched {
 		if replay {
 			// The pinned revision can be older than a run that finished since, so a stack missing from it may be new.
 			failures = append(failures, fmt.Sprintf("remove %s: left for the next run", child.Name))
@@ -92,11 +92,12 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 		}
 		removed++
 	}
-	for _, stack := range stacks {
+	for i, stack := range stacks {
 		if stopErr := s.stillDiscovering(ctx, parent); stopErr != nil {
 			return "", stopErr
 		}
-		child, exists := children[path.Dir(stack.composePath)]
+		child := matched[i]
+		exists := child.ID != ""
 		if saveErr := s.saveDiscoveredSync(ctx, parent, &child, stack); saveErr != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", stack.syncName, saveErr))
 			continue
@@ -139,6 +140,50 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 		return summary, err
 	}
 	return summary, nil
+}
+
+// matchDiscoveredSyncs pairs discovered stacks with existing child syncs.
+// Exact directory matches win first (preserving compose-file renames in place); remaining stacks
+// rebind to a unique unmatched child with the same project name and target type so moving stacks
+// under a new directory or changing discoverPath keeps the existing sync and project binding.
+func matchDiscoveredSyncs(stacks []discoveredStack, children []database.GitOpsSync, targetType string) ([]database.GitOpsSync, []database.GitOpsSync) {
+	matched := make([]database.GitOpsSync, len(stacks))
+	used := make([]bool, len(children))
+
+	dirIndex := make(map[string]int, len(children))
+	for i, child := range children {
+		dirIndex[path.Dir(repositoryPath(child.ComposePath))] = i
+	}
+	for i, stack := range stacks {
+		if childIdx, ok := dirIndex[path.Dir(stack.composePath)]; ok && !used[childIdx] {
+			matched[i] = children[childIdx]
+			used[childIdx] = true
+		}
+	}
+
+	byProject := make(map[string][]int)
+	for i, child := range children {
+		if !used[i] && child.TargetType == targetType && child.ProjectName != "" {
+			byProject[child.ProjectName] = append(byProject[child.ProjectName], i)
+		}
+	}
+	for i, stack := range stacks {
+		if matched[i].ID != "" {
+			continue
+		}
+		if candidates := byProject[stack.projectName]; len(candidates) == 1 && !used[candidates[0]] {
+			matched[i] = children[candidates[0]]
+			used[candidates[0]] = true
+		}
+	}
+
+	var unmatched []database.GitOpsSync
+	for i, child := range children {
+		if !used[i] {
+			unmatched = append(unmatched, child)
+		}
+	}
+	return matched, unmatched
 }
 
 // stillDiscovering stops a run whose sync was deleted, because its stacks no longer belong to it.

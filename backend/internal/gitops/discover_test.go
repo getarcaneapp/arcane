@@ -442,3 +442,183 @@ func TestGitOpsDiscover_KeepsProjectsItDoesNotOwn(t *testing.T) {
 	assert.Nil(t, project.GitOpsManagedBy)
 	assert.FileExists(t, filepath.Join(project.Path, "compose.yaml"))
 }
+
+func TestMatchDiscoveredSyncs(t *testing.T) {
+	t.Run("exact directory wins and moved stack rebinds by unique project name", func(t *testing.T) {
+		children := []database.GitOpsSync{
+			{ID: "sync-in-place", ComposePath: "app-a/compose.yaml", ProjectName: "app-a", TargetType: "project"},
+			{ID: "sync-moved", ComposePath: "traefik/compose.yaml", ProjectName: "traefik", TargetType: "project"},
+			{ID: "sync-removed", ComposePath: "old-app/compose.yaml", ProjectName: "old-app", TargetType: "project"},
+		}
+		stacks := []discoveredStack{
+			{composePath: "app-a/docker-compose.yml", syncName: "nas/app-a", projectName: "app-a"},
+			{composePath: "nas-daten/traefik/compose.yaml", syncName: "nas/traefik", projectName: "traefik"},
+			{composePath: "nas-daten/new-app/compose.yaml", syncName: "nas/new-app", projectName: "new-app"},
+		}
+
+		matched, unmatched := matchDiscoveredSyncs(stacks, children, "project")
+		require.Len(t, matched, 3)
+		assert.Equal(t, "sync-in-place", matched[0].ID)
+		assert.Equal(t, "sync-moved", matched[1].ID)
+		assert.Empty(t, matched[2].ID)
+		require.Len(t, unmatched, 1)
+		assert.Equal(t, "sync-removed", unmatched[0].ID)
+	})
+
+	t.Run("refuses ambiguous project name or mismatched target type", func(t *testing.T) {
+		children := []database.GitOpsSync{
+			{ID: "dup-1", ComposePath: "a/dup/compose.yaml", ProjectName: "dup", TargetType: "project"},
+			{ID: "dup-2", ComposePath: "b/dup/compose.yaml", ProjectName: "dup", TargetType: "project"},
+			{ID: "swarm-1", ComposePath: "svc/compose.yaml", ProjectName: "svc", TargetType: "swarm_stack"},
+		}
+		stacks := []discoveredStack{
+			{composePath: "nas/dup/compose.yaml", syncName: "nas/dup", projectName: "dup"},
+			{composePath: "nas/svc/compose.yaml", syncName: "nas/svc", projectName: "svc"},
+		}
+
+		matched, unmatched := matchDiscoveredSyncs(stacks, children, "project")
+		require.Len(t, matched, 2)
+		assert.Empty(t, matched[0].ID)
+		assert.Empty(t, matched[1].ID)
+		assert.Len(t, unmatched, 3)
+	})
+}
+
+func TestGitOpsDiscover_RebindsMovedStacksOnDiscoverPathChange(t *testing.T) {
+	ctx := t.Context()
+	const appCompose = "services:\n  web:\n    image: nginx:1.27-alpine\n"
+	const traefikCompose = "name: traefik_net\nservices:\n  traefik:\n    image: traefik:v3.8.3\n"
+	const wgCompose = "services:\n  wg:\n    image: alpine:latest\n"
+
+	env, repoDir, repo := setupDiscoverTest(t, map[string]string{
+		"app-a/compose.yaml":       appCompose,
+		"traefik/compose.yaml":     traefikCompose,
+		"wgdashboard/compose.yaml": wgCompose,
+	})
+
+	parent, err := env.service.CreateSync(ctx, "0", SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:           "homelab",
+			Mode:           types.GitOpsSyncModeDiscover,
+			RepositoryID:   "repo-monorepo",
+			Branch:         "main",
+			SyncDirectory:  true,
+			RedeployPolicy: types.GitOpsRedeployPolicyNever,
+			DiscoverPrune:  false,
+		},
+		Submitted: map[string]bool{
+			"syncDirectory":  true,
+			"redeployPolicy": true,
+			"discoverPrune":  true,
+		},
+		Actor: types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "success", kit.FromPtr(parent.LastSyncStatus))
+
+	initialChildren, err := env.db.ListDiscoveredGitOpsSyncs(ctx, &parent.ID)
+	require.NoError(t, err)
+	require.Len(t, initialChildren, 3)
+	childByProject := make(map[string]database.GitOpsSync, len(initialChildren))
+	for _, c := range initialChildren {
+		childByProject[c.ProjectName] = c
+	}
+	appAOrig := childByProject["app-a"]
+	traefikOrig := childByProject["traefik"]
+	wgOrig := childByProject["wgdashboard"]
+	require.NotEmpty(t, kit.FromPtr(appAOrig.ProjectID))
+	require.NotEmpty(t, kit.FromPtr(traefikOrig.ProjectID))
+	require.NotEmpty(t, kit.FromPtr(wgOrig.ProjectID))
+
+	// Move NAS stacks under nas-daten/ and wgdashboard under rpi1/, then update parent name and discoverPath.
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"nas-daten/app-a/compose.yaml":   appCompose,
+		"nas-daten/traefik/compose.yaml": traefikCompose,
+		"rpi1/wgdashboard/compose.yaml":  wgCompose,
+	}, []string{
+		"app-a/compose.yaml",
+		"traefik/compose.yaml",
+		"wgdashboard/compose.yaml",
+	}, "reorganize stacks by host")
+
+	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{
+		Request: types.GitOpsSync{
+			Name:         "nas-daten",
+			DiscoverPath: "nas-daten",
+		},
+		Submitted: map[string]bool{
+			"name":         true,
+			"discoverPath": true,
+		},
+		Actor: types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	res, err := env.service.PerformSync(ctx, SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        parent.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, res.Success)
+	assert.Contains(t, res.Message, "0 created, 2 synced, 0 unchanged, 1 removed")
+
+	reboundAppA := env.reload(t, appAOrig.ID)
+	assert.Equal(t, "nas-daten/app-a/compose.yaml", reboundAppA.ComposePath)
+	assert.Equal(t, "nas-daten/app-a", reboundAppA.Name)
+	assert.Equal(t, appAOrig.ProjectID, reboundAppA.ProjectID)
+	assert.Equal(t, "success", kit.FromPtr(reboundAppA.LastSyncStatus))
+
+	reboundTraefik := env.reload(t, traefikOrig.ID)
+	assert.Equal(t, "nas-daten/traefik/compose.yaml", reboundTraefik.ComposePath)
+	assert.Equal(t, "nas-daten/traefik", reboundTraefik.Name)
+	assert.Equal(t, traefikOrig.ProjectID, reboundTraefik.ProjectID)
+	assert.Equal(t, "success", kit.FromPtr(reboundTraefik.LastSyncStatus))
+
+	traefikProject, err := env.db.GetProject(ctx, kit.FromPtr(traefikOrig.ProjectID))
+	require.NoError(t, err)
+	assert.Equal(t, traefikOrig.ID, kit.FromPtr(traefikProject.GitOpsManagedBy))
+
+	wgProject, err := env.db.GetProject(ctx, kit.FromPtr(wgOrig.ProjectID))
+	require.NoError(t, err)
+	assert.Nil(t, wgProject.GitOpsManagedBy)
+
+	// Re-rooting again with discoverPrune=true must still rebind rather than destroying moved projects.
+	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{
+		Request: types.GitOpsSync{
+			DiscoverPath:  "hosts/nas",
+			DiscoverPrune: true,
+		},
+		Submitted: map[string]bool{
+			"discoverPath":  true,
+			"discoverPrune": true,
+		},
+		Actor: types.SystemUser,
+	})
+	require.NoError(t, err)
+
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"hosts/nas/app-a/compose.yaml":   appCompose,
+		"hosts/nas/traefik/compose.yaml": traefikCompose,
+	}, []string{
+		"nas-daten/app-a/compose.yaml",
+		"nas-daten/traefik/compose.yaml",
+	}, "move nas stacks under hosts/nas")
+
+	res, err = env.service.PerformSync(ctx, SyncRequest{
+		EnvironmentID: "0",
+		SyncID:        parent.ID,
+		Actor:         types.SystemUser,
+	})
+	require.NoError(t, err)
+	assert.True(t, res.Success)
+	assert.Contains(t, res.Message, "0 created, 2 synced, 0 unchanged, 0 removed")
+
+	reboundAppA = env.reload(t, appAOrig.ID)
+	assert.Equal(t, "hosts/nas/app-a/compose.yaml", reboundAppA.ComposePath)
+	assert.Equal(t, appAOrig.ProjectID, reboundAppA.ProjectID)
+
+	reboundTraefik = env.reload(t, traefikOrig.ID)
+	assert.Equal(t, "hosts/nas/traefik/compose.yaml", reboundTraefik.ComposePath)
+	assert.Equal(t, traefikOrig.ProjectID, reboundTraefik.ProjectID)
+}
