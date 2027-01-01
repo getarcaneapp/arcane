@@ -556,7 +556,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 				// Windows only mounts the engine named pipe under process isolation.
 				Isolation: kit.FromPtr(prepared.current.HostConfig).Isolation,
 			},
-			NetworkingConfig: selfcontainer.UpgraderNetworking(networkMode),
+			NetworkingConfig: selfcontainer.HelperNetworking(networkMode, selfcontainer.UpgraderAlias),
 			Name:             upgraderName,
 		})
 	})
