@@ -6748,9 +6748,12 @@ export type VolumeWorkspaceUpdateManifest = {
 export type Vulnerability = {
 	class?: string;
 	cvss?: CVSSInfo;
+	cweIds?: string[];
 	description?: string;
+	epss?: number;
 	fixedVersion?: string;
 	installedVersion: string;
+	knownExploited?: boolean;
 	lastModifiedDate?: string;
 	pkgName: string;
 	publishedDate?: string;
@@ -6827,15 +6830,18 @@ export type VulnerabilitySeveritySummary = {
 export type VulnerabilityWithImage = {
 	class?: string;
 	cvss?: CVSSInfo;
+	cweIds?: string[];
 	description?: string;
 	environmentId?: string;
 	environmentName?: string;
+	epss?: number;
 	fixedVersion?: string;
 	ignoreId?: string;
 	ignored?: boolean;
 	imageId: string;
 	imageName: string;
 	installedVersion: string;
+	knownExploited?: boolean;
 	lastModifiedDate?: string;
 	pkgName: string;
 	publishedDate?: string;
