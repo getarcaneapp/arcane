@@ -1,5 +1,6 @@
+# syntax=docker/dockerfile:1
 ARG ARCANE_RUNTIME_BASE_IMAGE=ghcr.io/getarcaneapp/base:distroless
-FROM ${ARCANE_RUNTIME_BASE_IMAGE}
+FROM ${ARCANE_RUNTIME_BASE_IMAGE} AS agent-linux
 
 ARG TARGETPLATFORM
 
@@ -16,3 +17,22 @@ USER 0:0
 VOLUME ["/app/data"]
 
 CMD ["./arcane-agent"]
+
+FROM mcr.microsoft.com/windows/nanoserver:ltsc2022 AS agent-windows
+
+ARG TARGETPLATFORM
+
+WORKDIR /app
+
+COPY ${TARGETPLATFORM}/arcane-agent.exe ./arcane-agent.exe
+
+ENV ARCANE_ENVIRONMENT=production \
+    ARCANE_IN_CONTAINER=true \
+    ARCANE_AGENT=true \
+    DOCKER_HOST=npipe:////./pipe/docker_engine
+
+USER ContainerAdministrator
+
+CMD ["C:\\app\\arcane-agent.exe"]
+
+FROM agent-${TARGETOS}
