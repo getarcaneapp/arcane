@@ -2172,8 +2172,9 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 					State:  mobyContainer.StateRunning,
 					Status: "Up 30 seconds",
 					Labels: map[string]string{
-						api.ProjectLabel: "foo",
-						api.ServiceLabel: "app",
+						api.ProjectLabel:    "foo",
+						api.ServiceLabel:    "app",
+						api.ConfigHashLabel: "app-hash",
 					},
 				},
 			},
@@ -5659,6 +5660,7 @@ func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
 			runtimeLabels := map[string]string{
 				"com.docker.compose.project": "scheduled-project",
 				"com.docker.compose.service": "web",
+				api.ConfigHashLabel:          "web-hash",
 				api.WorkingDirLabel:          path,
 				labels.LabelUpdateStrategy:   "auto",
 			}

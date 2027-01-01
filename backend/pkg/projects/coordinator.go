@@ -242,7 +242,9 @@ func SelectServices(model *composeTypes.Project, services []string, options ...c
 	return selected.WithoutUnnecessaryResources(), nil
 }
 
-func NamespaceDependents(model *composeTypes.Project, services []string) []string {
+// NamespaceDependents returns the services to recreate along with the given ones. A podman-compose container counts
+// for every dependency it has, because Podman ties it to their current containers.
+func NamespaceDependents(model *composeTypes.Project, services []string, podmanCompose map[string]bool) []string {
 	if model == nil {
 		return nil
 	}
@@ -268,7 +270,7 @@ func NamespaceDependents(model *composeTypes.Project, services []string) []strin
 			dependents[ref] = append(dependents[ref], name)
 		}
 		for ref, dep := range svc.DependsOn {
-			if dep.Restart {
+			if dep.Restart || podmanCompose[name] {
 				dependents[ref] = append(dependents[ref], name)
 			}
 		}

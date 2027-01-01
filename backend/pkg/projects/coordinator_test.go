@@ -8,6 +8,7 @@ import (
 	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
+	"github.com/docker/compose/v5/pkg/api"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
@@ -23,8 +24,17 @@ func TestNamespaceDependents(t *testing.T) {
 		disabled composeTypes.Services
 		profiles []string
 		services []string
+		podman   map[string]bool
 		want     []string
 	}{
+		{
+			name:     "podman-compose containers follow plain depends_on",
+			enabled:  composeTypes.Services{"a": {Name: "a"}},
+			disabled: composeTypes.Services{"b": {Name: "b", DependsOn: composeTypes.DependsOnConfig{"a": {}}}, "c": {Name: "c", DependsOn: composeTypes.DependsOnConfig{"a": {}}}},
+			services: []string{"a"},
+			podman:   map[string]bool{"a": true, "b": true},
+			want:     []string{"b"},
+		},
 		{
 			name:     "transitive network_mode chain",
 			enabled:  composeTypes.Services{"a": {Name: "a"}},
@@ -84,7 +94,7 @@ func TestNamespaceDependents(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			model := &composeTypes.Project{Services: tt.enabled, DisabledServices: tt.disabled, Profiles: tt.profiles}
-			assert.Equal(t, tt.want, NamespaceDependents(model, tt.services))
+			assert.Equal(t, tt.want, NamespaceDependents(model, tt.services, tt.podman))
 		})
 	}
 }
@@ -143,7 +153,7 @@ func TestCoordinatorUpdateServicesScopesDependents(t *testing.T) {
 		Up: func(ctx context.Context, opts types.ComposeUpOptions) error {
 			env, err := ParseComposeEnvOptions(ctx, opts.Project.WorkingDir, EnvMap(opts.Project.Environment))
 			require.NoError(t, err)
-			assert.False(t, composeUpOptions(opts, 0, env).Create.RemoveOrphans)
+			assert.False(t, composeUpOptions(opts, 0, env, api.RecreateDiverged).Create.RemoveOrphans)
 			upped = opts.Services
 			selectedNames = opts.Project.ServiceNames()
 			upPolicies = map[string]string{"app": opts.Project.Services["app"].PullPolicy, "pinned": opts.Project.Services["pinned"].PullPolicy}

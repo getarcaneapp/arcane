@@ -61,8 +61,38 @@ func openCompose(ctx context.Context, config ClientConfig) (context.Context, *Cl
 	}, nil
 }
 
+// PodmanComposeServices returns the services that still have a container podman-compose created.
+func PodmanComposeServices(containers []api.ContainerSummary) map[string]bool {
+	services := map[string]bool{}
+	for _, ctr := range containers {
+		if ctr.Labels[podmanComposeConfigHashLabel] != "" && ctr.Labels[api.OneoffLabel] != "True" {
+			services[ctr.Service] = true
+		}
+	}
+	return services
+}
+
+// recreateDependencies keeps the dependencies of a partial deploy when podman-compose created any container:
+// it records no hash Compose can compare, so Compose would replace them all.
+func (c *Client) recreateDependencies(ctx context.Context, projectName string) (string, error) {
+	containers, err := c.svc.Ps(ctx, projectName, api.PsOptions{All: true})
+	return kit.Ternary(len(PodmanComposeServices(containers)) > 0, api.RecreateNever, api.RecreateDiverged), err
+}
+
 func ComposeRestart(ctx context.Context, target types.ComposeTarget) error {
-	composeCtx, c, done, err := openCompose(ctx, ClientConfig{DockerHost: target.DockerHost})
+	containers, err := ComposePs(ctx, types.ComposePsOptions{
+		Project:    target.Project,
+		DockerHost: target.DockerHost,
+		All:        true,
+	})
+	if err != nil {
+		return err
+	}
+	composeCtx, c, done, err := openCompose(ctx, ClientConfig{
+		DockerHost: target.DockerHost,
+		// Podman refuses to restart a container while one it requires is down.
+		MaxConcurrency: kit.Ternary(len(PodmanComposeServices(containers)) > 0, 1, 0),
+	})
 	if err != nil {
 		return err
 	}
@@ -156,7 +186,11 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	if err != nil {
 		return err
 	}
-	if upErr := c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts)); upErr != nil {
+	recreateDependencies, err := c.recreateDependencies(composeCtx, selected.Name)
+	if err != nil {
+		return err
+	}
+	if upErr := c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts, recreateDependencies)); upErr != nil {
 		return upErr
 	}
 	return c.waitForServices(composeCtx, selected, waitTimeout)
@@ -236,20 +270,24 @@ func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
 	if err != nil {
 		return err
 	}
+	recreateDependencies, err := c.recreateDependencies(composeCtx, selected.Name)
+	if err != nil {
+		return err
+	}
 	return c.svc.Create(composeCtx, selected, api.CreateOptions{
 		Services:             opts.Services,
 		Recreate:             api.RecreateForce,
-		RecreateDependencies: api.RecreateDiverged,
+		RecreateDependencies: recreateDependencies,
 		Inherit:              true,
 	})
 }
 
-func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, envOpts ComposeEnvOptions) api.UpOptions {
+func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, envOpts ComposeEnvOptions, recreateDependencies string) api.UpOptions {
 	return api.UpOptions{
 		Create: api.CreateOptions{
 			Services:             opts.Services,
 			Recreate:             kit.Ternary(opts.ForceRecreate, api.RecreateForce, api.RecreateDiverged),
-			RecreateDependencies: api.RecreateDiverged,
+			RecreateDependencies: recreateDependencies,
 			Inherit:              true,
 			// A caller opt-in (or GitOps-forced true) still wins over COMPOSE_REMOVE_ORPHANS.
 			RemoveOrphans: opts.RemoveOrphans || envOpts.RemoveOrphans,

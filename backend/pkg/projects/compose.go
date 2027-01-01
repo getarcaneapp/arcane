@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +19,8 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
 
+	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyRegistry "github.com/moby/moby/api/types/registry"
 	mobyClient "github.com/moby/moby/client"
 
@@ -54,6 +58,11 @@ type (
 		apiClient mobyClient.APIClient
 	}
 
+	// podmanComposeAPIClient lets Compose manage containers podman-compose created as if it had created them itself.
+	podmanComposeAPIClient struct {
+		mobyClient.APIClient
+	}
+
 	// writerConsumer is locked because compose streams several containers into one consumer.
 	writerConsumer struct {
 		out            io.Writer
@@ -63,10 +72,17 @@ type (
 )
 
 const (
-	stderrLogLinePrefix = "[STDERR] "
+	stderrLogLinePrefix          = "[STDERR] "
+	podmanComposeConfigHashLabel = "io.podman.compose.config-hash"
+	podmanComposeProjectLabel    = "io.podman.compose.project"
+	podmanComposeServiceLabel    = "io.podman.compose.service"
+	podmanReplacedSuffix         = "_replaced"
 )
 
-var plainComposeClientCache atomic.Pointer[plainComposeClientEntry]
+var (
+	plainComposeClientCache atomic.Pointer[plainComposeClientEntry]
+	podmanComposeOneOffName = regexp.MustCompile(`([_-]tmp\d+|` + podmanReplacedSuffix + `)$`)
+)
 
 func NewClient(ctx context.Context, config ClientConfig) (*Client, error) {
 	cli, err := command.NewDockerCli()
@@ -88,7 +104,7 @@ func NewClient(ctx context.Context, config ClientConfig) (*Client, error) {
 
 	composeCLI := wrapDockerCLIWithInspectCompatibility(cli)
 	if config.LogStream != nil {
-		composeCLI = wrapDockerCLIWithLogsDemux(cli, *config.LogStream)
+		composeCLI = wrapDockerCLIWithLogsDemux(composeCLI, *config.LogStream)
 	}
 
 	var logWriter io.WriteCloser
@@ -189,8 +205,136 @@ func wrapDockerCLIWithInspectCompatibility(cli command.Cli) command.Cli {
 
 	return &inspectCompatibleDockerCli{
 		Cli:       cli,
-		apiClient: compat.WrapDockerAPIClientForInspectCompatibility(cli.Client()),
+		apiClient: &podmanComposeAPIClient{APIClient: compat.WrapDockerAPIClientForInspectCompatibility(cli.Client())},
 	}
+}
+
+// ContainerList matches Compose's config-hash and one-off filters here because podman-compose sets neither label.
+func (c *podmanComposeAPIClient) ContainerList(ctx context.Context, options mobyClient.ContainerListOptions) (mobyClient.ContainerListResult, error) {
+	if !options.Filters["label"][api.ConfigHashLabel] {
+		return c.APIClient.ContainerList(ctx, options)
+	}
+	notOneOff := api.OneoffLabel + "=False"
+	filters := options.Filters.Clone()
+	delete(filters["label"], api.ConfigHashLabel)
+	delete(filters["label"], notOneOff)
+	result, err := c.APIClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		Size:    options.Size,
+		All:     options.All,
+		Limit:   options.Limit,
+		Filters: filters,
+	})
+	if err != nil {
+		return result, err
+	}
+	return mobyClient.ContainerListResult{
+		Items: slices.DeleteFunc(result.Items, func(ctr mobyContainer.Summary) bool {
+			if ctr.Labels[podmanComposeConfigHashLabel] != "" {
+				ctr.Labels[api.OneoffLabel] = kit.Ternary(podmanComposeOneOffName.MatchString(docker.ContainerNameFromNames(ctr.Names)), "True", "False")
+			} else if _, hashed := ctr.Labels[api.ConfigHashLabel]; !hashed {
+				return true
+			}
+			return options.Filters["label"][notOneOff] && ctr.Labels[api.OneoffLabel] != "False"
+		}),
+	}, nil
+}
+
+func replicaName(labels map[string]string, separator string) string {
+	return strings.Join([]string{labels[api.ProjectLabel], labels[api.ServiceLabel], labels[api.ContainerNumberLabel]}, separator)
+}
+
+// podmanComposeSeparator returns what podman-compose joins the container names of a project with, or "" when it does not
+// manage the project. Its networks outlive the containers Arcane takes down.
+func (c *podmanComposeAPIClient) podmanComposeSeparator(ctx context.Context, project string) (string, error) {
+	filters := make(mobyClient.Filters).Add("label", podmanComposeProjectLabel+"="+project)
+	containers, err := c.APIClient.ContainerList(ctx, mobyClient.ContainerListOptions{All: true, Filters: filters})
+	if err != nil {
+		return "", err
+	}
+	networks, err := c.NetworkList(ctx, mobyClient.NetworkListOptions{Filters: filters})
+	if err != nil {
+		return "", err
+	}
+	if len(containers.Items)+len(networks.Items) == 0 {
+		return "", nil
+	}
+	// podman-compose can be set to name everything like Compose does.
+	dashed := slices.ContainsFunc(containers.Items, func(ctr mobyContainer.Summary) bool {
+		return docker.ContainerNameFromNames(ctr.Names) == replicaName(ctr.Labels, api.Separator)
+	}) || slices.ContainsFunc(networks.Items, func(network mobyNetwork.Summary) bool {
+		return strings.HasPrefix(network.Name, project+api.Separator)
+	})
+	return kit.Ternary(dashed, api.Separator, "_"), nil
+}
+
+// ContainerCreate keeps the names and labels of a podman-compose project, the only way podman-compose finds its containers.
+// Its config hash is left out, so its next up replaces the container with one of its own.
+func (c *podmanComposeAPIClient) ContainerCreate(ctx context.Context, options mobyClient.ContainerCreateOptions) (mobyClient.ContainerCreateResult, error) {
+	labels := kit.FromPtr(options.Config).Labels
+	if labels[api.ContainerNumberLabel] == "" {
+		return c.APIClient.ContainerCreate(ctx, options)
+	}
+	separator, err := c.podmanComposeSeparator(ctx, labels[api.ProjectLabel])
+	if err != nil {
+		return mobyClient.ContainerCreateResult{}, err
+	}
+	if separator == "" {
+		return c.APIClient.ContainerCreate(ctx, options)
+	}
+	labels[podmanComposeProjectLabel] = labels[api.ProjectLabel]
+	labels[podmanComposeServiceLabel] = labels[api.ServiceLabel]
+	if prefix, unnamed := strings.CutSuffix(options.Name, replicaName(labels, api.Separator)); unnamed {
+		options.Name = prefix + replicaName(labels, separator)
+	}
+	return c.APIClient.ContainerCreate(ctx, options)
+}
+
+// ContainerRename gives a replacement the final name that matches the temporary one ContainerCreate chose.
+func (c *podmanComposeAPIClient) ContainerRename(ctx context.Context, containerID string, options mobyClient.ContainerRenameOptions) (mobyClient.ContainerRenameResult, error) {
+	inspected, err := c.ContainerInspect(ctx, containerID, mobyClient.ContainerInspectOptions{})
+	if err != nil {
+		return mobyClient.ContainerRenameResult{}, err
+	}
+	labels := kit.FromPtr(inspected.Container.Config).Labels
+	if name := replicaName(labels, "_"); options.NewName == replicaName(labels, api.Separator) && strings.HasSuffix(inspected.Container.Name, name) {
+		return c.APIClient.ContainerRename(ctx, containerID, mobyClient.ContainerRenameOptions{NewName: name})
+	}
+	return c.APIClient.ContainerRename(ctx, containerID, options)
+}
+
+// ContainerRemove sets a podman-compose container aside under another name until the ones that require it are removed.
+// Podman refuses to remove it before them, while Compose replaces dependencies first.
+func (c *podmanComposeAPIClient) ContainerRemove(ctx context.Context, containerID string, options mobyClient.ContainerRemoveOptions) (mobyClient.ContainerRemoveResult, error) {
+	inspected, err := c.ContainerInspect(ctx, containerID, mobyClient.ContainerInspectOptions{})
+	labels := kit.FromPtr(inspected.Container.Config).Labels
+	if err != nil || labels[podmanComposeConfigHashLabel] == "" {
+		return c.APIClient.ContainerRemove(ctx, containerID, options)
+	}
+	if !strings.HasSuffix(inspected.Container.Name, podmanReplacedSuffix) {
+		if _, renameErr := c.ContainerRename(ctx, containerID, mobyClient.ContainerRenameOptions{
+			NewName: inspected.Container.ID[:12] + podmanReplacedSuffix,
+		}); renameErr != nil {
+			return mobyClient.ContainerRemoveResult{}, renameErr
+		}
+	}
+	replaced, err := c.APIClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All: true,
+		Filters: make(mobyClient.Filters).
+			Add("label", api.ProjectLabel+"="+labels[api.ProjectLabel], podmanComposeConfigHashLabel).
+			Add("name", podmanReplacedSuffix+"$"),
+	})
+	if err != nil {
+		return mobyClient.ContainerRemoveResult{}, err
+	}
+	// Each pass can free the containers that the ones it removed required.
+	for range replaced.Items {
+		for _, ctr := range replaced.Items {
+			if _, removeErr := c.APIClient.ContainerRemove(ctx, ctr.ID, options); removeErr != nil && !strings.Contains(removeErr.Error(), "has dependent containers") {
+				return mobyClient.ContainerRemoveResult{}, removeErr
+			}
+		}
+	}
+	return mobyClient.ContainerRemoveResult{}, nil
 }
 
 func (c *Client) Close() error {
