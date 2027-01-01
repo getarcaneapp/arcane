@@ -9,12 +9,8 @@ services:
       - ARCANE_AGENT_TOKEN=arc_etkn_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
       - ARCANE_AGENT_TRANSPORT=auto
     volumes:
-      - type: npipe
-        source: \\.\pipe\docker_engine
-        target: \\.\pipe\docker_engine
-      - type: volume
-        source: agent-data
-        target: C:\app\data
+      - \\.\pipe\docker_engine:\\.\pipe\docker_engine
+      - agent-data:C:\app\data
     restart: unless-stopped
 
 volumes:
