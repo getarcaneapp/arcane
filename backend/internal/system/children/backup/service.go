@@ -1377,7 +1377,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 				Labels: map[string]string{"com.getarcaneapp.arcane.recovery": "true", "com.getarcaneapp.arcane": "true"},
 			},
 			HostConfig:       helperHostConfig,
-			NetworkingConfig: selfcontainer.UpgraderNetworking(primaryNetwork),
+			NetworkingConfig: selfcontainer.HelperNetworking(primaryNetwork, selfcontainer.UpgraderAlias),
 			Name:             fmt.Sprintf("%s-recovery-%d", strings.TrimPrefix(current.Name, "/"), time.Now().Unix()),
 		})
 	})

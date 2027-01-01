@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -12,6 +13,8 @@ import (
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/updater/labels"
+
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 func TestNormalizeRecreatedArcaneLabels(t *testing.T) {
@@ -182,4 +185,44 @@ func TestApplyRecoveredEnvironmentRenamesLegacyKeys(t *testing.T) {
 		"ARCANE_LOG_LEVEL=info",
 		"PUID=1000",
 	}, result)
+}
+
+func TestPullUpgradeImageReusesManagerPull(t *testing.T) {
+	const (
+		selected = "registry.example.com/private/manager:latest"
+		frozen   = "registry.example.com/private/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	)
+	var tagged atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/images/create"):
+			http.Error(w, "pull access denied", http.StatusNotFound)
+		case strings.HasSuffix(r.URL.Path, "/images/"+frozen+"/tag"):
+			assert.Equal(t, selected, r.URL.Query().Get("repo")+":"+r.URL.Query().Get("tag"))
+			tagged.Store(true)
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, err := w.Write([]byte(`{"Id":"sha256:local"}`))
+			assert.NoError(t, err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	dockerClient, err := mobyClient.New(
+		mobyClient.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")),
+		mobyClient.WithAPIVersion("1.41"),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = dockerClient.Close() })
+
+	for _, imageToPull := range []string{selected, frozen} {
+		t.Setenv(selfcontainer.UpgradeImageIDEnv, "")
+		require.ErrorContains(t, pullUpgradeImage(t.Context(), dockerClient, imageToPull, selected), "pull access denied")
+
+		require.False(t, tagged.Load())
+
+		t.Setenv(selfcontainer.UpgradeImageIDEnv, "sha256:local")
+		require.NoError(t, pullUpgradeImage(t.Context(), dockerClient, imageToPull, selected))
+		require.Equal(t, imageToPull == frozen, tagged.Load())
+	}
 }

@@ -25,6 +25,7 @@ type (
 		ReleaseURL       string   `json:"releaseUrl,omitempty"`
 		ReleaseNotes     string   `json:"releaseNotes,omitempty"`
 		ReleasedAt       string   `json:"releasedAt,omitempty"`
+		SwarmServiceID   string   `json:"swarmServiceId,omitempty"`
 		EnabledFeatures  []string `json:"enabledFeatures,omitempty"`
 		Buildables       []string `json:"buildables,omitempty"`
 		DigestPinned     bool     `json:"digestPinned,omitempty"`

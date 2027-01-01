@@ -269,6 +269,14 @@ func (s *SwarmService) StreamServiceLogs(ctx context.Context, serviceID string, 
 	return s.services.StreamServiceLogs(ctx, serviceID, logsChan, opts)
 }
 
+func (s *SwarmService) InspectService(ctx context.Context, serviceID string) (mobySwarm.Service, error) {
+	return s.services.InspectService(ctx, serviceID)
+}
+
+func (s *SwarmService) UpdateServiceImage(ctx context.Context, service mobySwarm.Service, image string) (*types.SwarmServiceUpdateResponse, error) {
+	return s.services.UpdateServiceImage(ctx, service, image)
+}
+
 func (s *SwarmService) ServiceTaskNames(ctx context.Context, serviceID string) (map[string]string, error) {
 	filters := make(mobyClient.Filters).Add("service", serviceID)
 	tasks, _, err := s.listTasksPaginatedWithFilters(ctx, filters, pagination.QueryParams{Limit: -1})

@@ -242,6 +242,7 @@ func newRouter(p RouterParams) *echo.Echo {
 		Matcher:       permissionMatcher,
 		Registry:      p.TunnelRegistry,
 		CheckOrigin:   httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
+		OwnsUpgrade:   p.HandlerDeps.System.Service().ManagesAgentUpgrade,
 	})
 	apiGroup.Use(middleware.NewEnvironmentScopeMiddleware(func(ctx context.Context, id string) (types.EnvironmentRef, error) {
 		env, err := p.HandlerDeps.EnvironmentService.GetEnvironmentByIDCached(ctx, id)

@@ -23,6 +23,7 @@ import (
 	"kit.getarcane.app/docker/streams/agg"
 	"kit.getarcane.app/semver"
 	"kit.getarcane.app/sys/cgroup"
+	"kit.getarcane.app/updater/labels"
 
 	"getarcane.dev/arcane/v3/buildables"
 	apnsInternal "getarcane.dev/arcane/v3/internal/apns"
@@ -54,6 +55,7 @@ type (
 		Digest       string
 		ImageRef     string
 		ImageID      string
+		ServiceID    string
 		DigestPinned bool
 	}
 
@@ -406,6 +408,7 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context, releaseNotes boo
 		CurrentTag:       current.Tag,
 		CurrentDigest:    current.Digest,
 		DigestPinned:     current.DigestPinned,
+		SwarmServiceID:   current.ServiceID,
 		DisplayVersion:   kit.Ternary(isSemver, "v"+displayVersion, displayVersion),
 		Revision:         s.revision,
 		ShortRevision:    config.ShortRevision(),
@@ -505,7 +508,9 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 		slog.DebugContext(ctx, "detectCurrentImageInfo: failed to inspect container", "containerId", containerId, "error", err)
 		return currentImageInfo{}
 	}
-	configImage := kit.FromPtr(inspectResult.Container.Config).Image
+	containerConfig := kit.FromPtr(inspectResult.Container.Config)
+	configImage := containerConfig.Image
+	serviceID, _ := labels.Lookup(containerConfig.Labels, labels.LabelSwarmServiceID)
 
 	// The tag comes from the user-specified config image; the repository falls back to it too.
 	tag, imageRef := "latest", configImage
@@ -521,6 +526,7 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 		Tag:          tag,
 		ImageRef:     imageRef,
 		ImageID:      inspectResult.Container.Image,
+		ServiceID:    serviceID,
 		DigestPinned: digestPinned,
 	}
 
@@ -544,6 +550,7 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 				Digest:       string(digested.Digest()),
 				ImageRef:     repoNamed.Name(),
 				ImageID:      base.ImageID,
+				ServiceID:    base.ServiceID,
 				DigestPinned: base.DigestPinned,
 			}
 		}
