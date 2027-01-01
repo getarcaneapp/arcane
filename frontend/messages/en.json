@@ -3748,7 +3748,7 @@
   "backup_state": "Backup state",
   "backup_completed": "Backup completed",
   "destination_folder": "Destination folder",
-  "destination_folder_description": "Folder in the repository that receives this project's files.",
+  "destination_folder_description": "Folder in the repository that receives this project's files. Use . for the repository root.",
   "destination_folder_locked": "To move the backup somewhere else, disconnect it and connect it again.",
   "destination_folder_required": "Destination folder is required",
   "included_files": "Included files",
