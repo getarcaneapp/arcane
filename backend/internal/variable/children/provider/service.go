@@ -201,7 +201,7 @@ func (s *Service) Create(ctx context.Context, req WriteRequest) (types.Provider,
 			InjectIntoContainers: req.Input.InjectIntoContainers,
 			Enabled:              enabled,
 		}); createErr != nil {
-			if database.IsDuplicateKeyError(s.db.DB, createErr) {
+			if database.IsDuplicateKeyError(createErr) {
 				return ErrProviderConflict
 			}
 			return fmt.Errorf("failed to create provider: %w", createErr)
@@ -291,7 +291,7 @@ func (s *Service) Update(ctx context.Context, id string, req WriteRequest) (type
 			InjectIntoContainers: kit.Ternary(req.Submitted["injectIntoContainers"], req.Input.InjectIntoContainers, record.InjectIntoContainers),
 			Enabled:              enabled,
 		}); err != nil {
-			if database.IsDuplicateKeyError(s.db.DB, err) {
+			if database.IsDuplicateKeyError(err) {
 				return ErrProviderConflict
 			}
 			return fmt.Errorf("failed to update provider: %w", err)

@@ -1091,7 +1091,7 @@ func (s *Service) latestRun(ctx context.Context, policyID string, global bool) (
 	var err error
 	if global {
 		series := types.GlobalProjectPolicyPrefix + policyID
-		binaryOrder := s.deps.DB.Name() == "sqlite"
+		binaryOrder := s.deps.DB.Provider == "sqlite"
 		latest, err = s.deps.DB.GetLatestGlobalProjectBackup(ctx, database.GetLatestGlobalProjectBackupParams{ //exhaustruct:enforce
 			Pattern:     series + ":%",
 			FirstSeries: kit.Ternary(binaryOrder, new(series+":"), nil),

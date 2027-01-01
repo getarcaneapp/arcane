@@ -40,12 +40,13 @@ func TestProvider_PresetFetchesKeysForScopedEnvironment(t *testing.T) {
 		EncryptionKey: "test-encryption-key-for-testing-32bytes-min",
 		Environment:   "test",
 	})
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:      "1",
 		Name:    "one",
 		ApiURL:  "http://one",
 		Enabled: true,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	server := httptest.NewServer(http.HandlerFunc(serveSecrets))
 	t.Cleanup(server.Close)
 	service := NewService(ServiceParams{

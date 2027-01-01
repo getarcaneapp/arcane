@@ -507,7 +507,7 @@ func (s *EventService) ListEventsPaginated(ctx context.Context, params paginatio
 	var branches int
 	if len(environmentIDs) == 1 && len(typePatterns) == 0 {
 		branches = len(kit.Unique(exactTypes))
-	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && s.db.Name() == "sqlite" {
+	} else if len(exactTypes) == 0 && params.Filters["severity"] == "" && s.db.Provider == "sqlite" {
 		branches = len(environmentIDs)
 	}
 	union := recent && branches > 1 && branches <= maxUnionTypes

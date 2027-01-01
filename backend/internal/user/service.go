@@ -571,7 +571,7 @@ func (s *UserService) validateProfileChange(ctx context.Context, tx *database.Qu
 }
 
 func (s *UserService) saveError(err error, action string) error {
-	if database.IsDuplicateKeyError(s.db.DB, err) {
+	if database.IsDuplicateKeyError(err) {
 		switch {
 		case strings.Contains(err.Error(), "username"):
 			return ErrUsernameTaken
@@ -601,7 +601,7 @@ func normalizeOptionalEmail(email *string) (*string, error) {
 }
 
 func (s *UserService) claimUsername(ctx context.Context, tx *database.Queries, username, userID string) error {
-	if s.db.Name() == "postgres" {
+	if s.db.Provider == "postgres" {
 		if err := tx.LockUsername(ctx, username); err != nil {
 			return fmt.Errorf("failed to lock username: %w", err)
 		}
@@ -618,7 +618,7 @@ func (s *UserService) ensureEmailAvailable(ctx context.Context, tx *database.Que
 		return nil
 	}
 	// The email index is not unique, so serialize concurrent claims of the same address until commit.
-	if s.db.Name() == "postgres" {
+	if s.db.Provider == "postgres" {
 		if err := tx.LockUserEmail(ctx, *email); err != nil {
 			return fmt.Errorf("failed to lock email: %w", err)
 		}

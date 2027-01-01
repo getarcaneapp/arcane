@@ -52,7 +52,6 @@ func setupContainerRegistryTestDB(t *testing.T) *database.DB {
 	t.Helper()
 
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Exec("CREATE TABLE IF NOT EXISTS projects (id text PRIMARY KEY, name text, path text)").Error)
 
 	crypto.InitEncryption(crypto.Config{
 		Environment:   "test",

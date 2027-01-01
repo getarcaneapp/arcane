@@ -195,8 +195,8 @@ func (s *Service) GetConfig(ctx context.Context) (*types.SystemVolumeBackupPolic
 		prefix := types.SystemVolumePolicyPrefix + stored[i].ID
 		lastRun, runErr := s.db.GetLatestManagedVolumeBackup(ctx, database.GetLatestManagedVolumeBackupParams{ //exhaustruct:enforce
 			Pattern:      prefix + ":%",
-			PolicyFrom:   kit.Ternary(s.db.Name() == "sqlite", new(prefix+":"), nil),
-			PolicyBefore: kit.Ternary(s.db.Name() == "sqlite", new(prefix+";"), nil),
+			PolicyFrom:   kit.Ternary(s.db.Provider == "sqlite", new(prefix+":"), nil),
+			PolicyBefore: kit.Ternary(s.db.Provider == "sqlite", new(prefix+";"), nil),
 		})
 		if runErr != nil && !errors.Is(runErr, sql.ErrNoRows) {
 			return nil, fmt.Errorf("load latest system-managed volume backup: %w", runErr)

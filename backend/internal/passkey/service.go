@@ -1046,7 +1046,7 @@ func (s *PasskeyService) createCeremony(
 		UpdatedAt:         &now,
 	}
 	err = db.CreatePasskeyCeremony(ctx, database.CreatePasskeyCeremonyParams(*ceremony))
-	if database.IsForeignKeyError(s.db.DB, err) {
+	if database.IsForeignKeyError(err) {
 		return nil, ErrPasskeyTransaction
 	}
 	if err != nil {
@@ -1242,7 +1242,7 @@ func (s *PasskeyService) persistCredential(ctx context.Context, tx *database.Que
 		UpdatedAt:                     new(now.UTC()),
 	}
 	err := tx.CreatePasskey(ctx, database.CreatePasskeyParams(*row))
-	if database.IsDuplicateKeyError(s.db.DB, err) {
+	if database.IsDuplicateKeyError(err) {
 		return nil, ErrPasskeyExists
 	}
 	if err != nil {

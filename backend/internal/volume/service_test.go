@@ -91,13 +91,13 @@ func TestRenameVolumeRejectsInvalidAndProtectedNames(t *testing.T) {
 
 func TestRenameVolumeMetadataPreservesPoliciesAndHistory(t *testing.T) {
 	db := databaseTesting.New(t)
-	require.NoError(t, db.Exec("INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *").Error)
+	databaseTesting.Exec(t, db, "INSERT INTO backup_policies (id, subject_kind, subject_id, schedule) VALUES (?, ?, ?, ?)", "policy-1", "volume", "source-data", "0 2 * * *")
 	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{ID: "backup-1", VolumeName: "source-data", PolicyID: new("policy-1")}))
 
 	require.NoError(t, RenameBackupMetadata(t.Context(), db, db.Queries, "source-data", "renamed-data"))
 
 	var renamedPolicy string
-	require.NoError(t, db.Raw("SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy).Error)
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT subject_id FROM backup_policies WHERE id = ?", "policy-1").Scan(&renamedPolicy))
 	require.Equal(t, "renamed-data", renamedPolicy)
 
 	backupEntry, err := db.GetLatestVolumeBackup(t.Context(), new("policy-1"))

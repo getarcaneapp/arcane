@@ -80,7 +80,7 @@ type (
 	Dependencies struct {
 		DB                    *database.DB
 		Policies              *backupInternal.Policies
-		SQLDB                 func() (*sql.DB, error)
+		SQLDB                 *sql.DB
 		ActorStore            func() (*sql.DB, error)
 		Docker                *dockerInternal.DockerClientService
 		Volumes               *volumeInternal.VolumeService

@@ -227,7 +227,7 @@ func (s *RoleService) AssertGlobalAdminExists(ctx context.Context, tx *database.
 }
 
 func (s *RoleService) LockGlobalAdminGuard(ctx context.Context, tx *database.Queries) error {
-	if s.db.Name() != "postgres" {
+	if s.db.Provider != "postgres" {
 		return nil
 	}
 	if err := tx.LockGlobalAdmins(ctx, globalAdminGuardLockKey); err != nil {
@@ -314,7 +314,7 @@ func (s *RoleService) CreateRole(ctx context.Context, name string, description *
 		UpdatedAt:   new(now.UTC()),
 	}
 	if err := s.db.SaveRole(ctx, database.SaveRoleParams(role)); err != nil {
-		if database.IsDuplicateKeyError(s.db.DB, err) {
+		if database.IsDuplicateKeyError(err) {
 			return nil, common.ErrRoleNameTaken
 		}
 		return nil, fmt.Errorf("failed to create role: %w", err)
@@ -375,7 +375,7 @@ func (s *RoleService) UpdateRole(ctx context.Context, id string, update types.Ro
 			UpdatedAt:   new(time.Now().UTC()),
 		}
 		if updateErr := tx.SaveRole(ctx, database.SaveRoleParams(out)); updateErr != nil {
-			if database.IsDuplicateKeyError(s.db.DB, updateErr) {
+			if database.IsDuplicateKeyError(updateErr) {
 				return common.ErrRoleNameTaken
 			}
 			return fmt.Errorf("failed to update role: %w", updateErr)
@@ -861,7 +861,7 @@ func (s *RoleService) SetApiKeyPermissionsInDB(ctx context.Context, tx *database
 		return fmt.Errorf("failed to clear api key permissions: %w", err)
 	}
 	if err := tx.InsertRows(ctx, (*database.Queries).CreateApiKeyPermission, rows); err != nil {
-		if database.IsForeignKeyError(s.db.DB, err) {
+		if database.IsForeignKeyError(err) {
 			return common.Classify(common.ErrValidation, errors.New("a permission grant references an agent that does not exist"))
 		}
 		return fmt.Errorf("failed to insert api key permissions: %w", err)

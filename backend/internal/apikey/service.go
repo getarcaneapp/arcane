@@ -604,7 +604,7 @@ func (s *ApiKeyService) ReconcileDefaultAdminAPIKey(ctx context.Context, usernam
 }
 
 func (s *ApiKeyService) lockManagedKeys(ctx context.Context, tx *database.Queries, managedBy string) error {
-	if s.db.Name() != "postgres" {
+	if s.db.Provider != "postgres" {
 		return nil
 	}
 	if err := tx.LockManagedApiKeys(ctx, managedBy); err != nil {

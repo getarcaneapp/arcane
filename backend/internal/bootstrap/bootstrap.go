@@ -125,7 +125,6 @@ func Bootstrap(ctx context.Context) error {
 
 	SetupSlogLogger(cfg, nil)
 	defer FlushLogs()
-	database.SetGormLogger(BuildGormLogger(cfg))
 	slog.InfoContext(ctx, "Arcane is starting...", "version", config.Version)
 	if strings.TrimSpace(buildables.EnabledFeatures) != "" {
 		slog.WarnContext(ctx, "Buildables are deprecated. Configure plugins in data/plugins.yaml and rebuild without ENABLED_FEATURES.", "buildables", buildables.EnabledFeatures)
@@ -176,7 +175,6 @@ func Bootstrap(ctx context.Context) error {
 	}()
 	if providers.loggerProvider != nil {
 		SetupSlogLogger(cfg, otelslog.NewHandler(logging.InstrumentationName, otelslog.WithLoggerProvider(providers.loggerProvider)))
-		db.Logger = BuildGormLogger(cfg)
 	}
 	if providers.tracerProvider != nil || providers.meterProvider != nil || providers.loggerProvider != nil {
 		slog.InfoContext(ctx, "OpenTelemetry export enabled", "traces", providers.tracerProvider != nil, "metrics", providers.meterProvider != nil, "logs", providers.loggerProvider != nil)

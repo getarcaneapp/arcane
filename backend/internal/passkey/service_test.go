@@ -31,7 +31,7 @@ func createPasskeyTestUser(t *testing.T, db *database.DB, id string) *database.U
 		PasswordHash: "stored-password-hash",
 		TimeFormat:   types.TimeFormatAuto,
 	}
-	require.NoError(t, db.Create(user).Error)
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams(*user)))
 	return user
 }
 
@@ -62,7 +62,8 @@ func TestPasskeyService_BeginPasskeyLoginStoresAndConsumesCeremony(t *testing.T)
 	require.NotNil(t, challenge.Options)
 
 	var ceremony database.PasskeyCeremony
-	require.NoError(t, db.Where("id = ?", challenge.CeremonyID).First(&ceremony).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT purpose, rp_id, user_id, session_data, expires_at FROM passkey_ceremonies WHERE id = ?", challenge.CeremonyID).
+		Scan(&ceremony.Purpose, &ceremony.RpID, &ceremony.UserID, &ceremony.SessionData, &ceremony.ExpiresAt))
 	require.Equal(t, passkeyCeremonyPurposeLogin, ceremony.Purpose)
 	require.Equal(t, service.rpID, ceremony.RpID)
 	require.Empty(t, ceremony.UserID)
@@ -72,9 +73,9 @@ func TestPasskeyService_BeginPasskeyLoginStoresAndConsumesCeremony(t *testing.T)
 	_, err = service.FinishPasskeyLogin(ctx, challenge.CeremonyID, []byte(`{}`))
 	require.ErrorIs(t, err, ErrPasskeyResponse)
 
-	var consumed database.PasskeyCeremony
-	require.NoError(t, db.Where("id = ?", challenge.CeremonyID).First(&consumed).Error)
-	require.NotNil(t, consumed.ConsumedAt)
+	var consumedAt *time.Time
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT consumed_at FROM passkey_ceremonies WHERE id = ?", challenge.CeremonyID).Scan(&consumedAt))
+	require.NotNil(t, consumedAt)
 
 	_, err = service.FinishPasskeyLogin(ctx, challenge.CeremonyID, []byte(`{}`))
 	require.ErrorIs(t, err, ErrPasskeyCeremony)
@@ -157,9 +158,8 @@ func TestPasskeyService_RecoveryCodeConsumptionIsAtomicAndSingleUse(t *testing.T
 	_, err = service.FinishRecoveryCode(ctx, transaction.ID, "not-a-recovery-code")
 	require.ErrorIs(t, err, ErrPasskeyRecoveryCode)
 
-	var pending database.AuthTransaction
-	require.NoError(t, db.Where("id = ?", transaction.ID).First(&pending).Error)
-	require.Equal(t, authTransactionPending, pending.Status)
+	_, err = db.GetAuthTransaction(ctx, database.GetAuthTransactionParams{ID: transaction.ID, Kind: authTransactionKindMFA, Status: authTransactionPending})
+	require.NoError(t, err)
 
 	completion, err := service.FinishRecoveryCode(ctx, transaction.ID, codes[0])
 	require.NoError(t, err)
@@ -170,13 +170,12 @@ func TestPasskeyService_RecoveryCodeConsumptionIsAtomicAndSingleUse(t *testing.T
 	require.Equal(t, "127.0.0.1", completion.Meta.IPAddress)
 	require.NotNil(t, completion.Meta.MFAVerifiedAt)
 
-	var completed database.AuthTransaction
-	require.NoError(t, db.Where("id = ?", transaction.ID).First(&completed).Error)
-	require.Equal(t, authTransactionCompleted, completed.Status)
+	completed, err := db.GetAuthTransaction(ctx, database.GetAuthTransactionParams{ID: transaction.ID, Kind: authTransactionKindMFA, Status: authTransactionCompleted})
+	require.NoError(t, err)
 	require.NotNil(t, completed.CompletedAt)
 
 	var usedAt *time.Time
-	require.NoError(t, db.Raw("SELECT used_at FROM passkey_recovery_codes WHERE user_id = ? AND code_hash = ?", user.ID, rows[0].CodeHash).Row().Scan(&usedAt))
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT used_at FROM passkey_recovery_codes WHERE user_id = ? AND code_hash = ?", user.ID, rows[0].CodeHash).Scan(&usedAt))
 	require.NotNil(t, usedAt)
 
 	_, err = service.FinishRecoveryCode(ctx, transaction.ID, codes[0])
@@ -201,21 +200,21 @@ func TestPasskeyService_EnableAndDisableMFAManagesCodesAndSessions(t *testing.T)
 	require.NoError(t, err)
 	require.Len(t, codes, recoveryCodeCount)
 
-	var enabledUser database.User
-	require.NoError(t, db.Where("id = ?", user.ID).First(&enabledUser).Error)
+	enabledUser, err := db.GetUser(ctx, user.ID)
+	require.NoError(t, err)
 	require.True(t, enabledUser.PasskeyMfaEnabled)
 	var recoveryCodeCountInDB int64
-	require.NoError(t, db.Table("passkey_recovery_codes").Where("user_id = ? AND used_at IS NULL", user.ID).Count(&recoveryCodeCountInDB).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM passkey_recovery_codes WHERE user_id = ? AND used_at IS NULL", user.ID).Scan(&recoveryCodeCountInDB))
 	require.Equal(t, int64(recoveryCodeCount), recoveryCodeCountInDB)
 
 	disableGrant, err := service.CreatePasswordStepUpGrant(ctx, user.ID, currentSession.ID)
 	require.NoError(t, err)
 	require.NoError(t, service.DisableMFA(ctx, user.ID, currentSession.ID, disableGrant.Token))
 
-	var disabledUser database.User
-	require.NoError(t, db.Where("id = ?", user.ID).First(&disabledUser).Error)
+	disabledUser, err := db.GetUser(ctx, user.ID)
+	require.NoError(t, err)
 	require.False(t, disabledUser.PasskeyMfaEnabled)
-	require.NoError(t, db.Table("passkey_recovery_codes").Where("user_id = ?", user.ID).Count(&recoveryCodeCountInDB).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM passkey_recovery_codes WHERE user_id = ?", user.ID).Scan(&recoveryCodeCountInDB))
 	require.Zero(t, recoveryCodeCountInDB)
 
 	current, err := sessionService.GetSessionByID(ctx, currentSession.ID)
@@ -231,8 +230,7 @@ func TestPasskeyService_ResetMFARevokesSessionsAndPreservesPasskeys(t *testing.T
 	service := newPasskeyServiceForTest(t, db)
 	ctx := t.Context()
 	user := createPasskeyTestUser(t, db, "reset-user")
-	user.PasskeyMfaEnabled = true
-	require.NoError(t, db.Save(user).Error)
+	require.NoError(t, db.SetUserMFA(ctx, database.SetUserMFAParams{PasskeyMfaEnabled: true, ID: user.ID}))
 	passkey := createPasskeyTestCredential(t, db, service, user.ID, "reset-passkey")
 	sessionService := sessionInternal.NewSessionService(db)
 	firstSession, _, err := sessionService.CreateSession(ctx, db.Queries, user.ID, time.Now().Add(time.Hour), types.SessionMeta{})
@@ -259,20 +257,21 @@ func TestPasskeyService_ResetMFARevokesSessionsAndPreservesPasskeys(t *testing.T
 
 	require.NoError(t, service.ResetMFAForUser(ctx, user.ID))
 
-	var resetUser database.User
-	require.NoError(t, db.Where("id = ?", user.ID).First(&resetUser).Error)
+	resetUser, err := db.GetUser(ctx, user.ID)
+	require.NoError(t, err)
 	require.False(t, resetUser.PasskeyMfaEnabled)
 	var remaining int64
-	require.NoError(t, db.Table("passkey_recovery_codes").Where("user_id = ?", user.ID).Count(&remaining).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM passkey_recovery_codes WHERE user_id = ?", user.ID).Scan(&remaining))
 	require.Zero(t, remaining)
-	require.NoError(t, db.Model(&database.PasskeyCeremony{}).Where("user_id = ?", user.ID).Count(&remaining).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM passkey_ceremonies WHERE user_id = ?", user.ID).Scan(&remaining))
 	require.Zero(t, remaining)
-	require.NoError(t, db.Model(&database.AuthTransaction{}).Where("user_id = ?", user.ID).Count(&remaining).Error)
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM auth_transactions WHERE user_id = ?", user.ID).Scan(&remaining))
 	require.Zero(t, remaining)
 
-	var preserved database.Passkey
-	require.NoError(t, db.Where("id = ?", passkey.ID).First(&preserved).Error)
-	require.Equal(t, passkey.ID, preserved.ID)
+	preserved, err := db.ListPasskeys(ctx, database.ListPasskeysParams{UserID: user.ID, RpID: service.rpID})
+	require.NoError(t, err)
+	require.Len(t, preserved, 1)
+	require.Equal(t, passkey.ID, preserved[0].ID)
 
 	first, err := sessionService.GetSessionByID(ctx, firstSession.ID)
 	require.NoError(t, err)

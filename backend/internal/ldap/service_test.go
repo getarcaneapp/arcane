@@ -193,8 +193,10 @@ func (e *testEnv) createUser(t *testing.T, u database.User) {
 
 func (e *testEnv) findUser(t *testing.T, where string, args ...any) database.User {
 	t.Helper()
-	var u database.User
-	require.NoError(t, e.db.Where(where, args...).First(&u).Error)
+	var id string
+	require.NoError(t, e.db.Reader.QueryRowContext(t.Context(), "SELECT id FROM users WHERE "+where, args...).Scan(&id))
+	u, err := e.db.GetUser(t.Context(), id)
+	require.NoError(t, err)
 	return u
 }
 
@@ -289,8 +291,8 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.roles.CreateOidcMapping(ctx, "devs", authz.BuiltInRoleViewer, nil)
 	require.NoError(t, err)
-	require.NoError(t, env.db.Create(&database.Group{ID: "team", Name: "team"}).Error)
-	require.NoError(t, env.db.Create(&database.GroupIdpMapping{ID: "team", GroupID: "team", ClaimValue: "admins"}).Error)
+	require.NoError(t, env.db.CreateGroup(ctx, database.CreateGroupParams{ID: "team", Name: "team"}))
+	require.NoError(t, env.db.CreateGroupIdpMapping(ctx, database.CreateGroupIdpMappingParams{ID: "team", GroupID: "team", ClaimValue: "admins"}))
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
@@ -317,7 +319,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Contains(t, fake.paged, "(objectClass=groupOfNames)")
 
 	var daveLdap int64
-	require.NoError(t, env.db.Model(&database.User{}).Where("ldap_id = ?", "u-dave").Count(&daveLdap).Error)
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE ldap_id = ?", "u-dave").Scan(&daveLdap))
 	assert.Zero(t, daveLdap)
 	assert.Nil(t, env.findUser(t, "id = ?", "dave-local").LdapID)
 
@@ -330,8 +332,9 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	assert.Contains(t, env.recorder.invalidated, "missing-id")
 	assert.Contains(t, env.recorder.invalidated, alice.ID)
 
-	var membership database.GroupMember
-	require.NoError(t, env.db.Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).First(&membership).Error)
+	var memberships int64
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM group_members WHERE user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Scan(&memberships))
+	assert.NotZero(t, memberships)
 	env.createUser(t, database.User{
 		ID:       "alice-local",
 		Username: "Alice",
@@ -341,8 +344,7 @@ func TestSyncAllReconcilesUsersAndRoles(t *testing.T) {
 	require.NoError(t, env.service.SyncAll(ctx))
 	assert.Equal(t, alice.ID, env.findUser(t, "ldap_id = ?", "u-alice").ID)
 	assert.Empty(t, env.assignments(t, alice.ID))
-	var memberships int64
-	require.NoError(t, env.db.Model(&database.GroupMember{}).Where("user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Count(&memberships).Error)
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT COUNT(*) FROM group_members WHERE user_id = ? AND source = ?", alice.ID, groupInternal.SourceLdap).Scan(&memberships))
 	assert.Zero(t, memberships)
 }
 
@@ -362,9 +364,9 @@ func TestSyncAllHandsOffLastAdminToGroupAndPreservesItOnRollback(t *testing.T) {
 		LdapID:   new("old"),
 	})
 	require.NoError(t, env.roles.ReplaceUserAssignments(ctx, "old", roleInternal.RoleAssignmentSourceLdap, []database.UserRoleAssignment{{RoleID: authz.BuiltInRoleAdmin}}))
-	require.NoError(t, env.db.Create(&database.Group{ID: "team", Name: "team"}).Error)
-	require.NoError(t, env.db.Create(&database.GroupIdpMapping{ID: "team", GroupID: "team", ClaimValue: "admins"}).Error)
-	require.NoError(t, env.db.Create(&database.GroupRoleAssignment{ID: "team", GroupID: "team", RoleID: authz.BuiltInRoleAdmin}).Error)
+	require.NoError(t, env.db.CreateGroup(ctx, database.CreateGroupParams{ID: "team", Name: "team"}))
+	require.NoError(t, env.db.CreateGroupIdpMapping(ctx, database.CreateGroupIdpMappingParams{ID: "team", GroupID: "team", ClaimValue: "admins"}))
+	require.NoError(t, env.db.CreateGroupRoleAssignment(ctx, database.CreateGroupRoleAssignmentParams{ID: "team", GroupID: "team", RoleID: authz.BuiltInRoleAdmin}))
 
 	require.NoError(t, env.service.SyncAll(ctx))
 	require.Empty(t, env.assignments(t, "old"))
@@ -402,9 +404,9 @@ func TestSyncAllHardDeleteKeepsLastGlobalAdmin(t *testing.T) {
 
 	require.NoError(t, env.service.SyncAll(ctx))
 
-	var remaining []string
-	require.NoError(t, env.db.Model(&database.User{}).Where("ldap_id IN ?", []string{"u-boss", "u-gone"}).Order("id").Pluck("id", &remaining).Error)
-	assert.Equal(t, []string{"boss-id"}, remaining)
+	var remaining string
+	require.NoError(t, env.db.Reader.QueryRowContext(ctx, "SELECT group_concat(id) FROM users WHERE ldap_id IN ('u-boss', 'u-gone')").Scan(&remaining))
+	assert.Equal(t, "boss-id", remaining)
 	assert.Equal(t, []string{"ldap:" + authz.BuiltInRoleAdmin}, env.assignments(t, "boss-id"))
 }
 

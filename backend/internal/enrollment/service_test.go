@@ -128,7 +128,7 @@ func newEnrollmentTestHarness(t *testing.T) enrollmentTestHarness {
 func (h enrollmentTestHarness) createAgentEnvironment(t *testing.T, id, name, token string) {
 	t.Helper()
 	now := time.Now()
-	require.NoError(t, h.db.Create(&database.Environment{
+	_, environmentErr := h.db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          id,
 		CreatedAt:   now,
 		UpdatedAt:   &now,
@@ -137,7 +137,8 @@ func (h enrollmentTestHarness) createAgentEnvironment(t *testing.T, id, name, to
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: new(token),
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 }
 
 func (h enrollmentTestHarness) createToken(t *testing.T, maxUses *int) *types.EnrollmentTokenCreated {

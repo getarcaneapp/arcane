@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,9 +13,6 @@ import (
 	"time"
 
 	"github.com/lmittmann/tint"
-	slogGorm "github.com/orandin/slog-gorm"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker/streams/logs"
@@ -28,15 +24,6 @@ import (
 type (
 	requestLogHandler struct {
 		handler slog.Handler
-	}
-
-	attrFilterHandler struct {
-		handler  slog.Handler
-		dropKeys map[string]struct{}
-	}
-
-	gormLogger struct {
-		logger.Interface
 	}
 
 	telemetryLogHandler struct {
@@ -65,26 +52,7 @@ var (
 
 	stdoutLogWriterOnce sync.Once
 	stdoutLogWriter     atomic.Pointer[nonBlockingWriter]
-
-	_ logger.Interface  = gormLogger{}
-	_ gorm.ParamsFilter = gormLogger{}
 )
-
-func (l gormLogger) LogMode(level logger.LogLevel) logger.Interface {
-	l.Interface = l.Interface.LogMode(level)
-	return l
-}
-
-func (l gormLogger) ParamsFilter(_ context.Context, sql string, _ ...any) (string, []any) {
-	return sql, nil
-}
-
-func (l gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
-	if errors.Is(err, context.Canceled) {
-		return
-	}
-	l.Interface.Trace(ctx, begin, fc, err)
-}
 
 func (h *requestLogHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.handler.Enabled(ctx, level)
@@ -178,34 +146,6 @@ func (h *requestLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h *requestLogHandler) WithGroup(name string) slog.Handler {
 	return &requestLogHandler{handler: h.handler.WithGroup(name)}
-}
-
-func (h *attrFilterHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.handler.Enabled(ctx, level)
-}
-
-func (h *attrFilterHandler) Handle(ctx context.Context, r slog.Record) error {
-	var filteredAttrs []slog.Attr
-	r.Attrs(func(a slog.Attr) bool {
-		if _, drop := h.dropKeys[a.Key]; drop {
-			return true
-		}
-		filteredAttrs = append(filteredAttrs, a)
-		return true
-	})
-
-	newRecord := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
-	newRecord.AddAttrs(filteredAttrs...)
-
-	return h.handler.Handle(ctx, newRecord)
-}
-
-func (h *attrFilterHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &attrFilterHandler{handler: h.handler.WithAttrs(attrs), dropKeys: h.dropKeys}
-}
-
-func (h *attrFilterHandler) WithGroup(name string) slog.Handler {
-	return &attrFilterHandler{handler: h.handler.WithGroup(name), dropKeys: h.dropKeys}
 }
 
 func (h *telemetryLogHandler) Enabled(ctx context.Context, level slog.Level) bool {
@@ -359,27 +299,4 @@ func SetupSlogLogger(cfg *config.Config, telemetryHandler slog.Handler) {
 	}
 
 	slog.SetDefault(slog.New(&requestLogHandler{handler: logs.NewSlogHandler(h, ws.LogBroadcaster())}))
-}
-
-func BuildGormLogger(cfg *config.Config) logger.Interface {
-	lvl := logLevels[strings.ToLower(cfg.LogLevel)]
-
-	filteredHandler := &attrFilterHandler{
-		handler:  slog.Default().Handler(),
-		dropKeys: map[string]struct{}{slogGorm.SourceField: {}},
-	}
-
-	opts := []slogGorm.Option{
-		slogGorm.WithHandler(filteredHandler),
-		slogGorm.WithSlowThreshold(200 * time.Millisecond),
-		slogGorm.SetLogLevel(slogGorm.DefaultLogType, lvl),
-		slogGorm.SetLogLevel(slogGorm.ErrorLogType, slog.LevelError),
-		slogGorm.SetLogLevel(slogGorm.SlowQueryLogType, slog.LevelWarn),
-	}
-	// Trace all SQL messages only in debug.
-	if lvl == slog.LevelDebug {
-		opts = append(opts, slogGorm.WithTraceAll())
-	}
-
-	return gormLogger{Interface: slogGorm.New(opts...)}
 }

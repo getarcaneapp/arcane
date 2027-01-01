@@ -1241,7 +1241,7 @@ func TestContainerMutationsRefuseQuadletContainers(t *testing.T) {
 func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 	db := setupProjectTestDB(t)
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "auto"}
-	records := []database.ImageUpdate{
+	records := []database.SaveImageUpdateParams{
 		{ID: "shared", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"},
 		{ID: "container::first", PolicyKey: imageref.UpdatePolicyKey("app:1.2.3", tagLabels), ContainerID: "first", ImageID: "shared", HasUpdate: true, UpdateType: "tag"},
 		{
@@ -1256,7 +1256,7 @@ func TestPendingContainerCountUsesScopedTagRecords(t *testing.T) {
 			UpdateType:  "tag",
 		},
 	}
-	require.NoError(t, db.Create(&records).Error)
+	require.NoError(t, db.InsertRows(t.Context(), (*database.Queries).SaveImageUpdate, records))
 	service := &ContainerService{imageService: imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB: db,
 	})}
