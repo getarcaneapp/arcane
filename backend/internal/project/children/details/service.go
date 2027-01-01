@@ -215,8 +215,8 @@ func (s *Service) ServiceUpdateRecords(ctx context.Context, projectIDs []string)
 	if len(projectIDs) == 0 {
 		return nil
 	}
-	var records []database.ImageUpdate
-	if err := s.db.WithContext(ctx).Where("project_id <> ? AND project_id IN ?", "", projectIDs).Find(&records).Error; err != nil {
+	records, err := s.db.ListProjectImageUpdates(ctx, projectIDs)
+	if err != nil {
 		slog.WarnContext(ctx, "failed to fetch project service update checks", "error", err)
 		return nil
 	}

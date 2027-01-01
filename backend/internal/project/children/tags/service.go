@@ -2,6 +2,8 @@ package tags
 
 import (
 	"cmp"
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,27 +11,16 @@ import (
 
 	kit "kit.getarcane.app"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
 )
 
-type (
-	Store interface {
-		CountTag(projectID, name string, source types.ProjectTagSource) (int64, error)
-		CountSource(projectID string, source types.ProjectTagSource) (int64, error)
-		StoredColor(name string) (types.ProjectTagColor, bool, error)
-		Insert(rows []types.ProjectTagAssignment) error
-		InsertIgnoringConflict(row types.ProjectTagAssignment) error
-		DeleteTag(projectID, name string, source types.ProjectTagSource) error
-		DeleteSource(projectID string, source types.ProjectTagSource) error
-	}
-
-	TagUpdate struct {
-		Name     string
-		Color    types.ProjectTagColor
-		Attached bool
-	}
-)
+type TagUpdate struct {
+	Name     string
+	Color    types.ProjectTagColor
+	Attached bool
+}
 
 var ErrComposeTagReadOnly = errors.New("tag is defined in Compose and can only be changed through x-arcane metadata")
 
@@ -48,8 +39,8 @@ func NormalizeUpdate(name string, color types.ProjectTagColor, attached bool) (s
 	return normalized, normalizedColor, nil
 }
 
-func ApplyUpdate(store Store, projectID string, update TagUpdate) error {
-	composeCount, err := store.CountTag(projectID, update.Name, types.ProjectTagSourceCompose)
+func ApplyUpdate(ctx context.Context, tx *database.Queries, projectID string, update TagUpdate) error {
+	composeCount, err := tx.CountProjectTags(ctx, database.CountProjectTagsParams{ProjectID: projectID, Source: string(types.ProjectTagSourceCompose), Name: &update.Name})
 	if err != nil {
 		return fmt.Errorf("check Compose tag source: %w", err)
 	}
@@ -58,20 +49,20 @@ func ApplyUpdate(store Store, projectID string, update TagUpdate) error {
 	}
 
 	if !update.Attached {
-		if detachErr := store.DeleteTag(projectID, update.Name, types.ProjectTagSourceUI); detachErr != nil {
+		if detachErr := tx.DeleteProjectTags(ctx, database.DeleteProjectTagsParams{ProjectID: projectID, Source: string(types.ProjectTagSourceUI), Name: &update.Name}); detachErr != nil {
 			return fmt.Errorf("detach UI project tag: %w", detachErr)
 		}
 		return nil
 	}
 
-	existing, err := store.CountTag(projectID, update.Name, types.ProjectTagSourceUI)
+	existing, err := tx.CountProjectTags(ctx, database.CountProjectTagsParams{ProjectID: projectID, Source: string(types.ProjectTagSourceUI), Name: &update.Name})
 	if err != nil {
 		return fmt.Errorf("check UI tag source: %w", err)
 	}
 	if existing > 0 {
 		return nil
 	}
-	count, err := store.CountSource(projectID, types.ProjectTagSourceUI)
+	count, err := tx.CountProjectTags(ctx, database.CountProjectTagsParams{ProjectID: projectID, Source: string(types.ProjectTagSourceUI)})
 	if err != nil {
 		return fmt.Errorf("count UI project tags: %w", err)
 	}
@@ -79,87 +70,89 @@ func ApplyUpdate(store Store, projectID string, update TagUpdate) error {
 		return fmt.Errorf("a project cannot have more than %d UI tags", projects.ProjectTagsPerSourceLimit)
 	}
 	// One color per tag name across projects; the normalized color only seeds new names.
-	storedColor, found, err := store.StoredColor(update.Name)
-	if err != nil {
+	storedColor, err := tx.GetProjectTagColor(ctx, update.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("resolve project tag color: %w", err)
 	}
-	if attachErr := store.InsertIgnoringConflict(types.ProjectTagAssignment{
+	if attachErr := tx.CreateProjectTag(ctx, database.CreateProjectTagParams{
 		ProjectID: projectID,
 		Name:      update.Name,
-		Source:    types.ProjectTagSourceUI,
-		Color:     kit.Ternary(found, storedColor, update.Color),
+		Source:    string(types.ProjectTagSourceUI),
+		Color:     cmp.Or(storedColor, string(update.Color)),
 	}); attachErr != nil {
 		return fmt.Errorf("attach UI project tag: %w", attachErr)
 	}
 	return nil
 }
 
-func ReplaceCompose(store Store, projectID string, normalized []types.ProjectTagOption) error {
-	if err := store.DeleteSource(projectID, types.ProjectTagSourceCompose); err != nil {
+func ReplaceCompose(ctx context.Context, tx *database.Queries, projectID string, normalized []types.ProjectTagOption) error {
+	if err := tx.DeleteProjectTags(ctx, database.DeleteProjectTagsParams{ProjectID: projectID, Source: string(types.ProjectTagSourceCompose)}); err != nil {
 		return fmt.Errorf("clear Compose project tags: %w", err)
 	}
 	if len(normalized) == 0 {
 		return nil
 	}
-	rows := make([]types.ProjectTagAssignment, 0, len(normalized))
+	rows := make([]database.CreateProjectTagParams, 0, len(normalized))
 	for _, tag := range normalized {
-		rows = append(rows, types.ProjectTagAssignment{
+		rows = append(rows, database.CreateProjectTagParams{
 			ProjectID: projectID,
 			Name:      tag.Name,
-			Source:    types.ProjectTagSourceCompose,
-			Color:     tag.Color,
+			Source:    string(types.ProjectTagSourceCompose),
+			Color:     string(tag.Color),
 		})
 	}
-	if err := store.Insert(rows); err != nil {
+	if err := tx.InsertRows(ctx, (*database.Queries).CreateProjectTag, rows); err != nil {
 		return fmt.Errorf("replace Compose project tags: %w", err)
 	}
 	return nil
 }
 
-func AttachInitial(store Store, projectID string, uiTags []string, colors map[string]types.ProjectTagColor) error {
+func AttachInitial(ctx context.Context, tx *database.Queries, projectID string, uiTags []string, colors map[string]types.ProjectTagColor) error {
 	if len(uiTags) == 0 {
 		return nil
 	}
-	rows := make([]types.ProjectTagAssignment, 0, len(uiTags))
+	rows := make([]database.CreateProjectTagParams, 0, len(uiTags))
 	for _, tag := range uiTags {
-		color, found, err := store.StoredColor(tag)
+		color, err := tx.GetProjectTagColor(ctx, tag)
+		if errors.Is(err, sql.ErrNoRows) {
+			normalized, colorErr := projects.NormalizeProjectTagColor(colors[tag])
+			if colorErr != nil {
+				return colorErr
+			}
+			color, err = string(normalized), nil
+		}
 		if err != nil {
 			return fmt.Errorf("resolve project tag color: %w", err)
 		}
-		if !found {
-			if color, err = projects.NormalizeProjectTagColor(colors[tag]); err != nil {
-				return err
-			}
-		}
-		rows = append(rows, types.ProjectTagAssignment{
+		rows = append(rows, database.CreateProjectTagParams{
 			ProjectID: projectID,
 			Name:      tag,
-			Source:    types.ProjectTagSourceUI,
+			Source:    string(types.ProjectTagSourceUI),
 			Color:     color,
 		})
 	}
-	if err := store.Insert(rows); err != nil {
+	if err := tx.InsertRows(ctx, (*database.Queries).CreateProjectTag, rows); err != nil {
 		return fmt.Errorf("attach initial project tags: %w", err)
 	}
 	return nil
 }
 
-func Group(rows []types.ProjectTagAssignment) map[string][]types.ProjectTag {
+func Group(rows []database.ProjectTag) map[string][]types.ProjectTag {
 	result := make(map[string][]types.ProjectTag)
 	for _, row := range rows {
 		tags := result[row.ProjectID]
 		if len(tags) == 0 || tags[len(tags)-1].Name != row.Name {
 			result[row.ProjectID] = append(tags, types.ProjectTag{
 				Name:    row.Name,
-				Color:   row.Color,
-				Sources: []types.ProjectTagSource{row.Source},
+				Color:   types.ProjectTagColor(row.Color),
+				Sources: []types.ProjectTagSource{types.ProjectTagSource(row.Source)},
 			})
 			continue
 		}
 		tags[len(tags)-1] = types.ProjectTag{ //exhaustruct:enforce
 			Name:    tags[len(tags)-1].Name,
 			Color:   tags[len(tags)-1].Color,
-			Sources: append(tags[len(tags)-1].Sources, row.Source),
+			Sources: append(tags[len(tags)-1].Sources, types.ProjectTagSource(row.Source)),
 		}
 	}
 	for projectID := range result {

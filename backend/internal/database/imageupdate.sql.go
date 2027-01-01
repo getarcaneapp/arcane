@@ -289,6 +289,63 @@ func (q *Queries) GetImageUpdate(ctx context.Context, id string) (ImageUpdate, e
 	return i, err
 }
 
+const getNewerSourceCheck = `-- name: GetNewerSourceCheck :one
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates
+WHERE (id = $1 OR image_id = $1) AND project_id = '' AND container_id = ''
+  AND update_type = 'source' AND tag = $2 AND repository IN (SELECT key FROM json_each($3)) AND check_time > $4
+ORDER BY check_time DESC
+LIMIT 1
+`
+
+type GetNewerSourceCheckParams struct {
+	ImageID      string
+	Tag          string
+	Repositories IDs
+	CheckedAfter time.Time
+}
+
+func (q *Queries) GetNewerSourceCheck(ctx context.Context, arg GetNewerSourceCheckParams) (ImageUpdate, error) {
+	row := q.db.QueryRowContext(ctx, getNewerSourceCheck,
+		arg.ImageID,
+		arg.Tag,
+		arg.Repositories,
+		arg.CheckedAfter,
+	)
+	var i ImageUpdate
+	err := row.Scan(
+		&i.ID,
+		&i.Repository,
+		&i.Tag,
+		&i.HasUpdate,
+		&i.UpdateType,
+		&i.CurrentVersion,
+		&i.LatestVersion,
+		&i.CurrentDigest,
+		&i.LatestDigest,
+		&i.CheckTime,
+		&i.ResponseTimeMs,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AuthMethod,
+		&i.AuthUsername,
+		&i.AuthRegistry,
+		&i.UsedCredential,
+		&i.NotificationSent,
+		&i.ContainerID,
+		&i.ImageID,
+		&i.ProjectID,
+		&i.ServiceName,
+		&i.PolicyKey,
+		&i.LatestSeenAt,
+		&i.CurrentCreated,
+		&i.LatestCreated,
+		&i.BlockedReason,
+		&i.BlockedPolicy,
+	)
+	return i, err
+}
+
 const hasContainerImageUpdates = `-- name: HasContainerImageUpdates :one
 SELECT EXISTS (SELECT 1 FROM image_updates WHERE container_id <> '')
 `
@@ -887,33 +944,6 @@ func (q *Queries) ListPendingUpdateBlocks(ctx context.Context) ([]ListPendingUpd
 	return items, nil
 }
 
-const listProjectBuildImageRefs = `-- name: ListProjectBuildImageRefs :many
-SELECT CAST(build_image_refs_json AS TEXT) AS build_image_refs_json FROM projects WHERE build_image_refs_json <> ''
-`
-
-func (q *Queries) ListProjectBuildImageRefs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listProjectBuildImageRefs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var build_image_refs_json string
-		if err := rows.Scan(&build_image_refs_json); err != nil {
-			return nil, err
-		}
-		items = append(items, build_image_refs_json)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listProjectDigestChecks = `-- name: ListProjectDigestChecks :many
 SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates
 WHERE project_id <> '' AND update_type = 'digest' AND tag = $1 AND repository IN (SELECT key FROM json_each($2))
@@ -978,23 +1008,53 @@ func (q *Queries) ListProjectDigestChecks(ctx context.Context, arg ListProjectDi
 	return items, nil
 }
 
-const listProjectImageRefs = `-- name: ListProjectImageRefs :many
-SELECT image_refs_json FROM projects WHERE image_refs_json <> ''
+const listProjectImageUpdates = `-- name: ListProjectImageUpdates :many
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE project_id <> '' AND project_id IN (SELECT key FROM json_each($1))
 `
 
-func (q *Queries) ListProjectImageRefs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listProjectImageRefs)
+func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) ([]ImageUpdate, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectImageUpdates, projectIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ImageUpdate
 	for rows.Next() {
-		var image_refs_json string
-		if err := rows.Scan(&image_refs_json); err != nil {
+		var i ImageUpdate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Repository,
+			&i.Tag,
+			&i.HasUpdate,
+			&i.UpdateType,
+			&i.CurrentVersion,
+			&i.LatestVersion,
+			&i.CurrentDigest,
+			&i.LatestDigest,
+			&i.CheckTime,
+			&i.ResponseTimeMs,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AuthMethod,
+			&i.AuthUsername,
+			&i.AuthRegistry,
+			&i.UsedCredential,
+			&i.NotificationSent,
+			&i.ContainerID,
+			&i.ImageID,
+			&i.ProjectID,
+			&i.ServiceName,
+			&i.PolicyKey,
+			&i.LatestSeenAt,
+			&i.CurrentCreated,
+			&i.LatestCreated,
+			&i.BlockedReason,
+			&i.BlockedPolicy,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, image_refs_json)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1234,6 +1294,36 @@ func (q *Queries) SetProjectCheckPulled(ctx context.Context, arg SetProjectCheck
 		arg.CheckTime,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.CheckedTime,
+	)
+	return err
+}
+
+const setProjectSourceCheck = `-- name: SetProjectSourceCheck :exec
+UPDATE image_updates
+SET has_update = FALSE, current_version = $1, latest_version = $2, check_time = $3,
+  last_error = NULL, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $4
+WHERE id = $5 AND policy_key = $6 AND check_time = $7
+`
+
+type SetProjectSourceCheckParams struct {
+	CurrentVersion string
+	LatestVersion  *string
+	CheckTime      time.Time
+	UpdatedAt      *time.Time
+	ID             string
+	PolicyKey      string
+	CheckedTime    time.Time
+}
+
+func (q *Queries) SetProjectSourceCheck(ctx context.Context, arg SetProjectSourceCheckParams) error {
+	_, err := q.db.ExecContext(ctx, setProjectSourceCheck,
+		arg.CurrentVersion,
+		arg.LatestVersion,
+		arg.CheckTime,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.PolicyKey,
 		arg.CheckedTime,
 	)
 	return err

@@ -41,6 +41,22 @@ SELECT container_id, repository, tag FROM image_updates WHERE has_update = TRUE 
 -- name: ListPendingImageUpdatesByID :many
 SELECT * FROM image_updates WHERE has_update = TRUE AND id IN (SELECT key FROM json_each(sqlc.narg('ids')));
 
+-- name: ListProjectImageUpdates :many
+SELECT * FROM image_updates WHERE project_id <> '' AND project_id IN (SELECT key FROM json_each(sqlc.narg('project_ids')));
+
+-- name: GetNewerSourceCheck :one
+SELECT * FROM image_updates
+WHERE (id = @image_id OR image_id = @image_id) AND project_id = '' AND container_id = ''
+  AND update_type = 'source' AND tag = @tag AND repository IN (SELECT key FROM json_each(sqlc.narg('repositories'))) AND check_time > @checked_after
+ORDER BY check_time DESC
+LIMIT 1;
+
+-- name: SetProjectSourceCheck :exec
+UPDATE image_updates
+SET has_update = FALSE, current_version = @current_version, latest_version = @latest_version, check_time = @check_time,
+  last_error = NULL, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = @updated_at
+WHERE id = @id AND policy_key = @policy_key AND check_time = @checked_time;
+
 -- name: ListPendingProjectUpdates :many
 SELECT * FROM image_updates WHERE project_id = @project_id AND has_update = TRUE;
 
@@ -115,12 +131,6 @@ DELETE FROM image_updates WHERE container_id IN (SELECT key FROM json_each(sqlc.
 
 -- name: DeleteProjectImageUpdates :exec
 DELETE FROM image_updates WHERE project_id = @project_id;
-
--- name: ListProjectImageRefs :many
-SELECT image_refs_json FROM projects WHERE image_refs_json <> '';
-
--- name: ListProjectBuildImageRefs :many
-SELECT CAST(build_image_refs_json AS TEXT) AS build_image_refs_json FROM projects WHERE build_image_refs_json <> '';
 
 -- name: ListPatchedImageRefs :many
 SELECT DISTINCT patched_ref FROM image_patches WHERE status = 'completed';

@@ -153,14 +153,3 @@ func (q *Queries) ListContainerUpdatesSince(ctx context.Context, since time.Time
 	}
 	return items, nil
 }
-
-const lockProject = `-- name: LockProject :one
-SELECT id FROM projects WHERE id = $1 FOR UPDATE
-`
-
-func (q *Queries) LockProject(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, lockProject, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
-}

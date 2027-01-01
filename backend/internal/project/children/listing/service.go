@@ -12,7 +12,6 @@ import (
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/compose/v5/pkg/api"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 
@@ -521,18 +520,14 @@ func (s *Service) DiscoveredUpdateRows(
 	return rows
 }
 
-func ApplyProjectTagsDBFilter(query *gorm.DB, filterValue string) *gorm.DB {
+func TagFilter(filterValue string) []string {
 	var names []string
 	for value := range strings.SplitSeq(filterValue, ",") {
 		if normalized, err := projects.NormalizeProjectTag(value); err == nil {
 			names = append(names, normalized)
 		}
 	}
-	names = kit.Unique(names)
-	if len(names) == 0 {
-		return query
-	}
-	return query.Where("EXISTS (SELECT 1 FROM project_tags WHERE project_tags.project_id = projects.id AND project_tags.name IN ?)", names)
+	return names
 }
 
 func IndexComposeContainers(containers []mobyContainer.Summary) ContainerIndex {

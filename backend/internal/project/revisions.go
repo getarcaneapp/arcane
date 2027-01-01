@@ -2,16 +2,18 @@ package project
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 
-	"gorm.io/gorm"
-
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/types/v3"
@@ -23,19 +25,30 @@ func (s *ProjectService) ListProjectRevisions(ctx context.Context, projectID str
 		return nil, pagination.Response{}, err
 	}
 
-	query := s.db.WithContext(ctx).Model(&ProjectRevision{}).
-		Select("id", "created_at", "created_by", "source").
-		Where("project_id = ?", proj.ID).
-		Order("created_at DESC").Order("id DESC")
-	var revisions []types.ProjectRevision
-	page, err := pagination.PaginateAndSortDB(params, query, &revisions)
+	totalItems := kit.FromPtr(params.KnownTotal)
+	if params.NeedsCount() {
+		if totalItems, err = s.db.CountProjectRevisions(ctx, proj.ID); err != nil {
+			return nil, pagination.Response{}, fmt.Errorf("list project revisions: %w", err)
+		}
+	}
+	offset, limit := params.OffsetLimit()
+	rows, err := s.db.ListProjectRevisions(ctx, database.ListProjectRevisionsParams{ //exhaustruct:enforce
+		ProjectID: proj.ID,
+		PageSize:  kit.Ternary(limit < 0, math.MaxInt64, int64(limit)),
+		PageStart: int64(offset),
+	})
 	if err != nil {
 		return nil, pagination.Response{}, fmt.Errorf("list project revisions: %w", err)
 	}
+	revisions := make([]types.ProjectRevision, len(rows))
+	for i, row := range rows {
+		revisions[i] = types.ProjectRevision(row)
+	}
+	revisions, page := pagination.Page(params.Params, revisions, totalItems)
 	return revisions, page, nil
 }
 
-func (proj *Project) restoreSelectionCompatible(ctx context.Context, snapshot types.ComposeSnapshot, selection []string) bool {
+func restoreSelectionCompatible(ctx context.Context, proj *database.Project, snapshot types.ComposeSnapshot, selection []string) bool {
 	if snapshot.MultiFile || len(selection) > 1 {
 		return false
 	}
@@ -49,9 +62,8 @@ func (s *ProjectService) GetProjectRevision(ctx context.Context, projectID, revi
 	if err != nil {
 		return types.ProjectRevisionDetail{}, err
 	}
-	var row ProjectRevision
-	err = s.db.WithContext(ctx).Where("project_id = ? AND id = ?", proj.ID, revisionID).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	row, err := s.db.GetProjectRevision(ctx, database.GetProjectRevisionParams{ProjectID: proj.ID, ID: revisionID})
+	if errors.Is(err, sql.ErrNoRows) {
 		return types.ProjectRevisionDetail{}, common.Classify(common.ErrNotFound, errors.New("project revision not found"))
 	}
 	if err != nil {
@@ -73,7 +85,7 @@ func (s *ProjectService) GetProjectRevision(ctx context.Context, projectID, revi
 	dir, dirErr := s.GetProjectsDirectory(ctx)
 	selection, selectionErr := projects.ComposeFileEnvSelection(ctx, dir, proj.Path)
 	supported := !proj.IsArchived && managed == nil && fileErr == nil && dirErr == nil && selectionErr == nil &&
-		proj.restoreSelectionCompatible(ctx, snapshot, selection) &&
+		restoreSelectionCompatible(ctx, proj, snapshot, selection) &&
 		file == filepath.Join(proj.Path, snapshot.ComposeFileName)
 	return types.ProjectRevisionDetail{ //exhaustruct:enforce
 		ProjectRevision: types.ProjectRevision{ //exhaustruct:enforce

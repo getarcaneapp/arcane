@@ -301,7 +301,7 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	assert.Contains(t, res.Message, "1 created")
 	assert.Contains(t, res.Message, "1 removed")
 
-	var appBProject projectInternal.Project
+	var appBProject database.Project
 	require.NoError(t, env.db.Where("id = ?", appBProjectID).First(&appBProject).Error)
 	assert.Nil(t, appBProject.GitOpsManagedBy)
 
@@ -329,7 +329,7 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	assert.Contains(t, res.Message, "1 removed")
 
 	var appCCount int64
-	require.NoError(t, env.db.Model(&projectInternal.Project{}).Where("id = ?", appCProjectID).Count(&appCCount).Error)
+	require.NoError(t, env.db.Model(&database.Project{}).Where("id = ?", appCProjectID).Count(&appCCount).Error)
 	assert.Zero(t, appCCount)
 
 	// Renaming a compose file keeps the project it already manages.
@@ -360,7 +360,7 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	res, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
 	require.NoError(t, err)
 	assert.Contains(t, res.Message, "1 removed")
-	var appDProject projectInternal.Project
+	var appDProject database.Project
 	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(appDChild.ProjectID)).First(&appDProject).Error)
 	assert.Nil(t, appDProject.GitOpsManagedBy)
 }
@@ -421,7 +421,7 @@ func TestGitOpsDiscover_KeepsProjectsItDoesNotOwn(t *testing.T) {
 	res, err := run(parent.ID)
 	require.NoError(t, err)
 	assert.Contains(t, res.Message, "1 removed")
-	var project projectInternal.Project
+	var project database.Project
 	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(demo.ProjectID)).First(&project).Error)
 	assert.Nil(t, project.GitOpsManagedBy)
 	assert.FileExists(t, filepath.Join(project.Path, "compose.yaml"))

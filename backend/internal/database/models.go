@@ -498,6 +498,25 @@ type PasskeyCeremony struct {
 	UpdatedAt         *time.Time
 }
 
+type Project struct {
+	ID                 string
+	Name               string
+	DirName            *string
+	Path               string
+	Status             string
+	ServiceCount       int
+	RunningCount       int
+	CreatedAt          time.Time
+	UpdatedAt          *time.Time
+	StatusReason       *string
+	GitOpsManagedBy    *string `gorm:"column:gitops_managed_by"`
+	ComposeProjectName *string
+	IsArchived         bool
+	ArchivedAt         *time.Time
+	ImageRefsJSON      string
+	BuildImageRefsJSON *string
+}
+
 type ProjectBackup struct {
 	ID                string
 	ProjectID         string
@@ -520,6 +539,24 @@ type ProjectBackup struct {
 	CompletedAt       *time.Time
 	PolicyID          string
 	OrphanedAt        *time.Time
+}
+
+type ProjectRevision struct {
+	ID          string
+	CreatedAt   time.Time
+	UpdatedAt   *time.Time
+	ProjectID   string
+	Content     string
+	ContentHash string
+	CreatedBy   string
+	Source      string
+}
+
+type ProjectTag struct {
+	ProjectID string
+	Name      string
+	Source    string
+	Color     string
 }
 
 type Provider struct {

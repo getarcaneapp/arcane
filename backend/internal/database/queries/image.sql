@@ -132,6 +132,3 @@ ORDER BY scan_time DESC;
 
 -- name: RenameStagedScan :exec
 UPDATE vulnerability_scans SET image_name = @image_name WHERE id = @id AND image_name LIKE '%:arcane-stage-%';
-
--- name: ListProjectNames :many
-SELECT id, name FROM projects;

@@ -1,14 +1,13 @@
 package project
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
 	"time"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	kit "kit.getarcane.app"
 
@@ -18,43 +17,6 @@ import (
 )
 
 type (
-	ProjectRevision struct {
-		database.BaseModel
-		ProjectID   string
-		Content     string `json:"-"`
-		ContentHash string
-		CreatedBy   string
-		Source      string
-	}
-
-	ProjectStatus string
-
-	Project struct {
-		database.BaseModel
-
-		DirName            *string    `json:"dir_name"`
-		StatusReason       *string    `json:"status_reason"`
-		GitOpsManagedBy    *string    `json:"gitops_managed_by,omitempty" gorm:"column:gitops_managed_by"`
-		ComposeProjectName *string    `json:"compose_project_name,omitempty" gorm:"column:compose_project_name"`
-		BuildImageRefsJSON *string    `json:"-" gorm:"column:build_image_refs_json"`
-		ArchivedAt         *time.Time `json:"archived_at,omitempty" gorm:"column:archived_at"`
-
-		Name          string        `json:"name" sortable:"true" gorm:"index:idx_projects_name"`
-		Path          string        `json:"path" sortable:"true" gorm:"uniqueIndex"`
-		Status        ProjectStatus `json:"status" sortable:"true"`
-		ImageRefsJSON string        `json:"image_refs_json,omitempty" gorm:"column:image_refs_json"`
-		ServiceCount  int           `json:"service_count" sortable:"true"`
-		RunningCount  int           `json:"running_count" sortable:"true"`
-		IsArchived    bool          `json:"is_archived" gorm:"column:is_archived;default:false;index"`
-	}
-
-	ProjectTag struct {
-		ProjectID string `json:"projectId" gorm:"column:project_id;primaryKey"`
-		Name      string `json:"name" gorm:"column:name;primaryKey"`
-		Source    string `json:"source" gorm:"column:source;primaryKey"`
-		Color     string `json:"color" gorm:"column:color;not null;default:gray"`
-	}
-
 	GitOpsDeployment struct {
 		Name     string
 		Services map[string]GitOpsService
@@ -78,7 +40,7 @@ type (
 		Environment    *database.Environment   `json:"environment,omitempty" gorm:"foreignKey:EnvironmentID"`
 		Repository     *database.GitRepository `json:"repository,omitempty" gorm:"foreignKey:RepositoryID"`
 		ProjectID      *string                 `json:"projectId,omitempty" sortable:"true"`
-		Project        *Project                `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
+		Project        *database.Project       `json:"project,omitempty" gorm:"foreignKey:ProjectID"`
 		ParentSyncID   *string                 `json:"parentSyncId,omitempty" gorm:"column:parent_sync_id;index:idx_gitops_syncs_parent_sync_id"`
 		SyncedFiles    *string                 `json:"syncedFiles,omitempty" gorm:"column:synced_files"` // JSON array of synced file paths
 		LastSyncAt     *time.Time              `json:"lastSyncAt,omitempty" sortable:"true"`
@@ -142,24 +104,16 @@ type (
 )
 
 const (
-	ProjectStatusRunning          ProjectStatus = types.ProjectStatusRunning
-	ProjectStatusStopped          ProjectStatus = types.ProjectStatusStopped
-	ProjectStatusPartiallyRunning ProjectStatus = types.ProjectStatusPartiallyRunning
-	ProjectStatusUnknown          ProjectStatus = types.ProjectStatusUnknown
-	ProjectStatusDeploying        ProjectStatus = types.ProjectStatusDeploying
-	ProjectStatusStopping         ProjectStatus = types.ProjectStatusStopping
-	ProjectStatusRestarting       ProjectStatus = types.ProjectStatusRestarting
+	ProjectStatusRunning          = types.ProjectStatusRunning
+	ProjectStatusStopped          = types.ProjectStatusStopped
+	ProjectStatusPartiallyRunning = types.ProjectStatusPartiallyRunning
+	ProjectStatusUnknown          = types.ProjectStatusUnknown
+	ProjectStatusDeploying        = types.ProjectStatusDeploying
+	ProjectStatusStopping         = types.ProjectStatusStopping
+	ProjectStatusRestarting       = types.ProjectStatusRestarting
 )
 
 var GitOpsPushModes = []string{types.GitOpsSyncModeBackup, types.GitOpsSyncModeBidirectional}
-
-func (Project) TableName() string {
-	return "projects"
-}
-
-func (ProjectTag) TableName() string {
-	return "project_tags"
-}
 
 func (s GitOpsSync) EffectiveRedeployPolicy() string {
 	switch s.RedeployPolicy {
@@ -232,12 +186,12 @@ func EncodeSyncedFiles(files []string) *string {
 	return new(string(data))
 }
 
-func LockProjectForSync(tx *gorm.DB, projectID string) (*Project, error) {
-	var project Project
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", projectID).First(&project).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, common.ErrProjectNotFound
-		}
+func LockProjectForSync(ctx context.Context, tx *database.Queries, projectID string) (*database.Project, error) {
+	project, err := tx.GetProjectForUpdate(ctx, projectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, common.ErrProjectNotFound
+	}
+	if err != nil {
 		return nil, fmt.Errorf("failed to get project %s: %w", projectID, err)
 	}
 	return &project, nil

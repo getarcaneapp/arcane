@@ -1,6 +1,3 @@
--- name: LockProject :one
-SELECT id FROM projects WHERE id = @id FOR UPDATE;
-
 -- name: CreateAutoUpdateRecord :exec
 INSERT INTO auto_update_records (id, resource_id, resource_type, resource_name, status, start_time, end_time, update_available, update_applied, old_image_versions, new_image_versions, error, details, created_at, updated_at)
 VALUES (@id, @resource_id, @resource_type, @resource_name, @status, @start_time, @end_time, @update_available, @update_applied, @old_image_versions, @new_image_versions, @error, @details, @created_at, @updated_at);

@@ -487,38 +487,6 @@ func (q *Queries) ListPatchTargets(ctx context.Context, arg ListPatchTargetsPara
 	return items, nil
 }
 
-const listProjectNames = `-- name: ListProjectNames :many
-SELECT id, name FROM projects
-`
-
-type ListProjectNamesRow struct {
-	ID   string
-	Name string
-}
-
-func (q *Queries) ListProjectNames(ctx context.Context) ([]ListProjectNamesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listProjectNames)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListProjectNamesRow
-	for rows.Next() {
-		var i ListProjectNamesRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listScansByImageName = `-- name: ListScansByImageName :many
 SELECT image_name, status, fixable_count, total_count, scan_time FROM vulnerability_scans
 WHERE image_name IN (SELECT key FROM json_each($1))

@@ -14,11 +14,12 @@ import (
 	"kit.getarcane.app/docker"
 	"kit.getarcane.app/updater/refs"
 
+	"getarcane.dev/arcane/v3/internal/database"
 	"getarcane.dev/types/v3"
 )
 
 // Record the resolved deploy model, not a later parse of the potentially edited files.
-func (s *ProjectService) recordGitOpsDeployment(ctx context.Context, project *Project, model *composeTypes.Project) {
+func (s *ProjectService) recordGitOpsDeployment(ctx context.Context, project *database.Project, model *composeTypes.Project) {
 	id := kit.FromPtr(project.GitOpsManagedBy)
 	if id == "" {
 		return

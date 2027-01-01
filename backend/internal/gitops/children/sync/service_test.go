@@ -234,7 +234,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_SetsCreatedProjectDirectoryPermi
 
 func TestGitOpsSyncService_SyncProjectDirectory_RejectsArchivedProject(t *testing.T) {
 	svc, db, projectsDir := setupSyncTestService(t)
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:              "archived",
 		Name:            "demo",
 		Path:            filepath.Join(projectsDir, "demo"),
@@ -292,7 +292,7 @@ services:
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "keep.txt"), []byte("keep me\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services: {}\n"), 0o644))
 
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:      "proj-directory-update",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
@@ -384,7 +384,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_PreservesEnvOverrideAndAddsNewGi
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "project.env"), []byte("FOO=useredit\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("FOO=useredit\n"), 0o644))
 
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:      "proj-directory-env-preserve",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
@@ -468,7 +468,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_MigratesLegacyTrackedEnvOnFirstS
 `), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte("LOCAL_ONLY=1\n"), 0o644))
 
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:      "proj-directory-legacy-env-migrate",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
@@ -602,7 +602,7 @@ func TestGitOpsSyncService_DirectorySync_OverwritesExistingDirectoryAtFilePath(t
 	require.NoError(t, os.MkdirAll(filepath.Join(projectPath, "logs"), 0o755))
 
 	dirName := "traefik-project"
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:      "proj-directory-docker-dir-conflict",
 		Name:    "traefik-project",
 		DirName: &dirName,
@@ -681,15 +681,7 @@ func TestGitOpsSyncService_CreateDirectorySyncProject_RollsBackProjectOnUpdateFa
 		serviceCount:    1,
 	}
 
-	callbackName := "test:fail_project_gitops_update"
-	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement != nil && tx.Statement.Table == "projects" {
-			_ = tx.AddError(errors.New("forced project update failure"))
-		}
-	}))
-	defer func() {
-		_ = db.Callback().Update().Remove(callbackName)
-	}()
+	require.NoError(t, db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project update failure'); END`).Error)
 
 	project, err := svc.createDirectorySyncProject(ctx, sync, stage, types.Actor{})
 	require.Error(t, err)
@@ -697,7 +689,7 @@ func TestGitOpsSyncService_CreateDirectorySyncProject_RollsBackProjectOnUpdateFa
 	assert.Contains(t, err.Error(), "failed to mark project as GitOps-managed")
 
 	var projectCount int64
-	require.NoError(t, db.Model(&projectInternal.Project{}).Count(&projectCount).Error)
+	require.NoError(t, db.Model(&database.Project{}).Count(&projectCount).Error)
 	assert.Zero(t, projectCount)
 
 	var storedSync projectInternal.GitOpsSync
@@ -723,7 +715,7 @@ func TestGitOpsSyncService_UpdateDirectorySyncProject_RollsBackScopedChangesOnUp
 	// Pre-linked, so the only projects-table update during the sync is the
 	// metadata write that follows promotion.
 	const syncID = "sync-directory-update-rollback"
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:              "proj-directory-update-rollback",
 		Name:            "demo-project",
 		DirName:         new("demo-project"),
@@ -873,7 +865,7 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RecoversUniqueDirectoryCandid
 	require.NotNil(t, storedSync.ProjectID)
 	assert.Equal(t, recovered.ID, *storedSync.ProjectID)
 
-	var storedProject projectInternal.Project
+	var storedProject database.Project
 	require.NoError(t, db.First(&storedProject, "id = ?", recovered.ID).Error)
 	assert.Equal(t, projectPath, storedProject.Path)
 	assert.Equal(t, 1, storedProject.ServiceCount)
@@ -904,7 +896,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_PreservesUnreadableBindMountData
 	require.NoError(t, os.Chmod(secretPath, 0o000))
 	t.Cleanup(func() { _ = os.Chmod(secretPath, 0o644) })
 
-	project := &projectInternal.Project{
+	project := &database.Project{
 		ID:      "proj-unreadable-bindmount",
 		Name:    "demo-project",
 		DirName: new("demo-project"),
@@ -1010,7 +1002,7 @@ func TestGitOpsSyncService_SyncProjectDirectory_PartialPullLeavesUnlistedFiles(t
 			} {
 				require.NoError(t, os.WriteFile(filepath.Join(projectPath, name), []byte(content), 0o644))
 			}
-			project := &projectInternal.Project{
+			project := &database.Project{
 				ID:      "proj-partial",
 				Name:    "demo-project",
 				DirName: new("demo-project"),

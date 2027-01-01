@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/docker"
@@ -322,7 +322,7 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 		switch {
 		case errors.Is(err, tags.ErrComposeTagReadOnly):
 			return nil, huma.Error409Conflict(err.Error())
-		case errors.Is(err, gorm.ErrRecordNotFound):
+		case errors.Is(err, sql.ErrNoRows):
 			return nil, huma.Error404NotFound("Project not found")
 		default:
 			return nil, huma.Error400BadRequest(err.Error())
@@ -521,7 +521,7 @@ func (h *ProjectHandler) CreateProject(ctx context.Context, input *CreateProject
 		return nil, err
 	}
 
-	var proj *Project
+	var proj *database.Project
 	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
@@ -568,7 +568,7 @@ func (h *ProjectHandler) ImportProjectArchive(ctx context.Context, input *Import
 		return nil, permErr
 	}
 
-	var proj *Project
+	var proj *database.Project
 	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	if input.Attached {
 		runtimeCtx = ctx
@@ -616,7 +616,7 @@ func (h *ProjectHandler) RestoreProjectBackupAsNew(ctx context.Context, input *R
 	}
 	permissions, _ := middleware.PermissionsFromContext(ctx)
 
-	var proj *Project
+	var proj *database.Project
 	runtimeCtx := activity.ActivityRuntimeContext(ctx, h.appCtx)
 	activityID, err := activity.RunHandlerActivity(runtimeCtx, h.activityService, activity.HandlerOptions{
 		EnvironmentID:  input.EnvironmentID,
@@ -718,7 +718,7 @@ func (h *ProjectHandler) GetProjectExportOptions(ctx context.Context, input *Get
 	}, nil
 }
 
-func (h *ProjectHandler) createProjectResponse(ctx context.Context, proj *Project, activityID string) (*handlerutil.Out[types.CreateProjectResponse], error) {
+func (h *ProjectHandler) createProjectResponse(ctx context.Context, proj *database.Project, activityID string) (*handlerutil.Out[types.CreateProjectResponse], error) {
 	projectTags, err := h.projectService.GetProjectTags(ctx, proj.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to load project tags: " + err.Error())
@@ -733,7 +733,7 @@ func (h *ProjectHandler) createProjectResponse(ctx context.Context, proj *Projec
 				DirName:         kit.FromPtr(proj.DirName),
 				RelativePath:    h.projectService.GetProjectRelativePath(ctx, proj.Path),
 				Path:            proj.Path,
-				Status:          string(proj.Status),
+				Status:          proj.Status,
 				StatusReason:    proj.StatusReason,
 				ServiceCount:    proj.ServiceCount,
 				RunningCount:    proj.RunningCount,
