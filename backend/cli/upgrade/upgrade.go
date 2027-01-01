@@ -63,6 +63,16 @@ func init() {
 	UpgradeCmd.Flags().BoolVarP(&autoDetect, "auto", "a", false, "Auto-detect Arcane container")
 }
 
+// upgradePullOptions builds the pull options for the target image. The manager
+// forwards the credential it resolved for that image because the upgrader
+// container has no Docker config, so private registries would reject an
+// anonymous pull.
+func upgradePullOptions() mobyClient.ImagePullOptions {
+	return mobyClient.ImagePullOptions{
+		RegistryAuth: strings.TrimSpace(os.Getenv(selfcontainer.UpgradeRegistryAuthEnv)),
+	}
+}
+
 func runUpgrade(cmd *cobra.Command, args []string) error {
 	ctx := context.WithoutCancel(cmd.Context())
 
@@ -116,6 +126,7 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 		slog.InfoContext(ctx, "Determined image to pull", "image", newImage)
 	}
 	imageToPull := cmp.Or(strings.TrimSpace(pullImageRef), newImage)
+	pullOptions := upgradePullOptions()
 
 	slog.InfoContext(ctx, "Pulling new image", "image", imageToPull)
 	// A frozen pull is tagged back as the selected reference so the recreated
@@ -123,7 +134,7 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	if imageToPull != newImage {
 		var pullImageErr error
 		tagErr := imageref.PullAsTag(ctx, dockerClient, imageToPull, newImage, func(ctx context.Context) error {
-			pullImageErr = errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, mobyClient.ImagePullOptions{}, os.Stdout))
+			pullImageErr = errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, pullOptions, os.Stdout))
 			return pullImageErr
 		})
 		if pullImageErr != nil {
@@ -132,7 +143,7 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 		if tagErr != nil {
 			return fmt.Errorf("failed to tag pulled image: %w", tagErr)
 		}
-	} else if pullImageErr := errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, mobyClient.ImagePullOptions{}, os.Stdout)); pullImageErr != nil {
+	} else if pullImageErr := errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, pullOptions, os.Stdout)); pullImageErr != nil {
 		return fmt.Errorf("failed to pull image: %w", pullImageErr)
 	}
 

@@ -12,6 +12,8 @@ import (
 	mobyClient "github.com/moby/moby/client"
 
 	"kit.getarcane.app/updater/labels"
+
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 )
 
 func TestNormalizeRecreatedArcaneLabels(t *testing.T) {
@@ -182,4 +184,12 @@ func TestApplyRecoveredEnvironmentRenamesLegacyKeys(t *testing.T) {
 		"ARCANE_LOG_LEVEL=info",
 		"PUID=1000",
 	}, result)
+}
+
+func TestUpgradePullOptionsCarriesRegistryAuth(t *testing.T) {
+	t.Setenv(selfcontainer.UpgradeRegistryAuthEnv, "")
+	require.Empty(t, upgradePullOptions().RegistryAuth)
+
+	t.Setenv(selfcontainer.UpgradeRegistryAuthEnv, " dXNlcjpwYXNz ")
+	require.Equal(t, "dXNlcjpwYXNz", upgradePullOptions().RegistryAuth)
 }

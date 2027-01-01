@@ -27,6 +27,10 @@ const (
 	HiddenResourceLabel   = "com.getarcaneapp.arcane.hidden"
 	LabelArcaneUpgrader   = "com.getarcaneapp.arcane.upgrader"
 	UpgraderAlias         = "arcane-upgrader"
+	// UpgradeRegistryAuthEnv carries the registry credential resolved for the
+	// upgrader image. The upgrader container runs as root without the manager's
+	// Docker config, so private registry pulls need it passed explicitly.
+	UpgradeRegistryAuthEnv = "ARCANE_UPGRADE_REGISTRY_AUTH"
 )
 
 func UpgraderNetworking(networkMode mobyContainer.NetworkMode) *mobyNetwork.NetworkingConfig {

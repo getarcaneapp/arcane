@@ -499,6 +499,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	if err != nil {
 		return "", fmt.Errorf("resolve upgrader docker runtime: %w", err)
 	}
+	containerEnv = upgraderEnvWithRegistryAuth(containerEnv, registryAuth)
 
 	upgradeCmd := []string{prepared.binaryPath, "upgrade", "--container", prepared.containerName}
 	if prepared.targetImage != "" {
@@ -566,6 +567,18 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	s.progress.emit(types.UpgradeProgressEventStage, pullPercentCeiling, string(UpgradeStageUpgrading))
 	go s.followUpgrader(context.WithoutCancel(ctx), resp.ID)
 	return resp.ID, nil
+}
+
+// upgraderEnvWithRegistryAuth forwards the credential the manager used to pull
+// the upgrader image. The upgrader container runs as root without the manager's
+// Docker config, so its own pull would otherwise be anonymous and private
+// registries would reject it.
+func upgraderEnvWithRegistryAuth(env []string, registryAuth string) []string {
+	registryAuth = strings.TrimSpace(registryAuth)
+	if registryAuth == "" {
+		return env
+	}
+	return append(slices.Clone(env), selfcontainer.UpgradeRegistryAuthEnv+"="+registryAuth)
 }
 
 func (s *Service) reportPull(ctx context.Context, dockerClient *mobyClient.Client, image, registryAuth string) error {
