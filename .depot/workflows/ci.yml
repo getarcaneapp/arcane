@@ -72,14 +72,6 @@ jobs:
           command: GO_TEST_PACKAGES="$(cat)" just test ${{ matrix.module }}
           report-path: ${{ matrix.module }}/test-results/junit.xml
 
-      - name: Lint protobuf definitions
-        if: matrix.module == 'backend' && matrix.shard == 0
-        run: just lint proto
-
-      - name: Check generated frontend types
-        if: matrix.module == 'backend' && matrix.shard == 0
-        run: just generate types --check
-
       - name: Upload coverage artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,6 +121,37 @@ jobs:
           args: ${{ matrix.module.args }}
           working-directory: ${{ matrix.module.name }}
           only-new-issues: false
+
+  go-checks:
+    name: ${{ matrix.check.name }}
+    runs-on:
+      size: 2x8
+      image: g7r5wqb57k.registry.depot.dev/ci:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - name: Proto Linter
+            recipe: lint proto
+            cache: just/lint.just
+          - name: Frontend Types Check
+            recipe: generate types --check
+            cache: '*/go.sum'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          github-server-url: https://g7r5wqb57k.code.depot.dev
+          token: ${{ env.DEPOT_TOKEN }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: ${{ matrix.check.cache }}
+
+      - name: Run check
+        run: just ${{ matrix.check.recipe }}
 
   frontend-linter:
     name: Frontend Linter
