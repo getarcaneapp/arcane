@@ -275,7 +275,7 @@
   "log_download_tooltip": "Downloads every log line Docker still keeps for this container, ignoring the search, tail, and parsed settings.",
   "common_logout": "Logout",
   "common_redeploy": "Redeploy",
-  "common_redeploy_disabled_arcane_self": "Managed by Arcane; use Settings > Updates.",
+  "common_redeploy_disabled_arcane_self": "Managed by Arcane; use the Updates page.",
   "common_use_template": "Use Template",
   "maintenance": "Maintenance",
   "prune_options_title": "Prune Options",
