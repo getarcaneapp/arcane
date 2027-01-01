@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 ARG ARCANE_RUNTIME_BASE_IMAGE=ghcr.io/getarcaneapp/base:distroless
 FROM ${ARCANE_RUNTIME_BASE_IMAGE} AS agent-linux
 
