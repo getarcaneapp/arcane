@@ -31,7 +31,6 @@ import (
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	versionInternal "getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/agent"
-	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
 
@@ -580,15 +579,4 @@ func newSettingsDockerService(t *testing.T, dockerClient *mobyClient.Client) *do
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
 	return dockerInternal.NewDockerClientService(t.Context(), db, settingsService, dockerInternal.ClientServiceOptions{}).WithClient(dockerClient)
-}
-
-func TestUpgraderEnvWithRegistryAuth(t *testing.T) {
-	base := []string{"DOCKER_HOST=unix:///var/run/docker.sock"}
-
-	require.Equal(t, base, upgraderEnvWithRegistryAuth(base, "  "))
-	require.Equal(t, []string{
-		"DOCKER_HOST=unix:///var/run/docker.sock",
-		selfcontainer.UpgradeRegistryAuthEnv + "=dXNlcjpwYXNz",
-	}, upgraderEnvWithRegistryAuth(base, " dXNlcjpwYXNz "))
-	require.Equal(t, []string{"DOCKER_HOST=unix:///var/run/docker.sock"}, base)
 }
