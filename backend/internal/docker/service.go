@@ -512,7 +512,7 @@ func (s *DockerClientService) ListImages(ctx context.Context) ([]mobyImage.Summa
 		}
 	}
 	return s.listCoalesced(ctx, &s.imageListFlight, inventory, TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) ([]mobyImage.Summary, error) {
-		imageList, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{})
+		imageList, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{All: true})
 		if err != nil {
 			return nil, fmt.Errorf("failed to list Docker images: %w", err)
 		}
@@ -729,7 +729,7 @@ func (s *DockerClientService) GetAllContainers(ctx context.Context) ([]mobyConta
 	return containers, running, stopped, total, nil
 }
 
-func (s *DockerClientService) GetAllImages(ctx context.Context, includeInternal bool) ([]mobyImage.Summary, types.ImageUsageCounts, error) {
+func (s *DockerClientService) GetAllImages(ctx context.Context, visibleOnly bool) ([]mobyImage.Summary, types.ImageUsageCounts, error) {
 	g, groupCtx := errgroup.WithContext(ctx)
 
 	var images []mobyImage.Summary
@@ -753,8 +753,8 @@ func (s *DockerClientService) GetAllImages(ctx context.Context, includeInternal 
 		return nil, types.ImageUsageCounts{}, err
 	}
 
-	if !includeInternal {
-		images = WithoutInternalImages(images)
+	if visibleOnly {
+		images = VisibleImages(images, false)
 	}
 	return images, CountImageUsage(images, containers, time.Now()), nil
 }
@@ -794,8 +794,16 @@ func IsInternalImage(tags []string) bool {
 	return slices.ContainsFunc(tags, volumes.IsToolsImage)
 }
 
-func WithoutInternalImages(images []mobyImage.Summary) []mobyImage.Summary {
-	return slices.DeleteFunc(slices.Clone(images), func(img mobyImage.Summary) bool { return IsInternalImage(img.RepoTags) })
+// VisibleImages drops the untagged build layers that docker images hides, and internal images unless asked for.
+func VisibleImages(images []mobyImage.Summary, includeInternal bool) []mobyImage.Summary {
+	parents := make(map[string]bool, len(images))
+	for _, img := range images {
+		parents[img.ParentID] = true
+	}
+	return slices.DeleteFunc(slices.Clone(images), func(img mobyImage.Summary) bool {
+		named := slices.ContainsFunc(slices.Concat(img.RepoTags, img.RepoDigests), func(ref string) bool { return !strings.HasPrefix(ref, "<none>") })
+		return (parents[img.ID] && !named) || (!includeInternal && IsInternalImage(img.RepoTags))
+	})
 }
 
 // KeepsOnPrune reports whether prune must leave an unused image with these tags alone.

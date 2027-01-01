@@ -586,7 +586,7 @@ func (h *ImageHandler) GetImageUsageCounts(ctx context.Context, input *types.Env
 		return nil, huma.Error403Forbidden("permission denied: " + authz.PermImagesList)
 	}
 
-	_, counts, err := h.dockerService.GetAllImages(ctx, false)
+	_, counts, err := h.dockerService.GetAllImages(ctx, true)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("Failed to get image usage counts: " + err.Error())
 	}

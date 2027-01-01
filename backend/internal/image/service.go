@@ -1367,11 +1367,12 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 		return nil, pagination.Response{}, err
 	}
 
+	dockerImages = dockerInternal.VisibleImages(dockerImages, includeInternal)
 	if allowedRefs, unrestricted, permErr := middleware.AllowedProjectImageRefs(ctx, s.db, types.LocalDockerEnvironmentID, authz.PermImagesList); permErr != nil {
 		return nil, pagination.Response{}, permErr
 	} else if !unrestricted {
 		ps, _ := middleware.PermissionsFromContext(ctx)
-		dockerImages = slices.DeleteFunc(slices.Clone(dockerImages), func(img mobyImage.Summary) bool {
+		dockerImages = slices.DeleteFunc(dockerImages, func(img mobyImage.Summary) bool {
 			return !middleware.ImagePermitted(ps, middleware.ImageAccessInput{
 				EnvID:       types.LocalDockerEnvironmentID,
 				Permission:  authz.PermImagesList,
@@ -1381,10 +1382,6 @@ func (s *ImageService) ListImagesPaginated(ctx context.Context, params paginatio
 				AllowedRefs: allowedRefs,
 			})
 		})
-	}
-
-	if !includeInternal {
-		dockerImages = dockerInternal.WithoutInternalImages(dockerImages)
 	}
 
 	imageIDs := make([]string, 0, len(dockerImages))
