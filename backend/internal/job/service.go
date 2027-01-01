@@ -20,7 +20,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/fx"
-	"gorm.io/gorm"
 
 	kit "kit.getarcane.app"
 
@@ -691,16 +690,13 @@ func (s *JobService) reconcileRun(ctx context.Context, run types.SchedulerRun) (
 			targets = append(targets, target)
 			continue
 		}
-		if target.ActivityID == "" {
+		status, found := statusByID[target.ActivityID]
+		if !found {
 			return types.SchedulerOutcome{
 				Status:  types.RunStatusFailed,
 				Message: "Interrupted operation has no confirmed outcome",
 				Targets: slices.Concat(targets, run.Outcome.Targets[index:]),
 			}, nil
-		}
-		status, found := statusByID[target.ActivityID]
-		if !found {
-			return types.SchedulerOutcome{Status: types.RunStatusFailed}, gorm.ErrRecordNotFound
 		}
 		if status != types.ActivityStatusSuccess {
 			return types.SchedulerOutcome{
