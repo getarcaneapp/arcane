@@ -76,20 +76,6 @@ jobs:
           CGO_ENABLED: ${{ matrix.module.cgo_enabled }}
         run: just test ${{ matrix.module.name }}
 
-      - name: Lint protobuf definitions
-        if: matrix.module.name == 'backend'
-        run: just lint proto
-
-      - name: Cross-compile for Windows
-        if: matrix.module.name == 'backend'
-        run: |
-          just build single windows
-          just lint windows
-
-      - name: Check generated frontend types
-        if: matrix.module.name == 'backend'
-        run: just generate types --check
-
       - name: Upload coverage artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -160,18 +146,46 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: backend/go.mod
-          cache: false
-
-      - name: Cache Go modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: arcane-go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('just/settings.just') }}
+          cache-dependency-path: just/settings.just
 
       - name: Check queries on Postgres
         env:
           SQLC_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
         run: just test queries
+
+  go-checks:
+    name: ${{ matrix.check.name }}
+    runs-on: depot-ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - name: Proto Linter
+            recipe: lint proto
+            cache: just/lint.just
+          - name: Frontend Types Check
+            recipe: generate types --check
+            cache: '*/go.sum'
+          - name: Windows Build
+            recipe: build::single::windows lint::windows
+            cache: backend/go.sum
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Just
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: just
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: ${{ matrix.check.cache }}
+
+      - name: Run check
+        run: just ${{ matrix.check.recipe }}
 
   frontend-linter:
     name: Frontend Linter
