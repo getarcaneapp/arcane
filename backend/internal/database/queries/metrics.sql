@@ -77,3 +77,36 @@ DELETE FROM host_metric_samples WHERE sampled_at < @cutoff;
 
 -- name: DeleteContainerMetricSamplesBefore :execrows
 DELETE FROM container_metric_samples WHERE sampled_at < @cutoff;
+
+-- name: GetHostMetricsSummary :one
+SELECT COUNT(*) AS sample_count,
+  CAST(COALESCE(AVG(cpu_percent), 0) AS FLOAT8) AS cpu_percent,
+  CAST(COALESCE(AVG(memory_used), 0) AS FLOAT8) AS memory_used,
+  CAST(COALESCE(AVG(memory_total), 0) AS FLOAT8) AS memory_total
+FROM host_metric_samples
+WHERE sampled_at >= @range_start AND sampled_at <= @range_end;
+
+-- name: CountContainerMetricTicks :one
+SELECT COUNT(DISTINCT sampled_at) AS tick_count
+FROM container_metric_samples
+WHERE sampled_at >= @range_start AND sampled_at <= @range_end;
+
+-- name: ListProjectMetricsBreakdown :many
+SELECT ticks.project_id AS project_id,
+  CAST(SUM(ticks.cpu_percent) AS FLOAT8) AS total_cpu_percent,
+  CAST(MAX(ticks.cpu_percent) AS FLOAT8) AS peak_cpu_percent,
+  CAST(SUM(ticks.memory_used) AS FLOAT8) AS total_memory_used,
+  CAST(MAX(ticks.memory_used) AS FLOAT8) AS peak_memory_used,
+  CAST(MAX(ticks.containers) AS BIGINT) AS containers
+FROM (
+  SELECT CAST(COALESCE(project_id, '') AS TEXT) AS project_id,
+    sampled_at,
+    SUM(cpu_percent) AS cpu_percent,
+    SUM(CAST(memory_used AS FLOAT8)) AS memory_used,
+    COUNT(*) AS containers
+  FROM container_metric_samples
+  WHERE sampled_at >= @range_start AND sampled_at <= @range_end
+  GROUP BY COALESCE(project_id, ''), sampled_at
+) AS ticks
+GROUP BY ticks.project_id;
+

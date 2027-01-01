@@ -5699,5 +5699,20 @@
   "manager_goes_last": "Manager, goes last",
   "layers_already_present_one": "1 layer already on this host",
   "layers_already_present": "{count} layers already on this host",
-  "show_all_agents": "Show all agents"
+  "show_all_agents": "Show all agents",
+  "metrics_projects_budget_title": "Project Resource Usage",
+  "metrics_projects_budget_description": "Average share of this agent's CPU and memory budget over the selected range.",
+  "metrics_projects_cpu_budget": "CPU Budget",
+  "metrics_projects_memory_budget": "Memory Budget",
+  "metrics_projects_other_projects": "Other projects",
+  "metrics_projects_other_containers": "Other containers",
+  "metrics_projects_host_overhead": "Host & system",
+  "metrics_projects_available": "Available",
+  "metrics_projects_peak": "Peak {value}",
+  "metrics_projects_empty": "No container samples recorded in this range.",
+  "metrics_projects_agent_outdated": "Update this agent to view per-project resource usage.",
+  "metrics_projects_show_all": "Show all {count} projects",
+  "metrics_projects_show_fewer": "Show fewer",
+  "metrics_projects_sortable": "Sortable",
+  "metrics_projects_sort_status": "Sorted by {column}, {direction}, {count} projects"
 }

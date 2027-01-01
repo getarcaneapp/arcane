@@ -56,4 +56,15 @@ func (m *Module) RegisterRoutes(api huma.API) {
 			"Metrics",
 		),
 		authz.PermProjectsRead, h.GetProjectMetrics)
+
+	handlerutil.RegisterSecured(api,
+		handlerutil.Operation(
+			"get-project-metrics-breakdown",
+			http.MethodGet,
+			"/agents/{id}/metrics/projects",
+			"Get project metrics breakdown",
+			"Get CPU and memory usage broken down by project within the environment's host budget",
+			"Metrics",
+		),
+		authz.PermProjectsList, h.GetProjectMetricsBreakdown)
 }

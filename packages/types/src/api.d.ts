@@ -1695,6 +1695,7 @@ export type GenericResource = {
 };
 export type GetContainerMetricsRange = '1h' | '6h' | '24h' | '7d';
 export type GetHostMetricsRange = '1h' | '6h' | '24h' | '7d';
+export type GetProjectMetricsBreakdownRange = '1h' | '6h' | '24h' | '7d';
 export type GetProjectMetricsRange = '1h' | '6h' | '24h' | '7d';
 export type GetSwarmTaskHostnamesInputBody = {
 	containerIds: string[];
@@ -4200,6 +4201,28 @@ export type ProjectJobSchedule = {
 	cron: string;
 	timezone?: string;
 };
+export type ProjectMetricsBreakdown = {
+	enabled: boolean;
+	from: string;
+	hostCpuPercent: number;
+	hostMemoryPercent: number;
+	hostMemoryTotalBytes: number;
+	hostMemoryUsedBytes: number;
+	projects: ProjectMetricsBreakdownItem[];
+	sampleIntervalSeconds: number;
+	to: string;
+	untracked?: UntrackedMetricsUsage;
+};
+export type ProjectMetricsBreakdownItem = {
+	containers: number;
+	cpuPercent: number;
+	memoryPercent: number;
+	memoryUsedBytes: number;
+	peakCpuPercent: number;
+	peakMemoryUsedBytes: number;
+	projectId: string;
+	projectName: string;
+};
 export type ProjectReference = {
 	id: string;
 	name: string;
@@ -6244,6 +6267,14 @@ export type UlimitsConfig = {
 	hard?: number;
 	single?: number;
 	soft?: number;
+};
+export type UntrackedMetricsUsage = {
+	containers: number;
+	cpuPercent: number;
+	memoryPercent: number;
+	memoryUsedBytes: number;
+	peakCpuPercent: number;
+	peakMemoryUsedBytes: number;
 };
 export type UpdateBackupPolicy = {
 	enabled: boolean;

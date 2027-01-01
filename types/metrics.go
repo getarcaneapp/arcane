@@ -64,6 +64,42 @@ type (
 		SampleIntervalSeconds int       `json:"sampleIntervalSeconds"`
 		Enabled               bool      `json:"enabled" doc:"Whether metrics collection is currently enabled on this environment"`
 	}
+
+	// ProjectMetricsBreakdownItem reports a tracked project's averaged and peak usage within the host budget.
+	ProjectMetricsBreakdownItem struct {
+		ProjectID           string  `json:"projectId"`
+		ProjectName         string  `json:"projectName"`
+		CPUPercent          float64 `json:"cpuPercent" doc:"Average share of total host CPU (0-100) across the window"`
+		PeakCPUPercent      float64 `json:"peakCpuPercent" doc:"Highest single-sample share of total host CPU in the window"`
+		MemoryUsedBytes     uint64  `json:"memoryUsedBytes" doc:"Average memory used across the window in bytes"`
+		PeakMemoryUsedBytes uint64  `json:"peakMemoryUsedBytes" doc:"Highest single-sample memory used in the window in bytes"`
+		MemoryPercent       float64 `json:"memoryPercent" doc:"Average share of total host memory (0-100) across the window"`
+		Containers          int     `json:"containers" doc:"Most containers sampled at once in the window"`
+	}
+
+	// UntrackedMetricsUsage summarizes standalone or untracked compose containers over the window.
+	UntrackedMetricsUsage struct {
+		CPUPercent          float64 `json:"cpuPercent"`
+		PeakCPUPercent      float64 `json:"peakCpuPercent"`
+		MemoryUsedBytes     uint64  `json:"memoryUsedBytes"`
+		PeakMemoryUsedBytes uint64  `json:"peakMemoryUsedBytes"`
+		MemoryPercent       float64 `json:"memoryPercent"`
+		Containers          int     `json:"containers"`
+	}
+
+	// ProjectMetricsBreakdown partitions an environment's averaged host CPU and memory budget by project.
+	ProjectMetricsBreakdown struct {
+		From                  time.Time                     `json:"from"`
+		To                    time.Time                     `json:"to"`
+		Untracked             *UntrackedMetricsUsage        `json:"untracked,omitempty" doc:"Standalone or untracked compose containers, omitted when none were sampled or caller has project-scoped access"`
+		Projects              []ProjectMetricsBreakdownItem `json:"projects"`
+		HostCPUPercent        float64                       `json:"hostCpuPercent" doc:"Average host CPU usage (0-100) over the window"`
+		HostMemoryUsedBytes   uint64                        `json:"hostMemoryUsedBytes" doc:"Average host memory used over the window"`
+		HostMemoryTotalBytes  uint64                        `json:"hostMemoryTotalBytes" doc:"Average host total memory budget over the window"`
+		HostMemoryPercent     float64                       `json:"hostMemoryPercent" doc:"Average host memory usage (0-100) over the window"`
+		SampleIntervalSeconds int                           `json:"sampleIntervalSeconds"`
+		Enabled               bool                          `json:"enabled" doc:"Whether metrics collection is currently enabled on this environment"`
+	}
 )
 
 const (

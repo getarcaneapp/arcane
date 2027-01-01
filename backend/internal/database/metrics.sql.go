@@ -10,6 +10,24 @@ import (
 	"time"
 )
 
+const countContainerMetricTicks = `-- name: CountContainerMetricTicks :one
+SELECT COUNT(DISTINCT sampled_at) AS tick_count
+FROM container_metric_samples
+WHERE sampled_at >= $1 AND sampled_at <= $2
+`
+
+type CountContainerMetricTicksParams struct {
+	RangeStart int64
+	RangeEnd   int64
+}
+
+func (q *Queries) CountContainerMetricTicks(ctx context.Context, arg CountContainerMetricTicksParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countContainerMetricTicks, arg.RangeStart, arg.RangeEnd)
+	var tick_count int64
+	err := row.Scan(&tick_count)
+	return tick_count, err
+}
+
 const createContainerMetricSample = `-- name: CreateContainerMetricSample :exec
 INSERT INTO container_metric_samples (id, created_at, updated_at, sampled_at, container_id, container_name, project_id, cpu_percent, memory_used, memory_limit, net_rx_rate, net_tx_rate, block_read_rate, block_write_rate)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -124,6 +142,39 @@ func (q *Queries) DeleteHostMetricSamplesBefore(ctx context.Context, cutoff int6
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getHostMetricsSummary = `-- name: GetHostMetricsSummary :one
+SELECT COUNT(*) AS sample_count,
+  CAST(COALESCE(AVG(cpu_percent), 0) AS FLOAT8) AS cpu_percent,
+  CAST(COALESCE(AVG(memory_used), 0) AS FLOAT8) AS memory_used,
+  CAST(COALESCE(AVG(memory_total), 0) AS FLOAT8) AS memory_total
+FROM host_metric_samples
+WHERE sampled_at >= $1 AND sampled_at <= $2
+`
+
+type GetHostMetricsSummaryParams struct {
+	RangeStart int64
+	RangeEnd   int64
+}
+
+type GetHostMetricsSummaryRow struct {
+	SampleCount int64
+	CPUPercent  *float64
+	MemoryUsed  *float64
+	MemoryTotal *float64
+}
+
+func (q *Queries) GetHostMetricsSummary(ctx context.Context, arg GetHostMetricsSummaryParams) (GetHostMetricsSummaryRow, error) {
+	row := q.db.QueryRowContext(ctx, getHostMetricsSummary, arg.RangeStart, arg.RangeEnd)
+	var i GetHostMetricsSummaryRow
+	err := row.Scan(
+		&i.SampleCount,
+		&i.CPUPercent,
+		&i.MemoryUsed,
+		&i.MemoryTotal,
+	)
+	return i, err
 }
 
 const getOldestContainerMetricSampleTime = `-- name: GetOldestContainerMetricSampleTime :one
@@ -369,6 +420,70 @@ func (q *Queries) ListProjectMetricBuckets(ctx context.Context, arg ListProjectM
 			&i.NetTxRate,
 			&i.BlockReadRate,
 			&i.BlockWriteRate,
+			&i.Containers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectMetricsBreakdown = `-- name: ListProjectMetricsBreakdown :many
+SELECT ticks.project_id AS project_id,
+  CAST(SUM(ticks.cpu_percent) AS FLOAT8) AS total_cpu_percent,
+  CAST(MAX(ticks.cpu_percent) AS FLOAT8) AS peak_cpu_percent,
+  CAST(SUM(ticks.memory_used) AS FLOAT8) AS total_memory_used,
+  CAST(MAX(ticks.memory_used) AS FLOAT8) AS peak_memory_used,
+  CAST(MAX(ticks.containers) AS BIGINT) AS containers
+FROM (
+  SELECT CAST(COALESCE(project_id, '') AS TEXT) AS project_id,
+    sampled_at,
+    SUM(cpu_percent) AS cpu_percent,
+    SUM(CAST(memory_used AS FLOAT8)) AS memory_used,
+    COUNT(*) AS containers
+  FROM container_metric_samples
+  WHERE sampled_at >= $1 AND sampled_at <= $2
+  GROUP BY COALESCE(project_id, ''), sampled_at
+) AS ticks
+GROUP BY ticks.project_id
+`
+
+type ListProjectMetricsBreakdownParams struct {
+	RangeStart int64
+	RangeEnd   int64
+}
+
+type ListProjectMetricsBreakdownRow struct {
+	ProjectID       string
+	TotalCPUPercent *float64
+	PeakCPUPercent  *float64
+	TotalMemoryUsed *float64
+	PeakMemoryUsed  *float64
+	Containers      int64
+}
+
+func (q *Queries) ListProjectMetricsBreakdown(ctx context.Context, arg ListProjectMetricsBreakdownParams) ([]ListProjectMetricsBreakdownRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectMetricsBreakdown, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectMetricsBreakdownRow
+	for rows.Next() {
+		var i ListProjectMetricsBreakdownRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.TotalCPUPercent,
+			&i.PeakCPUPercent,
+			&i.TotalMemoryUsed,
+			&i.PeakMemoryUsed,
 			&i.Containers,
 		); err != nil {
 			return nil, err
