@@ -1219,6 +1219,9 @@ func (s *GitOpsSyncService) DeleteSync(ctx context.Context, environmentID, id st
 
 func (s *GitOpsSyncService) deleteLeasedSync(ctx context.Context, syncRecord database.GitOpsSync, opts SyncDelete) error {
 	if opts.RemoveStack && syncRecord.TargetType == "swarm_stack" {
+		if syncRecord.Mode == types.GitOpsSyncModeDiscover {
+			return common.Classify(common.ErrValidation, errors.New("a discovery sync has no stack of its own to remove; delete the stacks it discovered separately"))
+		}
 		if stackErr := s.swarmService.RemoveStack(ctx, syncRecord.EnvironmentID, syncRecord.ProjectName); stackErr != nil && !errdefs.IsNotFound(stackErr) {
 			return fmt.Errorf("failed to remove swarm stack %s: %w", syncRecord.ProjectName, stackErr)
 		}
