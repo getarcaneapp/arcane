@@ -682,14 +682,6 @@ func (s DiscoveredSnapshot) RunID() string {
 	return ""
 }
 
-func SnapshotIDSet(ids []string) map[string]struct{} {
-	known := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		known[id] = struct{}{}
-	}
-	return known
-}
-
 func RecordDiscovered[T any](ctx context.Context, records DiscoveredRecords[T]) (int, error) {
 	if len(records.Entries) == 0 {
 		return 0, nil
