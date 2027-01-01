@@ -11,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sync"
+	"weak"
 
 	"go.yaml.in/yaml/v4"
 
@@ -40,6 +42,14 @@ type (
 		ID      string         `json:"id"`
 		Archive []byte         `json:"archive"`
 		Options installOptions `json:"options"`
+	}
+	storedDelivery struct {
+		file    *os.File
+		body    *[]byte
+		shared  weak.Pointer[[]byte]
+		options installOptions
+		size    int
+		mu      sync.Mutex
 	}
 )
 
@@ -243,9 +253,13 @@ func (s *Service) bundle(p installed) (bundle, error) {
 	if p.delivery == nil {
 		return s.localBundle(p.info.ID)
 	}
-	var pkg delivery
-	if err := json.Unmarshal(p.delivery, &pkg); err != nil {
+	body, err := p.delivery.read()
+	if err != nil {
 		return bundle{}, err
+	}
+	var pkg delivery
+	if unmarshalErr := json.Unmarshal(*body, &pkg); unmarshalErr != nil {
+		return bundle{}, unmarshalErr
 	}
 	return readArchive(pkg.Archive, p.info.ID)
 }
@@ -469,22 +483,56 @@ func (s *Service) syncAgents(ctx context.Context, ids []string, apply func(strin
 }
 
 // Reconnects must receive the same code and grants that the manager activated.
-func (b bundle) delivery(settings pluginSettings) ([]byte, error) {
+func (b bundle) delivery(ctx context.Context, options installOptions) (*storedDelivery, error) {
 	data, err := b.files.Archive()
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(delivery{
-		ID: b.ID,
-		Options: installOptions{
-			Version:               b.Version,
-			Permissions:           b.Permissions,
-			BackgroundPermissions: settings.BackgroundPermissions,
-			Replaces:              settings.Replaces,
-			Disabled:              !settings.Enabled,
-		},
+	body, err := json.Marshal(delivery{
+		ID:      b.ID,
+		Options: options,
 		Archive: data,
 	})
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp("", "arcane-plugin-*")
+	if err == nil {
+		if err = os.Remove(file.Name()); err == nil {
+			_, err = file.Write(body)
+		}
+		if err != nil {
+			_ = file.Close()
+			_ = os.Remove(file.Name())
+		}
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "Plugin package stays in memory because it cannot be stored on disk", "pluginId", b.ID, "error", err)
+		return &storedDelivery{body: &body, options: options}, nil
+	}
+	return &storedDelivery{
+		file:    file,
+		shared:  weak.Make(&body),
+		options: options,
+		size:    len(body),
+	}, nil
+}
+
+func (d *storedDelivery) read() (*[]byte, error) {
+	if d.body != nil {
+		return d.body, nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if body := d.shared.Value(); body != nil {
+		return body, nil
+	}
+	body := new(make([]byte, d.size))
+	if _, err := d.file.ReadAt(*body, 0); err != nil {
+		return nil, fmt.Errorf("read stored plugin package: %w", err)
+	}
+	d.shared = weak.Make(body)
+	return body, nil
 }
 
 // deliver repeats when settings change during a transfer, so an agent never keeps an outdated state.
@@ -494,8 +542,14 @@ func (s *Service) deliver(ctx context.Context, envID, id string) error {
 		if item.delivery == nil {
 			return nil
 		}
+		body, err := item.delivery.read()
+		if err != nil {
+			return err
+		}
 		var out types.ApiResponse[types.PluginInfo]
-		if err := s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodPut, agentPlugins, item.delivery, &out); err != nil {
+		err = s.deps.Environments.ProxyJSONRequest(ctx, envID, http.MethodPut, agentPlugins, *body, &out)
+		runtime.KeepAlive(body)
+		if err != nil {
 			return err
 		}
 		if !item.matches(out.Data) {
