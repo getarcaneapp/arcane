@@ -50,7 +50,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - arcane-dev-data:/app/data
       - arcane-builds:/builds
-      - go-build-cache:/go/cache
+      - go-build-cache:/root/.cache/go-build
       - go-mod-cache:/go/pkg/mod
     environment:
       - ARCANE_ENVIRONMENT=development
@@ -99,7 +99,7 @@ services:
       - ${HOST_PROJECT_ROOT:-..}/cli:/app/cli:cached
       - ${HOST_PROJECT_ROOT:-..}/backend:/app/backend:cached
       - ${HOST_PROJECT_ROOT:-..}/backend/.air.toml:/app/backend/.air.toml:ro
-      - go-build-cache:/go/cache
+      - go-build-cache:/root/.cache/go-build
       - go-mod-cache:/go/pkg/mod
     working_dir: /app/backend
     networks:
