@@ -609,6 +609,22 @@ type Role struct {
 	UpdatedAt   *time.Time
 }
 
+type SystemBackupRun struct {
+	ID               string
+	Size             int64
+	CreatedAt        time.Time
+	UpdatedAt        *time.Time
+	Status           string
+	Trigger          string
+	Destination      string
+	LocalSnapshotID  *string
+	RemoteSnapshotID *string
+	S3DestinationID  *string
+	PolicyID         *string
+	Error            *string
+	OrphanedAt       *time.Time
+}
+
 type TemplateRegistry struct {
 	ID          string
 	Name        string
