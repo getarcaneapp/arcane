@@ -6565,6 +6565,7 @@ export type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';
 	toastPosition?: 'auto' | 'top-left' | 'top-right' | 'top-center' | 'bottom-left' | 'bottom-right' | 'bottom-center';
 	topologyDefaultNetworks?: Record<string, boolean>;
+	updateAllLayout?: 'classic' | 'list' | 'log';
 };
 export type UserRoleAssignmentInput = {
 	environmentId?: string;

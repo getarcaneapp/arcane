@@ -386,16 +386,16 @@ export function formatRelativeTime(value: InstantInput, options: RelativeTimeFor
 	return relativeTimeFormatter(numeric).format(relative.value, relative.unit);
 }
 
-function elapsedTimeFormatter(unit: RelativeTimeUnit): Intl.NumberFormat {
+function elapsedTimeFormatter(unit: RelativeTimeUnit, unitDisplay: 'long' | 'narrow' = 'long'): Intl.NumberFormat {
 	const locale = getLocale();
-	const key = `${locale}|${unit}`;
+	const key = `${locale}|${unit}|${unitDisplay}`;
 	const cached = elapsedTimeFormatterCache.get(key);
 	if (cached) return cached;
 
 	const formatter = new Intl.NumberFormat(locale, {
 		style: 'unit',
 		unit,
-		unitDisplay: 'long'
+		unitDisplay
 	});
 	elapsedTimeFormatterCache.set(key, formatter);
 	return formatter;
@@ -408,6 +408,15 @@ export function formatElapsedTime(value: InstantInput, options: RelativeTimeForm
 	if (relative.value !== 0) return elapsedTimeFormatter(relative.unit).format(Math.abs(relative.value));
 	const elapsedSeconds = Math.round(Math.abs(target.epochMilliseconds - base.epochMilliseconds) / 1000);
 	return elapsedTimeFormatter(relative.unit).format(elapsedSeconds);
+}
+
+export function formatShortElapsedTime(value: InstantInput, base: InstantInput): string {
+	const context = relativeTimeContext(value, { base });
+	if (!context) return '';
+	const seconds = Math.max(0, Math.floor((context.base.epochMilliseconds - context.target.epochMilliseconds) / 1000));
+	if (seconds < 60) return elapsedTimeFormatter('second', 'narrow').format(seconds);
+	if (seconds < 60 * 60) return elapsedTimeFormatter('minute', 'narrow').format(Math.floor(seconds / 60));
+	return elapsedTimeFormatter('hour', 'narrow').format(Math.floor(seconds / (60 * 60)));
 }
 
 const zodLocaleLoaders: Record<Exclude<Locale, 'en'>, () => Promise<{ default: typeof en }>> = {
