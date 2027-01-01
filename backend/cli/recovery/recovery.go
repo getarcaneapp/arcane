@@ -3,20 +3,19 @@ package recovery
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/libtnb/sqlite"
 	"github.com/spf13/cobra"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyClient "github.com/moby/moby/client"
@@ -31,6 +30,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/config/schema"
 	"getarcane.dev/arcane/v3/internal/database"
+	"getarcane.dev/arcane/v3/internal/database/migrations"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/imageref"
@@ -118,9 +118,10 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 		_, runErr := rustic.Run(ctx, dockerClient, request.RecoveryKey, command, stage.Repository.Environment, mounts, mobyContainer.NetworkMode(request.NetworkMode))
 		return runErr
 	}
+	request.DataDirectory = cmp.Or(request.DataDirectory, "/app/data")
 	var manifest types.RecoveryManifest
 	if restoreErr := restoreData(ctx, request, restoreStage, arcane, func(ctx context.Context) error {
-		loaded, manifestErr := readRestoredManifest(ctx, "/app/data")
+		loaded, manifestErr := readRestoredManifest(ctx, request.DataDirectory)
 		if manifestErr != nil {
 			return manifestErr
 		}
@@ -129,8 +130,11 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 		}) && loaded.Environment["ARCANE_AGENT"] != "true" {
 			return fmt.Errorf("refusing to recover Arcane container: %w", config.ErrDirectAgentRemoved)
 		}
-		if pgErr := restorePostgresFromManifest(ctx, loaded, "/app/data"); pgErr != nil {
+		if pgErr := restorePostgresFromManifest(ctx, loaded, request.DataDirectory); pgErr != nil {
 			return pgErr
+		}
+		if versionErr := checkRestoredVersion(ctx, loaded.Environment["ARCANE_DATABASE_URL"]); versionErr != nil {
+			return versionErr
 		}
 		manifest = loaded
 		return nil
@@ -198,34 +202,69 @@ func restorePostgresFromManifest(ctx context.Context, manifest types.RecoveryMan
 	return nil
 }
 
-func openRestoredDB(databaseURL string) (*gorm.DB, error) {
+func openRestoredDB(ctx context.Context, databaseURL string) (*sql.DB, error) {
+	driver, dsn := "pgx", databaseURL
 	switch {
 	case strings.HasPrefix(databaseURL, "file:"):
-		dsn, err := database.ParseSQLiteConnectionString(databaseURL)
+		parsed, err := database.ParseSQLiteConnectionString(databaseURL)
 		if err != nil {
 			return nil, err
 		}
-		return gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-	case strings.HasPrefix(databaseURL, "postgres"):
-		return gorm.Open(postgres.Open(databaseURL), &gorm.Config{})
-	default:
+		driver, dsn = "sqlite", parsed
+	case !strings.HasPrefix(databaseURL, "postgres"):
 		return nil, errors.New("unsupported restored Arcane database provider")
 	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open the restored Arcane database: %w", err)
+	}
+	if pingErr := db.PingContext(ctx); pingErr != nil {
+		return nil, errors.Join(fmt.Errorf("connect to the restored Arcane database: %w", pingErr), db.Close())
+	}
+	return db, nil
+}
+
+func checkRestoredVersion(ctx context.Context, databaseURL string) error {
+	entries, err := migrations.SQLite.ReadDir(".")
+	if err != nil {
+		return fmt.Errorf("list the database migrations: %w", err)
+	}
+	prefix, _, _ := strings.Cut(entries[len(entries)-1].Name(), "_")
+	latest, err := strconv.ParseInt(prefix, 10, 64)
+	if err != nil {
+		return fmt.Errorf("read the latest database version: %w", err)
+	}
+	db, err := openRestoredDB(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	var version int64
+	if err = db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied = TRUE").Scan(&version); err != nil {
+		return fmt.Errorf("read the version of the restored database: %w", err)
+	}
+	switch {
+	case version < migrations.BaselineVersion:
+		return fmt.Errorf("the backup is too old for this Arcane (database version %d, at least %d is needed); restore it with Arcane v2.17.1 first, then upgrade", version, migrations.BaselineVersion)
+	case version > latest:
+		return fmt.Errorf("the backup was made by a newer Arcane (database version %d, this one supports up to %d); upgrade Arcane first, then restore it", version, latest)
+	}
+	return nil
 }
 
 func finalizeRestoredBackup(ctx context.Context, environment map[string]string, manifestBackupID, manifestActivityID string, request types.RecoveryRestoreRequest) error {
 	databaseURL := environment["ARCANE_DATABASE_URL"]
-	db, err := openRestoredDB(databaseURL)
+	db, err := openRestoredDB(ctx, databaseURL)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if sqlDB, dbErr := db.DB(); dbErr == nil {
-			_ = sqlDB.Close()
-		}
-	}()
-	db = db.WithContext(ctx)
-	restored := &database.DB{DB: db, Queries: database.New(db.Statement.ConnPool)}
+	defer func() { _ = db.Close() }()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("start changing the restored Arcane database: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	restored := &database.DB{Queries: database.New(tx)}
 	encryptionKey, err := settingsInternal.ResolveEncryptionKey(ctx, restored, &config.Config{
 		EncryptionKey: environment["ARCANE_ENCRYPTION_KEY"],
 		Environment:   config.AppEnvironment(environment["ARCANE_ENVIRONMENT"]),
@@ -239,7 +278,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		Environment:   environment["ARCANE_ENVIRONMENT"],
 	})
 	if finalizeRestoredRunErr := finalizeRestoredRun(ctx, restored, manifestBackupID, request); finalizeRestoredRunErr != nil {
-		return finalizeRestoredRunErr
+		return fmt.Errorf("mark the restored backup as finished: %w", finalizeRestoredRunErr)
 	}
 	if strings.TrimSpace(request.RecoveryKey) != "" {
 		if setRecoveryKeyErr := backupInternal.NewRecoveryKeyStore(restored).Set(ctx, backupInternal.RecoveryKeyConfigID, request.RecoveryKey); setRecoveryKeyErr != nil {
@@ -247,7 +286,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 		}
 	}
 	if preserveSafetyBackupErr := preserveSafetyBackup(ctx, restored, request.SafetyBackup); preserveSafetyBackupErr != nil {
-		return preserveSafetyBackupErr
+		return fmt.Errorf("keep the safety backup: %w", preserveSafetyBackupErr)
 	}
 	for key, value := range map[string]string{
 		"projectsDirectory":                       request.ProjectsSetting,
@@ -262,14 +301,14 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 			continue
 		}
 		if operationErr := restored.SetSetting(ctx, database.SetSettingParams{Key: key, Value: value}); operationErr != nil {
-			return operationErr
+			return fmt.Errorf("save the setting %s: %w", key, operationErr)
 		}
 	}
-	if finalizeRestoredActivityErr := finalizeRestoredActivity(db, manifestActivityID); finalizeRestoredActivityErr != nil {
-		return finalizeRestoredActivityErr
+	if finishErr := finishRestoredActivities(ctx, restored, manifestActivityID); finishErr != nil {
+		return fmt.Errorf("finish the restored activities: %w", finishErr)
 	}
-	if failRestoredProjectRestoresErr := failRestoredProjectRestores(db); failRestoredProjectRestoresErr != nil {
-		return failRestoredProjectRestoresErr
+	if commitErr := tx.Commit(); commitErr != nil {
+		return fmt.Errorf("save the changes to the restored Arcane database: %w", commitErr)
 	}
 	return francis.ClearRestoredHosts(ctx, databaseURL)
 }
@@ -286,10 +325,16 @@ func finalizeRestoredRun(ctx context.Context, db *database.DB, manifestBackupID 
 			break
 		}
 	}
+	localSnapshotID := cmp.Or(kit.FromPtr(run.LocalSnapshotID), request.LocalSnapshotID)
+	remoteSnapshotID := cmp.Or(kit.FromPtr(run.RemoteSnapshotID), request.RemoteSnapshotID)
 	return db.CompleteRestoredSystemBackupRun(ctx, database.CompleteRestoredSystemBackupRunParams{ //exhaustruct:enforce
-		Size:             cmp.Or(run.Size, request.Size),
-		LocalSnapshotID:  new(cmp.Or(kit.FromPtr(run.LocalSnapshotID), request.LocalSnapshotID)),
-		RemoteSnapshotID: new(cmp.Or(kit.FromPtr(run.RemoteSnapshotID), request.RemoteSnapshotID)),
+		Size: cmp.Or(run.Size, request.Size),
+		Destination: string(backupInternal.Destination(backupInternal.DestinationOptions{
+			Local:  localSnapshotID != "",
+			Remote: remoteSnapshotID != "",
+		})),
+		LocalSnapshotID:  &localSnapshotID,
+		RemoteSnapshotID: &remoteSnapshotID,
 		S3DestinationID:  new(cmp.Or(kit.FromPtr(run.S3DestinationID), request.S3DestinationID)),
 		UpdatedAt:        new(time.Now().UTC()),
 		ID:               run.ID,
@@ -309,45 +354,53 @@ func preserveSafetyBackup(ctx context.Context, db *database.DB, safetyBackup *ty
 	})
 }
 
-func finalizeRestoredActivity(db *gorm.DB, activityID string) error {
-	var entry database.Activity
-	query := db.Where("status = ?", types.ActivityStatusRunning)
-	if strings.TrimSpace(activityID) != "" {
-		query = query.Where("id = ?", activityID)
-	} else {
-		query = query.Where("resource_type = ?", "system_backup").Order("started_at DESC")
-	}
-	err := query.First(&entry).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	}
+func finishRestoredActivities(ctx context.Context, db *database.DB, backupActivityID string) error {
+	running, err := db.ListRunningActivities(ctx)
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
-	return db.Model(&database.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
-		"status": types.ActivityStatusSuccess, "progress": 100, "step": "System backup completed",
-		"latest_message": "Arcane system backup created successfully", "error": nil,
-		"ended_at": now, "duration_ms": now.Sub(entry.StartedAt).Milliseconds(),
-	}).Error
-}
-
-func failRestoredProjectRestores(db *gorm.DB) error {
-	var entries []database.Activity
-	if err := db.Where("status = ?", types.ActivityStatusRunning).Find(&entries).Error; err != nil {
-		return err
+	backupActions := []string{"create_system_backup", "scheduled_system_backup"}
+	if strings.TrimSpace(backupActivityID) == "" {
+		var latest time.Time
+		for _, entry := range running {
+			if action, _ := entry.Metadata["action"].(string); slices.Contains(backupActions, action) && entry.StartedAt.After(latest) {
+				backupActivityID, latest = entry.ID, entry.StartedAt
+			}
+		}
 	}
-	const message = "Interrupted by a system restore; the project was left as it is"
-	for _, entry := range entries {
-		if action, _ := entry.Metadata["action"].(string); action != backupInternal.ProjectRestoreAction {
+	const interrupted = "Interrupted by a system restore; the project was left as it is"
+	for _, entry := range running {
+		now := time.Now().UTC()
+		var finished database.FinishRestoredActivityParams
+		action, _ := entry.Metadata["action"].(string)
+		switch {
+		case entry.ID == backupActivityID && slices.Contains(backupActions, action):
+			finished = database.FinishRestoredActivityParams{ //exhaustruct:enforce
+				Status:        string(types.ActivityStatusSuccess),
+				Progress:      new(100),
+				Step:          new("System backup completed"),
+				LatestMessage: new("Arcane system backup created successfully"),
+				Error:         nil,
+				EndedAt:       &now,
+				DurationMs:    new(now.Sub(entry.StartedAt).Milliseconds()),
+				ID:            entry.ID,
+			}
+		case action == backupInternal.ProjectRestoreAction:
+			finished = database.FinishRestoredActivityParams{ //exhaustruct:enforce
+				Status:        string(types.ActivityStatusFailed),
+				Progress:      nil,
+				Step:          nil,
+				LatestMessage: new(interrupted),
+				Error:         new(interrupted),
+				EndedAt:       &now,
+				DurationMs:    new(now.Sub(entry.StartedAt).Milliseconds()),
+				ID:            entry.ID,
+			}
+		default:
 			continue
 		}
-		now := time.Now().UTC()
-		if err := db.Model(&database.Activity{}).Where("id = ?", entry.ID).Updates(map[string]any{
-			"status": types.ActivityStatusFailed, "latest_message": message, "error": message,
-			"ended_at": now, "duration_ms": now.Sub(entry.StartedAt).Milliseconds(),
-		}).Error; err != nil {
-			return err
+		if finishErr := db.FinishRestoredActivity(ctx, finished); finishErr != nil {
+			return finishErr
 		}
 	}
 	return nil
@@ -387,15 +440,23 @@ func restoreData(
 			if _, err := runStages(ctx, request.RollbackStages, restoreStage); err != nil {
 				return fmt.Errorf("restore the pre-restore system backup: %w", err)
 			}
-			rollback, err := readRestoredManifest(ctx, "/app/data")
+			rollback, err := readRestoredManifest(ctx, request.DataDirectory)
 			if err == nil {
-				err = restorePostgresFromManifest(ctx, rollback, "/app/data")
+				err = restorePostgresFromManifest(ctx, rollback, request.DataDirectory)
 			}
+			databaseURL := rollback.Environment["ARCANE_DATABASE_URL"]
 			if err == nil {
-				err = francis.ClearRestoredHosts(ctx, rollback.Environment["ARCANE_DATABASE_URL"])
+				err = francis.ClearRestoredHosts(ctx, databaseURL)
 			}
 			if err != nil {
 				return fmt.Errorf("restore safety backup database state: %w", err)
+			}
+			db, err := openRestoredDB(ctx, databaseURL)
+			if err == nil {
+				err = errors.Join(preserveSafetyBackup(ctx, &database.DB{Queries: database.New(db)}, request.SafetyBackup), db.Close())
+			}
+			if err != nil {
+				slog.WarnContext(ctx, "Arcane was rolled back, but its safety backup could not be marked as finished", "backupId", safetyID, "error", err)
 			}
 			return nil
 		},

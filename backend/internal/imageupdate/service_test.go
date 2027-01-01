@@ -58,16 +58,6 @@ type (
 		distributionInspectFn func(context.Context, string, mobyClient.DistributionInspectOptions) (mobyClient.DistributionInspectResult, error)
 	}
 
-	// testProjectRow is a minimal stand-in for project.Project: the project
-	// package imports this one, so the in-package test cannot import it back.
-	testProjectRow struct {
-		database.BaseModel
-		BuildImageRefsJSON *string `gorm:"column:build_image_refs_json"`
-		Name               string
-		Path               string
-		Status             string
-	}
-
 	// noopActivities stands in for the activity service in tests that do not inspect activities.
 	noopActivities struct{}
 )
@@ -122,11 +112,11 @@ func newComposeBuildImageUpdateService(t *testing.T) (*ImageUpdateService, *atom
 
 	db := setupImageUpdateTestDB(t)
 	buildRefsJSON := `["test2:latest"]`
-	require.NoError(t, db.Create(&testProjectRow{
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{
 		ID:                 "compose-build-project",
 		Name:               "compose-build-project",
 		BuildImageRefsJSON: &buildRefsJSON,
-	}).Error)
+	}))
 
 	localDigest := digest.FromString("compose-build-local").String()
 	remoteDigest := digest.FromString("compose-build-remote").String()
@@ -745,7 +735,7 @@ func TestImageUpdateService_NotificationSentReset(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Clean up any existing record
-			db.Exec("DELETE FROM image_updates WHERE id = ?", imageID)
+			require.NoError(t, db.DeleteImageUpdate(t.Context(), imageID))
 
 			// Insert existing record
 			err := db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams(*tt.existingRecord))
@@ -799,7 +789,7 @@ func TestImageUpdateService_RateLimitErrorPreservesPreviousResult(t *testing.T) 
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			db.Exec("DELETE FROM image_updates WHERE id = ?", imageID)
+			require.NoError(t, db.DeleteImageUpdate(t.Context(), imageID))
 
 			existing := &database.ImageUpdate{
 				ID:             imageID,
@@ -1415,8 +1405,6 @@ func TestFilterImageSummariesKeepsInstallExcludedContainersMonitored(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, []string{labelDisabledRef, uiExcludedRef, sharedRef}, got)
 }
-
-func (testProjectRow) TableName() string { return "projects" }
 
 func TestContainerTagChecksSkipTagsWithoutPlatformManifest(t *testing.T) {
 	db := setupImageUpdateRegistryTestDB(t)

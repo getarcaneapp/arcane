@@ -62,6 +62,7 @@ type (
 		ProjectScanMaxDepthSetting string                 `json:"projectScanMaxDepthSetting,omitempty"`
 		ProjectScanSkipDirsSetting string                 `json:"projectScanSkipDirsSetting,omitempty"`
 		NetworkMode                string                 `json:"networkMode,omitempty"`
+		DataDirectory              string                 `json:"dataDirectory,omitempty"`
 		Stages                     []RecoveryRestoreStage `json:"stages"`
 		RollbackStages             []RecoveryRestoreStage `json:"rollbackStages,omitempty"`
 		Size                       int64                  `json:"size,omitempty"`

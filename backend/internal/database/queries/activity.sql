@@ -63,6 +63,21 @@ WHERE status IN ('queued', 'running')
 ORDER BY started_at
 LIMIT CAST(@page_size AS BIGINT);
 
+-- name: ListRunningActivities :many
+SELECT id, started_at, metadata FROM activities WHERE status = 'running' ORDER BY id;
+
+-- name: FinishRestoredActivity :exec
+UPDATE activities
+SET status = @status,
+  progress = COALESCE(sqlc.narg('progress'), progress),
+  step = COALESCE(sqlc.narg('step'), step),
+  latest_message = @latest_message,
+  error = @error,
+  ended_at = @ended_at,
+  duration_ms = @duration_ms,
+  updated_at = @ended_at
+WHERE id = @id;
+
 -- name: UpdateActivity :one
 UPDATE activities
 SET status = COALESCE(sqlc.narg('status'), status),

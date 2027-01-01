@@ -29,13 +29,15 @@ func newRestoredDatabaseForTest(t *testing.T, runIDs ...string) (string, *databa
 		}))
 	}
 	resourceType := "system_backup"
-	require.NoError(t, db.Create(&database.Activity{
+	_, err := db.CreateActivity(t.Context(), database.CreateActivityParams{
 		ID: "activity-1", EnvironmentID: "0", Type: string(types.ActivityTypeResourceAction),
 		Status: string(types.ActivityStatusRunning), ResourceType: &resourceType,
 		StartedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
-	}).Error)
+		Metadata:  database.JSON{"action": "create_system_backup"},
+	})
+	require.NoError(t, err)
 	var path string
-	require.NoError(t, db.Raw("SELECT file FROM pragma_database_list").Scan(&path).Error)
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list").Scan(&path))
 	return "file:" + path, db
 }
 
@@ -74,8 +76,8 @@ func TestFinalizeRestoredBackup(t *testing.T) {
 	require.Equal(t, types.SystemBackupTriggerSafety, safety.Trigger)
 	require.Equal(t, "safety-snapshot", *safety.LocalSnapshotID)
 	require.EqualValues(t, 4321, safety.Size)
-	var entry database.Activity
-	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
+	entry, err := db.GetActivity(t.Context(), "activity-1")
+	require.NoError(t, err)
 	require.Equal(t, string(types.ActivityStatusSuccess), entry.Status)
 	projectsSetting, err := db.GetSetting(t.Context(), "projectsDirectory")
 	require.NoError(t, err)
@@ -102,8 +104,8 @@ func TestFinalizeRestoredBackupInternalFallsBackForLegacyManifest(t *testing.T) 
 	newest, err := db.GetSystemBackupRun(t.Context(), "newest")
 	require.NoError(t, err)
 	require.Equal(t, types.SystemBackupStatusSucceeded, newest.Status)
-	var entry database.Activity
-	require.NoError(t, db.First(&entry, "id = ?", "activity-1").Error)
+	entry, err := db.GetActivity(t.Context(), "activity-1")
+	require.NoError(t, err)
 	require.Equal(t, string(types.ActivityStatusSuccess), entry.Status)
 }
 

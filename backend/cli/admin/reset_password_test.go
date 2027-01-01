@@ -81,14 +81,14 @@ func TestResetPasswordInternalRollsBackWhenSessionRevocationFails(t *testing.T) 
 	sessionService := sessionInternal.NewSessionService(db)
 	localSession, _, err := sessionService.CreateSession(ctx, db.Queries, adminUser.ID, time.Now().Add(time.Hour), types.SessionMeta{})
 	require.NoError(t, err)
-	require.NoError(t, db.Exec(`
+	databaseTesting.Exec(t, db, `
 		CREATE TRIGGER fail_user_session_revocation
 		BEFORE UPDATE OF revoked_at ON user_sessions
 		WHEN NEW.revoked_at IS NOT NULL
 		BEGIN
 			SELECT RAISE(ABORT, 'forced session revocation failure');
 		END;
-	`).Error)
+	`)
 
 	err = resetPassword(ctx, db, adminUser.Username, "new-password", validation.PasswordPolicy{MinLength: 8})
 	require.Error(t, err)

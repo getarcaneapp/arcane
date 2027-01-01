@@ -16,29 +16,6 @@ import (
 	"getarcane.dev/types/v3"
 )
 
-type (
-	testEnvironmentRow struct {
-		database.BaseModel
-		AccessToken *string `gorm:"column:access_token"`
-		Name        string
-		ApiUrl      string `gorm:"column:api_url"`
-		Status      string
-		Enabled     bool
-	}
-
-	testApiKeyRow struct {
-		database.BaseModel
-		UserID        *string `gorm:"column:user_id"`
-		EnvironmentID *string `gorm:"column:environment_id"`
-		ManagedBy     *string `gorm:"column:managed_by"`
-		ExpiresAt     *time.Time
-		Name          string
-		KeyHash       string `gorm:"column:key_hash"`
-		KeyPrefix     string `gorm:"column:key_prefix"`
-		Kind          string
-	}
-)
-
 func TestValidatePermissionsAgainstCallerRejectsEscalation(t *testing.T) {
 	_, roleSvc := setupUserAndRoleServices(t)
 
@@ -74,10 +51,12 @@ func TestBackfillLegacyRoleAssignments(t *testing.T) {
 		db, err := database.Initialize(ctx, "file:"+filepath.Join(t.TempDir(), "arcane.db"), database.MigrationOptions{})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, db.Close()) })
-		require.True(t, db.Migrator().HasColumn("users", "roles"))
+		var hasRoles bool
+		require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_table_info('users') WHERE name = 'roles')").Scan(&hasRoles))
+		require.True(t, hasRoles)
 		roleSvc := roleInternal.NewRoleService(db)
 		require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
-		require.NoError(t, db.Exec("INSERT INTO environments (id, name, api_url) VALUES (?, ?, ?)", "env-1", "env-1", "http://env-1").Error)
+		createTestEnvironment(t, db, "env-1", "http://env-1")
 
 		for id, roles := range map[string]string{
 			"seed-admin":    `[]`,
@@ -90,9 +69,14 @@ func TestBackfillLegacyRoleAssignments(t *testing.T) {
 			"scoped-manual": `["admin"]`,
 			"global-oidc":   `["admin"]`,
 		} {
-			require.NoError(t, db.Exec("INSERT INTO users (id, username, password_hash, roles) VALUES (?, ?, ?, ?)", id, id, "unused", roles).Error)
+			require.NoError(t, db.CreateUser(ctx, database.CreateUserParams{ID: id, Username: id, PasswordHash: "unused", TimeFormat: types.TimeFormatAuto, Roles: database.LegacyRoles(roles)}))
 		}
-		require.NoError(t, db.Create(&database.UserRoleAssignment{ID: "assignment", UserID: "seed-admin", RoleID: authz.BuiltInRoleAdmin, Source: roleInternal.RoleAssignmentSourceManual}).Error)
+		require.NoError(t, db.CreateUserAssignment(ctx, database.CreateUserAssignmentParams{
+			ID:     "assignment",
+			UserID: "seed-admin",
+			RoleID: authz.BuiltInRoleAdmin,
+			Source: roleInternal.RoleAssignmentSourceManual,
+		}))
 		envID := "env-1"
 		require.NoError(t, roleSvc.ReplaceUserAssignments(
 			ctx,
@@ -121,7 +105,7 @@ func TestBackfillLegacyRoleAssignments(t *testing.T) {
 		require.False(t, sets["scoped-manual"].Allows(authz.PermContainersList, ""))
 
 		require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, "legacy-user", roleInternal.RoleAssignmentSourceManual, nil))
-		require.NoError(t, db.Exec("INSERT INTO users (id, username, password_hash, roles) VALUES (?, ?, ?, ?)", "later-admin", "later-admin", "unused", `["admin"]`).Error)
+		require.NoError(t, db.CreateUser(ctx, database.CreateUserParams{ID: "later-admin", Username: "later-admin", PasswordHash: "unused", TimeFormat: types.TimeFormatAuto, Roles: `["admin"]`}))
 		require.NoError(t, roleInternal.NewRoleService(db).BackfillLegacyRoleAssignments(ctx))
 		require.Empty(t, assignedRoleIDs(t, roleSvc, "legacy-user"))
 		require.Empty(t, assignedRoleIDs(t, roleSvc, "later-admin"))
@@ -146,19 +130,20 @@ func TestEnsureBuiltInRolesMigratesVariablePermissionsWithoutBackfillingCustomGr
 	customRole, err := roleSvc.CreateRole(ctx, "Template Reader", nil, []string{authz.PermTemplatesRead})
 	require.NoError(t, err)
 	owner := createTestUser(t, userSvc, "variable-migration-owner", "variable-migration-owner")
-	scopedKey := testApiKeyRow{
+	scopedKey := database.SaveApiKeyParams{
+		ID:        "scoped-key",
 		Name:      "Custom scoped key",
 		KeyHash:   "variable-migration-hash",
 		KeyPrefix: "arc_vars",
 		Kind:      "scoped",
 		UserID:    &owner.ID,
 	}
-	require.NoError(t, userSvc.WithContext(ctx).Create(&scopedKey).Error)
-	require.NoError(t, userSvc.WithContext(ctx).Create(&database.ApiKeyPermission{
+	require.NoError(t, userSvc.SaveApiKey(ctx, scopedKey))
+	require.NoError(t, userSvc.CreateApiKeyPermission(ctx, database.CreateApiKeyPermissionParams{
 		ID:         "grant",
 		ApiKeyID:   scopedKey.ID,
 		Permission: authz.PermTemplatesRead,
-	}).Error)
+	}))
 
 	oldEditorPermissions := slices.DeleteFunc(authz.BuiltInEditorPermissions(), func(permission string) bool {
 		return slices.Contains([]string{
@@ -170,9 +155,10 @@ func TestEnsureBuiltInRolesMigratesVariablePermissionsWithoutBackfillingCustomGr
 			authz.PermVariablesSync,
 		}, permission)
 	})
-	require.NoError(t, userSvc.WithContext(ctx).Model(&database.Role{}).
-		Where("id = ?", authz.BuiltInRoleEditor).
-		Update("permissions", database.StringSlice(oldEditorPermissions)).Error)
+	editor, err := userSvc.GetRole(ctx, authz.BuiltInRoleEditor)
+	require.NoError(t, err)
+	editor.Permissions = oldEditorPermissions
+	require.NoError(t, userSvc.SaveRole(ctx, database.SaveRoleParams(editor)))
 
 	require.NoError(t, roleSvc.EnsureBuiltInRoles(ctx))
 
@@ -210,8 +196,8 @@ func TestEnsureBuiltInRolesMigratesVariablePermissionsWithoutBackfillingCustomGr
 	require.NoError(t, err)
 	require.Equal(t, []string{authz.PermTemplatesList, authz.PermTemplatesRead}, []string(preservedCustomRole.Permissions))
 
-	var keyPermissions []database.ApiKeyPermission
-	require.NoError(t, userSvc.WithContext(ctx).Where("api_key_id = ?", scopedKey.ID).Find(&keyPermissions).Error)
+	keyPermissions, err := userSvc.ListApiKeyPermissions(ctx, scopedKey.ID)
+	require.NoError(t, err)
 	require.Len(t, keyPermissions, 1)
 	require.Equal(t, authz.PermTemplatesRead, keyPermissions[0].Permission)
 }
@@ -243,17 +229,17 @@ func TestEffectiveGlobalAdminCountIgnoresEnvScopedAndServiceAccounts(t *testing.
 	customRole, err := roleSvc.CreateRole(ctx, "Custom Admin", nil, authz.AllPermissions())
 	require.NoError(t, err)
 	envID := "env-1"
-	createTestEnvironment(t, userSvc, envID, "http://localhost:3552", nil)
+	createTestEnvironment(t, userSvc, envID, "http://localhost:3552")
 
 	globalAdmin := createTestUser(t, userSvc, "global-admin", "global-admin")
 	envScopedAdmin := createTestUser(t, userSvc, "env-scoped-admin", "env-scoped-admin")
-	serviceAdmin := &database.User{
+	serviceAdmin := database.CreateUserParams{
 		ID:               "service-admin",
 		Username:         "service-admin",
 		IsServiceAccount: true,
 		TimeFormat:       types.TimeFormatAuto,
 	}
-	require.NoError(t, userSvc.WithContext(ctx).Create(serviceAdmin).Error)
+	require.NoError(t, userSvc.CreateUser(ctx, serviceAdmin))
 
 	require.NoError(t, roleSvc.ReplaceUserAssignments(ctx, globalAdmin.ID, roleInternal.RoleAssignmentSourceManual, []database.UserRoleAssignment{
 		{RoleID: customRole.ID, EnvironmentID: nil},
@@ -286,7 +272,7 @@ func setupUserAndRoleServices(t *testing.T) (*database.DB, *roleInternal.RoleSer
 func createTestUser(t *testing.T, db *database.DB, id, username string) *database.User {
 	t.Helper()
 	created := &database.User{ID: id, Username: username, TimeFormat: types.TimeFormatAuto}
-	require.NoError(t, db.WithContext(t.Context()).Create(created).Error)
+	require.NoError(t, db.CreateUser(t.Context(), database.CreateUserParams(*created)))
 	return created
 }
 
@@ -297,22 +283,18 @@ func grantGlobalAdmin(t *testing.T, roleService *roleInternal.RoleService, userI
 	}))
 }
 
-func createTestEnvironment(t *testing.T, db *database.DB, id, apiURL string, accessToken *string) {
+func createTestEnvironment(t *testing.T, db *database.DB, id, apiURL string) {
 	t.Helper()
 	now := time.Now()
-	require.NoError(t, db.WithContext(t.Context()).Create(&testEnvironmentRow{
+	_, err := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID: id, CreatedAt: now, UpdatedAt: &now,
-		Name:        "env-" + id,
-		ApiUrl:      apiURL,
-		Status:      "online",
-		Enabled:     true,
-		AccessToken: accessToken,
-	}).Error)
+		Name:    "env-" + id,
+		ApiURL:  apiURL,
+		Status:  "online",
+		Enabled: true,
+	})
+	require.NoError(t, err)
 }
-
-func (testEnvironmentRow) TableName() string { return "environments" }
-
-func (testApiKeyRow) TableName() string { return "api_keys" }
 
 func TestResolveExecutionPermissions(t *testing.T) {
 	t.Run("personal keys use current user permissions and explicit scope", func(t *testing.T) {
@@ -320,16 +302,16 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		owner := createTestUser(t, db, "owner", "owner")
 		grantGlobalAdmin(t, service, owner.ID)
 		environmentID := "env-1"
-		createTestEnvironment(t, db, environmentID, "", nil)
-		key := testApiKeyRow{ID: "personal", Kind: "personal", UserID: &owner.ID, EnvironmentID: &environmentID}
-		require.NoError(t, db.Create(&key).Error)
+		createTestEnvironment(t, db, environmentID, "")
+		key := database.SaveApiKeyParams{ID: "personal", Kind: "personal", UserID: &owner.ID, EnvironmentID: &environmentID}
+		require.NoError(t, db.SaveApiKey(t.Context(), key))
 		permissions, err := service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)
 		require.NoError(t, err)
 		require.True(t, permissions.Allows(authz.PermJobsRun, environmentID))
 		require.False(t, permissions.Allows(authz.PermJobsRun, "env-2"))
 		require.False(t, permissions.IsGlobalAdmin())
 
-		require.NoError(t, db.Where("user_id = ?", owner.ID).Delete(&database.UserRoleAssignment{}).Error)
+		require.NoError(t, db.DeleteUserAssignments(t.Context(), database.DeleteUserAssignmentsParams{UserID: owner.ID, Source: roleInternal.RoleAssignmentSourceManual}))
 		for _, keyID := range []string{"", key.ID} {
 			permissions, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, keyID)
 			require.NoError(t, err)
@@ -342,9 +324,9 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		owner := createTestUser(t, db, "owner", "owner")
 		grantGlobalAdmin(t, service, owner.ID)
 		environmentID := "env-1"
-		createTestEnvironment(t, db, environmentID, "", nil)
-		key := testApiKeyRow{ID: "scoped", Kind: "scoped", UserID: &owner.ID, EnvironmentID: &environmentID}
-		require.NoError(t, db.Create(&key).Error)
+		createTestEnvironment(t, db, environmentID, "")
+		key := database.SaveApiKeyParams{ID: "scoped", Kind: "scoped", UserID: &owner.ID, EnvironmentID: &environmentID}
+		require.NoError(t, db.SaveApiKey(t.Context(), key))
 		require.NoError(t, service.SetApiKeyPermissionsInDB(t.Context(), db.Queries, key.ID, []types.ApiKeyPermissionGrant{{Permission: authz.PermJobsRun}}))
 		cached, err := service.ResolveApiKeyPermissions(t.Context(), key.ID)
 		require.NoError(t, err)
@@ -354,14 +336,16 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		require.True(t, permissions.Allows(authz.PermJobsRun, environmentID))
 		require.False(t, permissions.Allows(authz.PermJobsRun, "env-2"))
 
-		require.NoError(t, db.Model(owner).Update("disabled", true).Error)
+		_, err = db.UpdateProvisionedUser(t.Context(), database.UpdateProvisionedUserParams{ID: owner.ID, Username: owner.Username, Disabled: true})
+		require.NoError(t, err)
 		for _, keyID := range []string{"", key.ID} {
 			_, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, keyID)
 			require.Error(t, err)
 		}
-		require.NoError(t, db.Model(owner).Update("disabled", false).Error)
+		_, err = db.UpdateProvisionedUser(t.Context(), database.UpdateProvisionedUserParams{ID: owner.ID, Username: owner.Username})
+		require.NoError(t, err)
 
-		require.NoError(t, db.Where("api_key_id = ?", key.ID).Delete(&database.ApiKeyPermission{}).Error)
+		require.NoError(t, db.DeleteApiKeyPermissions(t.Context(), key.ID))
 		permissions, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)
 		require.NoError(t, err)
 		require.False(t, permissions.Allows(authz.PermJobsRun, environmentID))
@@ -372,22 +356,22 @@ func TestResolveExecutionPermissions(t *testing.T) {
 		owner := createTestUser(t, db, "owner", "owner")
 		otherOwner := createTestUser(t, db, "other", "other").ID
 		emptyEnvironment := ""
-		require.NoError(t, db.Exec("INSERT INTO environments (id, api_url) VALUES (?, '')", emptyEnvironment).Error)
+		createTestEnvironment(t, db, emptyEnvironment, "")
 		expired := time.Now().Add(-time.Minute)
-		for _, key := range []testApiKeyRow{
+		for _, key := range []database.SaveApiKeyParams{
 			{ID: "expired", KeyHash: "expired", Kind: "personal", UserID: &owner.ID, ExpiresAt: &expired},
 			{ID: "other-owner", KeyHash: "other-owner", Kind: "personal", UserID: &otherOwner},
 			{ID: "ownerless", KeyHash: "ownerless", Kind: "scoped"},
 			{ID: "invalid-kind", KeyHash: "invalid-kind", Kind: "unknown", UserID: &owner.ID},
 			{ID: "invalid-scope", KeyHash: "invalid-scope", Kind: "personal", UserID: &owner.ID, EnvironmentID: &emptyEnvironment},
 		} {
-			require.NoError(t, db.Create(&key).Error)
+			require.NoError(t, db.SaveApiKey(t.Context(), key))
 			_, err := service.ResolveExecutionPermissions(t.Context(), owner.ID, key.ID)
 			require.Error(t, err, key.ID)
 		}
 		_, err := service.ResolveExecutionPermissions(t.Context(), owner.ID, "deleted-key")
 		require.Error(t, err)
-		require.NoError(t, db.Delete(owner).Error)
+		require.NoError(t, db.DeleteUser(t.Context(), owner.ID))
 		_, err = service.ResolveExecutionPermissions(t.Context(), owner.ID, "")
 		require.Error(t, err)
 	})

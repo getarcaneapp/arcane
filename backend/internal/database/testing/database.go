@@ -1,6 +1,7 @@
 package testing
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"sync"
@@ -32,4 +33,17 @@ func New(t stdtesting.TB) *database.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	return db
+}
+
+func Exec(t stdtesting.TB, db *database.DB, query string, args ...any) {
+	t.Helper()
+	var path string
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT file FROM pragma_database_list").Scan(&path))
+	dsn, err := database.ParseSQLiteConnectionString("file:" + path)
+	require.NoError(t, err)
+	writer, err := sql.Open("sqlite", dsn)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, writer.Close()) }()
+	_, err = writer.ExecContext(t.Context(), query, args...)
+	require.NoError(t, err)
 }
