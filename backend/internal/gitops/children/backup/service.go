@@ -160,6 +160,7 @@ const (
 	BackupModeExecutable         = ":x"
 	BackupModeRegular            = ":-"
 	backupBranchCheckTimeout     = 30 * time.Second
+	repositoryRoot               = "."
 )
 
 func New(p Params) *Service {
@@ -178,7 +179,10 @@ func (s *Service) PrepareCreate(ctx context.Context, req types.GitOpsSync) (Crea
 	if projectID == "" && (req.Mode != types.GitOpsSyncModeBidirectional || len(req.BackupPaths) > 0) {
 		return CreateConfig{}, common.Classify(common.ErrValidation, &types.FieldError{Field: "projectId", Err: errors.New("a project is required for a backup sync and to choose backup paths")})
 	}
-	directory, err := kit.NormalizeRelativePath(req.BackupDirectory)
+	directory, err := repositoryRoot, error(nil)
+	if requested := strings.TrimSpace(req.BackupDirectory); requested != repositoryRoot && requested != "/" {
+		directory, err = kit.NormalizeRelativePath(requested)
+	}
 	if err == nil && slices.Contains(strings.Split(directory, "/"), ".git") {
 		err = errors.New("backup directory must not contain a .git segment")
 	}
@@ -1099,11 +1103,12 @@ func (s *Service) buildBackupSnapshot(ctx context.Context, localSync *projectInt
 
 func analyzeBackup(ctx context.Context, repoPath, directory string, snapshot *backupSnapshot, baseline map[string]string, adopt bool) (backupAnalysis, error) {
 	analysis := backupAnalysis{conflicts: []types.GitOpsBackupFileChange{}}
-	entries, err := acfs.Root{Path: repoPath}.List(ctx, "/"+directory)
+	entries, err := acfs.Root{Path: repoPath}.List(ctx, path.Join("/", directory))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return analysis, fmt.Errorf("failed to inspect remote backup directory: %w", err)
 	}
-	occupied := err == nil && len(entries) > 0
+	// Every checkout has .git at the repository root, so it does not count as an unrelated file.
+	occupied := slices.ContainsFunc(entries, func(entry acfs.Entry) bool { return entry.Name != ".git" })
 	remote := make(map[string]string)
 	if occupied {
 		executable, executableErr := git.ExecutableFiles(repoPath)
@@ -1358,7 +1363,7 @@ func ReserveDestination(ctx context.Context, tx *database.Queries, destination D
 	}
 	directory := destination.Directory
 	for _, other := range others {
-		if other == directory || strings.HasPrefix(other, directory+"/") || strings.HasPrefix(directory, other+"/") {
+		if other == repositoryRoot || directory == repositoryRoot || other == directory || strings.HasPrefix(other, directory+"/") || strings.HasPrefix(directory, other+"/") {
 			return common.Classify(common.ErrConflict, fmt.Errorf("backup directory %q overlaps with an existing backup at %q on this branch", directory, other))
 		}
 	}

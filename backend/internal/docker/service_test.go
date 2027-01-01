@@ -283,6 +283,28 @@ func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 	assert.Equal(t, int64(128), counts.TotalSize)
 }
 
+func TestVisibleImages_HidesBuildLayersAndInternalImages(t *testing.T) {
+	images := []mobyImage.Summary{
+		{ID: "sha256:layer", RepoTags: []string{"<none>:<none>"}},
+		{ID: "sha256:base", RepoTags: []string{"base:1"}},
+		{ID: "sha256:app", RepoTags: []string{"app:1"}, ParentID: "sha256:layer"},
+		{ID: "sha256:other", RepoTags: []string{"other:1"}, ParentID: "sha256:base"},
+		{ID: "sha256:dangling"},
+		{ID: "sha256:tools", RepoTags: []string{"ghcr.io/getarcaneapp/tools:latest"}},
+	}
+	ids := func(images []mobyImage.Summary) []string {
+		var ids []string
+		for _, img := range images {
+			ids = append(ids, img.ID)
+		}
+		return ids
+	}
+
+	assert.Equal(t, []string{"sha256:base", "sha256:app", "sha256:other", "sha256:dangling"}, ids(VisibleImages(images, false)))
+	assert.Equal(t, []string{"sha256:base", "sha256:app", "sha256:other", "sha256:dangling", "sha256:tools"}, ids(VisibleImages(images, true)))
+	assert.Len(t, images, 6)
+}
+
 func newDockerClientServiceForTest(t *testing.T, host string) *DockerClientService {
 	t.Helper()
 	db := databaseTesting.New(t)

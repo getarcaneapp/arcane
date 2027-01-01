@@ -378,7 +378,7 @@ func volumeScopeContext(t *testing.T, target string, bodies map[string]any) (con
 		IDs:     []string{"a", "b", "c"},
 		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
+			id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")
 			queries.Store(id, r.URL.Query())
 			body, ok := bodies[id]
 			if !ok {
@@ -415,7 +415,7 @@ func TestAggregateVolumesMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by name across environments and pages", func(t *testing.T) {
 		ctx, queries := volumeScopeContext(t, "/api/agents/a,b,c/volumes?start=0&limit=2&sort=name&order=asc", bodies)
-		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 2}})
+		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortAsc, Limit: 2})
 		require.NoError(t, err)
 
 		require.True(t, body.Success)
@@ -436,7 +436,7 @@ func TestAggregateVolumesMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by size reported by each environment", func(t *testing.T) {
 		ctx, queries := volumeScopeContext(t, "/api/agents/a,b,c/volumes?sort=size&order=desc", bodies)
-		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "size", Order: pagination.SortDesc}, Params: pagination.Params{Limit: -1}})
+		body, err := svc.AggregateVolumes(ctx, pagination.QueryParams{Sort: "size", Order: pagination.SortDesc, Limit: -1})
 		require.NoError(t, err)
 		require.Equal(t, []string{"a/data", "b/cache", "a/logs"}, rowLabels(body.Data))
 		stored, _ := queries.Load("b")

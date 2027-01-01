@@ -359,11 +359,9 @@ func (s *Service) prepareSystemVolumeBackups(
 		}
 		if request.Custom == nil {
 			normalized, normalizeErr := s.normalizeSystemVolumePolicyUpdate(ctx, types.UpdateSystemVolumeBackupPolicy{
-				UpdateBackupPolicy: types.UpdateBackupPolicy{
-					Enabled:      true,
-					Schedule:     defaultSystemVolumeSchedule,
-					LocalEnabled: true,
-				},
+				Enabled:         true,
+				Schedule:        defaultSystemVolumeSchedule,
+				LocalEnabled:    true,
 				SelectionMode:   types.SystemVolumeSelectionAll,
 				VolumeNames:     []string{},
 				IgnoreAnonymous: true,
@@ -371,14 +369,12 @@ func (s *Service) prepareSystemVolumeBackups(
 			return &normalized, normalizeErr
 		}
 		normalized, normalizeErr := s.normalizeSystemVolumePolicyUpdate(ctx, types.UpdateSystemVolumeBackupPolicy{
-			UpdateBackupPolicy: types.UpdateBackupPolicy{
-				Enabled:         true,
-				Schedule:        defaultSystemVolumeSchedule,
-				StopContainers:  request.Custom.StopContainers,
-				LocalEnabled:    request.Custom.Destination == types.SystemBackupDestinationLocal || request.Custom.Destination == types.SystemBackupDestinationLocalS3,
-				S3Enabled:       request.Custom.Destination == types.SystemBackupDestinationS3 || request.Custom.Destination == types.SystemBackupDestinationLocalS3,
-				S3DestinationID: request.Custom.S3DestinationID,
-			},
+			Enabled:         true,
+			Schedule:        defaultSystemVolumeSchedule,
+			StopContainers:  request.Custom.StopContainers,
+			LocalEnabled:    request.Custom.Destination == types.SystemBackupDestinationLocal || request.Custom.Destination == types.SystemBackupDestinationLocalS3,
+			S3Enabled:       request.Custom.Destination == types.SystemBackupDestinationS3 || request.Custom.Destination == types.SystemBackupDestinationLocalS3,
+			S3DestinationID: request.Custom.S3DestinationID,
 			SelectionMode:   request.Custom.SelectionMode,
 			VolumeNames:     request.Custom.VolumeNames,
 			IgnoreAnonymous: request.Custom.IgnoreAnonymous,

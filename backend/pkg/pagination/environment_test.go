@@ -39,7 +39,7 @@ func environmentRowLabels(rows []environmentRow) []string {
 }
 
 func TestMergeEnvironmentPagesBreaksTiesByEnvironment(t *testing.T) {
-	rows, response := MergeEnvironmentPages(environmentRowConfig(), environmentRowPages(), QueryParams{SortParams: SortParams{Sort: "name", Order: SortAsc}})
+	rows, response := MergeEnvironmentPages(environmentRowConfig(), environmentRowPages(), QueryParams{Sort: "name", Order: SortAsc})
 
 	require.Equal(t, []string{"b/a", "a/c", "a/x", "b/x"}, environmentRowLabels(rows))
 	require.Equal(t, "Alpha", rows[1].EnvironmentName)

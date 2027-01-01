@@ -948,17 +948,15 @@ func currentSystemPolicies(cmd *cobra.Command, c *client.Client) ([]types.Update
 	for i, p := range current.Policies {
 		ids[i] = p.ID
 		policies[i] = types.UpdateSystemBackupPolicy{
-			SelectionMode:  p.SelectionMode,
-			EnvironmentIDs: p.EnvironmentIDs,
-			UpdateBackupPolicy: types.UpdateBackupPolicy{
-				ID:              p.ID,
-				Enabled:         p.Enabled,
-				Schedule:        p.Schedule,
-				RetentionCount:  p.RetentionCount,
-				LocalEnabled:    p.LocalEnabled,
-				S3Enabled:       p.S3Enabled,
-				S3DestinationID: p.S3DestinationID,
-			},
+			SelectionMode:   p.SelectionMode,
+			EnvironmentIDs:  p.EnvironmentIDs,
+			ID:              p.ID,
+			Enabled:         p.Enabled,
+			Schedule:        p.Schedule,
+			RetentionCount:  p.RetentionCount,
+			LocalEnabled:    p.LocalEnabled,
+			S3Enabled:       p.S3Enabled,
+			S3DestinationID: p.S3DestinationID,
 		}
 	}
 	return policies, ids, nil
@@ -988,7 +986,7 @@ func (opts *policiesUpdateOptions) requestFromFlags(cmd *cobra.Command, c *clien
 		}
 		// New policies default to local storage unless --local was set explicitly.
 		policies = append(policies, types.UpdateSystemBackupPolicy{
-			UpdateBackupPolicy: types.UpdateBackupPolicy{LocalEnabled: true},
+			LocalEnabled: true,
 		})
 	} else if index, err = FindPolicy(ids, opts.id); err != nil {
 		return types.UpdateSystemBackupPolicies{}, fmt.Errorf("%w; run `arcane-cli admin backups policies` and pass the policy ID", err)

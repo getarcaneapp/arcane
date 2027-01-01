@@ -783,7 +783,7 @@ func (s *ContainerService) RedeployContainer(ctx context.Context, containerID st
 		ContainerID:        containerInfo.ID,
 		CurrentContainerID: currentContainerID,
 	}) {
-		err = errors.New("arcane cannot redeploy itself; use the system upgrade flow (Settings -> Updates) instead")
+		err = common.ErrSelfRedeployBlocked
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeContainerError,
 			ResourceType:  "container",
@@ -1530,7 +1530,7 @@ func (s *ContainerService) EditContainer(ctx context.Context, containerID string
 		ContainerID:        containerInfo.ID,
 		CurrentContainerID: currentContainerID,
 	}) {
-		err = errors.New("arcane cannot edit itself; use the system upgrade flow (Settings -> Updates) instead")
+		err = errors.New("arcane cannot edit itself; use the Updates page instead")
 		s.eventService.LogErrorEvent(ctx, eventInternal.ResourceEvent{
 			Type:          eventInternal.EventTypeContainerError,
 			ResourceType:  "container",
@@ -2143,7 +2143,8 @@ func (s *ContainerService) ListContainersPaginated(
 		result := config.SearchOrderAndPaginate(items, pagination.QueryParams{
 			SearchQuery: params.SearchQuery,
 			SortParams:  params.SortParams,
-			Params:      pagination.Params{Limit: -1, SkipCount: params.SkipCount},
+			Limit:       -1,
+			SkipCount:   params.SkipCount,
 			Filters:     params.Filters,
 		})
 		groups, paginationResp := paginateContainerProjectGroups(result, params)
@@ -2341,7 +2342,8 @@ func (s *ContainerService) AggregateContainers(ctx context.Context, params pagin
 	data, resp := pagination.MergeEnvironmentPages(s.buildContainerPaginationConfig(), pages, pagination.QueryParams{
 		SearchQuery: params.SearchQuery,
 		SortParams:  params.SortParams,
-		Params:      pagination.Params{Limit: -1, SkipCount: params.SkipCount},
+		Limit:       -1,
+		SkipCount:   params.SkipCount,
 		Filters:     params.Filters,
 	})
 	groups, groupedResp := paginateContainerProjectGroups(pagination.FilterResult[types.ContainerSummary]{

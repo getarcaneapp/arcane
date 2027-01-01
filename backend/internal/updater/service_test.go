@@ -711,11 +711,11 @@ func newGateDockerServer(t *testing.T, digest string) (*httptest.Server, *gateDo
 	t.Helper()
 	calls := &gateDockerCalls{present: map[string]bool{}}
 	refFrom := func(path, prefix, suffix string) string {
-		index := strings.Index(path, prefix)
-		if index < 0 {
+		_, after, ok := strings.Cut(path, prefix)
+		if !ok {
 			return ""
 		}
-		ref, err := url.PathUnescape(strings.TrimSuffix(path[index+len(prefix):], suffix))
+		ref, err := url.PathUnescape(strings.TrimSuffix(after, suffix))
 		if err != nil {
 			return ""
 		}

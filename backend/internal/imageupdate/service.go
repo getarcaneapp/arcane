@@ -2349,6 +2349,7 @@ func (s *ImageUpdateService) GetUpdateSummary(ctx context.Context) (*types.Image
 	if err != nil {
 		return nil, err
 	}
+	dockerImages = dockerInternal.VisibleImages(dockerImages, false)
 
 	if len(dockerImages) == 0 {
 		return &types.ImageUpdateSummary{}, nil

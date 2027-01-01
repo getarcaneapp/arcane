@@ -14,6 +14,10 @@ import (
 	"testing"
 	"time"
 
+	goGit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/backend"
+	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/storage/memory"
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 
@@ -750,6 +754,71 @@ func TestGitOpsBackup_CreateValidation(t *testing.T) {
 	}
 }
 
+func TestGitOpsBackup_RepositoryRootDestination(t *testing.T) {
+	ctx := t.Context()
+	env, _, existing := setupDiscoverTest(t, map[string]string{
+		"docker-compose.yml": "services:\n  app:\n    build: .\n",
+		"Dockerfile":         "FROM scratch\n",
+		"src/main.go":        "package main\n",
+	})
+	empty, err := goGit.Init(memory.NewStorage(), goGit.WithDefaultBranch("refs/heads/main"))
+	require.NoError(t, err)
+	gitServer := backend.New(transport.MapLoader{"existing.git": existing.Storer, "empty.git": empty.Storer})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.SetBasicAuth("test", "test") // The test server only accepts pushes with credentials.
+		gitServer.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	for _, name := range []string{"existing", "empty"} {
+		require.NoError(t, env.db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{ID: name, Name: name, URL: server.URL + "/" + name + ".git", AuthType: "none", Enabled: true}))
+	}
+	create := func(request types.GitOpsSync) (*projectInternal.GitOpsSync, error) {
+		request.Branch = "main"
+		return env.service.CreateSync(ctx, "0", SyncUpdate{Request: request, Actor: types.SystemUser})
+	}
+	remoteFile := func(repo *goGit.Repository, name string) string {
+		head, headErr := repo.Reference("refs/heads/main", true)
+		require.NoError(t, headErr)
+		commit, commitErr := repo.CommitObject(head.Hash())
+		require.NoError(t, commitErr)
+		file, fileErr := commit.File(name)
+		require.NoError(t, fileErr)
+		content, contentErr := file.Contents()
+		require.NoError(t, contentErr)
+		return content
+	}
+
+	pulled, err := create(types.GitOpsSync{
+		Name: "root-app", Mode: types.GitOpsSyncModeBidirectional, RepositoryID: "existing", BackupDirectory: ".", ComposePath: "docker-compose.yml", SyncDirectory: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "success", kit.FromPtr(pulled.LastSyncStatus), kit.FromPtr(pulled.LastSyncError))
+	project, err := env.db.GetProject(ctx, kit.FromPtr(pulled.ProjectID))
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(project.Path, "Dockerfile"))
+	assert.FileExists(t, filepath.Join(project.Path, "src", "main.go"))
+
+	resync := func() {
+		_, syncErr := env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: pulled.ID, Actor: types.SystemUser})
+		require.NoError(t, syncErr)
+	}
+	resync() // A new project records the files to compare against on its second sync.
+	writeBackupProjectFile(t, project.Path, "docker-compose.yml", "services:\n  web:\n    build: .\n")
+	resync()
+	assert.Contains(t, remoteFile(existing, "docker-compose.yml"), "web:")
+	assert.Equal(t, "package main\n", remoteFile(existing, "src/main.go"))
+
+	_, err = create(types.GitOpsSync{Name: "nested", Mode: types.GitOpsSyncModeBidirectional, RepositoryID: "existing", BackupDirectory: "apps/nested"})
+	require.ErrorIs(t, err, common.ErrConflict)
+
+	// The checkout of an empty repository holds only .git, which must not count as files of someone else.
+	pushed, err := create(types.GitOpsSync{Name: "push", Mode: types.GitOpsSyncModeBackup, RepositoryID: "empty", BackupDirectory: "/", ProjectID: &env.project.ID})
+	require.NoError(t, err)
+	require.Equal(t, "success", kit.FromPtr(pushed.LastSyncStatus), kit.FromPtr(pushed.LastSyncError))
+	assert.Equal(t, ".", pushed.BackupDirectory)
+	assert.Contains(t, remoteFile(empty, "compose.yaml"), "nginx")
+}
+
 func TestGitOpsBackup_ReconcileInterruptedBackupsOnStartup(t *testing.T) {
 	env := setupGitOpsBackupTestService(t)
 	syncRecord := &projectInternal.GitOpsSync{
@@ -865,8 +934,9 @@ func TestAggregateSyncsSumsCounts(t *testing.T) {
 	})
 
 	body, err := (&GitOpsSyncService{}).AggregateSyncs(ctx, pagination.QueryParams{
-		SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc},
-		Params:     pagination.Params{Limit: 20},
+		Sort:  "name",
+		Order: pagination.SortAsc,
+		Limit: 20,
 	})
 	require.NoError(t, err)
 

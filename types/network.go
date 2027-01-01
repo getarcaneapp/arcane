@@ -164,14 +164,15 @@ func NewNetworkSummary(n mobyNetwork.Summary) NetworkSummary {
 	}
 	//exhaustruct:enforce
 	return NetworkSummary{
-		EnvironmentTag: EnvironmentTag{EnvironmentID: "", EnvironmentName: ""},
-		ID:             n.ID,
-		Name:           n.Name,
-		Driver:         n.Driver,
-		Scope:          n.Scope,
-		Created:        n.Created,
-		Options:        n.Options,
-		Labels:         n.Labels,
+		EnvironmentID:   "",
+		EnvironmentName: "",
+		ID:              n.ID,
+		Name:            n.Name,
+		Driver:          n.Driver,
+		Scope:           n.Scope,
+		Created:         n.Created,
+		Options:         n.Options,
+		Labels:          n.Labels,
 		//exhaustruct:enforce
 		IPAM: NetworkIPAM{
 			Driver:  n.IPAM.Driver,

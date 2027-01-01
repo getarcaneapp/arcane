@@ -298,6 +298,24 @@
 					bind:untilValue={formInputs.pruneImageUntil.value}
 				/>
 			</SettingsRow>
+			{#if formInputs.pruneInternalImages}
+				<SettingsRow
+					for="prune-internal-images"
+					label={m.prune_internal_images()}
+					description={m.prune_internal_images_description()}
+					layout="switch"
+					mixed={mixed('pruneInternalImages')}
+				>
+					{#snippet children({ describedBy })}
+						<Switch
+							id="prune-internal-images"
+							bind:checked={formInputs.pruneInternalImages.value}
+							aria-describedby={describedBy}
+							data-mixed={!!mixed('pruneInternalImages') || undefined}
+						/>
+					{/snippet}
+				</SettingsRow>
+			{/if}
 			<SettingsRow
 				label={m.resource_volumes_cap()}
 				info={m.scheduled_prune_volumes_description()}

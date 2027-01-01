@@ -176,8 +176,9 @@ func (s *Service) ListStacksPaginated(ctx context.Context, environmentID string,
 			}
 			imageRefs = append(imageRefs, imageRef)
 			servicesByStack[stackName] = append(servicesByStack[stackName], composeTypes.ServiceConfig{
-				Name:          service.Spec.Name,
-				ContainerSpec: composeTypes.ContainerSpec{Image: imageRef, Labels: container.Labels},
+				Name:   service.Spec.Name,
+				Image:  imageRef,
+				Labels: container.Labels,
 			})
 		}
 

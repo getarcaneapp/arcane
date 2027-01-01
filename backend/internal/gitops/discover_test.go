@@ -246,13 +246,13 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	// Pagination counts and parentSyncId filtering.
 	items, _, counts, err := env.service.GetSyncsPaginated(ctx, "0", pagination.QueryParams{
 		Filters: map[string]string{"parentSyncId": parent.ID},
-		Params:  pagination.Params{Limit: 20},
+		Limit:   20,
 	})
 	require.NoError(t, err)
 	assert.Len(t, items, 2)
 
 	_, _, allCounts, err := env.service.GetSyncsPaginated(ctx, "0", pagination.QueryParams{
-		Params: pagination.Params{Limit: 20},
+		Limit: 20,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, allCounts.DiscoverSyncs)
