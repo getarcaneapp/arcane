@@ -206,3 +206,60 @@ jobs:
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+
+  move-tags:
+    name: Move image tags
+    needs: [build-next-images, publish-images]
+    runs-on:
+      size: 4x16
+      image: g7r5wqb57k.registry.depot.dev/ci:latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          github-server-url: https://g7r5wqb57k.code.depot.dev
+          token: ${{ env.DEPOT_TOKEN }}
+
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ vars.GHCR_USERNAME }}
+          password: ${{ secrets.ARCANE_BOT_TOKEN }}
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_PAT }}
+
+      - name: Login to Quay
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_TOKEN }}
+
+      - name: Login to ECR Public
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: public.ecr.aws
+          username: ${{ secrets.ECR_PUBLIC_ACCESS_KEY_ID }}
+          password: ${{ secrets.ECR_PUBLIC_SECRET_ACCESS_KEY }}
+        env:
+          AWS_REGION: us-east-1
+
+      - name: Setup ORAS
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          version: 1.5.0
+
+      - name: Move tags on every registry
+        env:
+          MANAGER_DIGEST: ${{ needs.build-next-images.outputs.manager-digest }}
+          AGENT_DIGEST: ${{ needs.build-next-images.outputs.agent-digest }}
+          IMAGE_VERSION: ${{ needs.build-next-images.outputs.version }}
+          IMAGE_CHANNEL: next
+        run: bash scripts/ci/publish-images.sh move-tags
