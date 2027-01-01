@@ -190,6 +190,14 @@
 						>
 							{title(item)}
 						</a>
+					{:else if onclick}
+						<button
+							type="button"
+							class="rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							onclick={() => onclick?.(item)}
+						>
+							{title(item)}
+						</button>
 					{:else}
 						{title(item)}
 					{/if}
