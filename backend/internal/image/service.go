@@ -1764,10 +1764,11 @@ func (s *ImageService) getImagePaginationConfig() pagination.Config[types.ImageS
 				Key: "vulnerabilities",
 				Fn: func(a, b types.ImageSummary) int {
 					counts := func(i types.ImageSummary) types.VulnerabilitySeveritySummary {
-						if kit.FromPtr(i.VulnerabilityScan).Status != types.VulnerabilityScanStatusCompleted || kit.FromPtr(i.VulnerabilityScan).Summary == nil {
+						scan := kit.FromPtr(i.VulnerabilityScan)
+						if (scan.CompletedAt == nil && scan.Status != types.VulnerabilityScanStatusCompleted) || scan.Summary == nil {
 							return types.VulnerabilitySeveritySummary{Total: -1}
 						}
-						return *i.VulnerabilityScan.Summary
+						return *scan.Summary
 					}
 					ac, bc := counts(a), counts(b)
 					return cmp.Or(

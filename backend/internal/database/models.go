@@ -861,6 +861,8 @@ type VulnerabilityScan struct {
 	FixableCount    *int
 	ScanPolicy      string
 	ItemsIndexed    bool
+	CompletedAt     *time.Time
+	HasResult       bool
 }
 
 type VulnerabilityScanItem struct {

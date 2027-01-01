@@ -6777,6 +6777,7 @@ export type VulnerabilityScanInsights = {
 };
 export type VulnerabilityScanResult = {
 	activityId?: string;
+	completedAt?: string;
 	duration?: number;
 	error?: string;
 	hasReport?: boolean;
@@ -6797,6 +6798,7 @@ export type VulnerabilityScanSummariesResponse = {
 	summaries: Record<string, VulnerabilityScanSummary>;
 };
 export type VulnerabilityScanSummary = {
+	completedAt?: string;
 	error?: string;
 	imageId: string;
 	scanPhase?: 'creating_container' | 'scanning_image' | 'storing_results';

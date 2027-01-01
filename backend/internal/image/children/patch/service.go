@@ -992,7 +992,7 @@ func (s *Service) ListPatchTargets(ctx context.Context, envID string, params pag
 			ImageRef:     scan.ImageName,
 			FixableCount: kit.FromPtr(scan.FixableCount),
 			TotalCount:   scan.TotalCount,
-			ScanTime:     scan.ScanTime,
+			ScanTime:     kit.FromPtr(scan.CompletedAt),
 			LocalOnly:    localOnly[i],
 			LastPatch: func() *types.PatchRecord {
 				lastPatch, ok := lastPatchByImageID[scan.ID]

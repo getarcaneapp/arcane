@@ -32,9 +32,9 @@ func (q *Queries) CountImagePatches(ctx context.Context, arg CountImagePatchesPa
 
 const countPatchTargets = `-- name: CountPatchTargets :one
 SELECT COUNT(*) FROM (
-  SELECT id, image_name, status, fixable_count, scan_time, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position FROM vulnerability_scans
+  SELECT id, image_name, fixable_count, has_result, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY COALESCE(completed_at, scan_time) DESC, id DESC) AS position FROM vulnerability_scans
 ) AS scans
-WHERE scans.position = 1 AND status = 'completed' AND id IN (SELECT image_id FROM vulnerability_reports)
+WHERE scans.position = 1 AND has_result = TRUE AND id IN (SELECT image_id FROM vulnerability_reports)
   AND image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id
   AND image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'
   AND (fixable_count > 0 OR id IN (SELECT original_image_id FROM image_patches WHERE environment_id = $1))
@@ -413,19 +413,19 @@ func (q *Queries) ListLatestPatchesByRef(ctx context.Context, environmentID stri
 }
 
 const listPatchTargets = `-- name: ListPatchTargets :many
-SELECT id, image_name, fixable_count, total_count, scan_time FROM (
-  SELECT id, image_name, status, fixable_count, total_count, scan_time, created_at, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY scan_time DESC, id DESC) AS position FROM vulnerability_scans
+SELECT id, image_name, fixable_count, total_count, completed_at FROM (
+  SELECT id, image_name, fixable_count, total_count, completed_at, created_at, has_result, ROW_NUMBER() OVER (PARTITION BY image_name ORDER BY COALESCE(completed_at, scan_time) DESC, id DESC) AS position FROM vulnerability_scans
 ) AS scans
-WHERE scans.position = 1 AND status = 'completed' AND id IN (SELECT image_id FROM vulnerability_reports)
+WHERE scans.position = 1 AND has_result = TRUE AND id IN (SELECT image_id FROM vulnerability_reports)
   AND image_name NOT LIKE 'sha256:%' AND image_name NOT LIKE '%<none>%' AND image_name <> id
   AND image_name NOT LIKE '%:arcane-stage-%' AND image_name NOT LIKE 'arcane-rollback:%' AND image_name NOT LIKE '%:arcane-rollback-%'
   AND (fixable_count > 0 OR id IN (SELECT original_image_id FROM image_patches WHERE environment_id = $1))
   AND (CAST($2 AS JSON) IS NULL OR image_name NOT IN (SELECT excluded.key FROM json_each($2) AS excluded))
   AND (CAST($3 AS TEXT) IS NULL OR image_name LIKE $3)
-ORDER BY CASE CAST($4 AS TEXT) WHEN 'scanTime' THEN scan_time WHEN 'createdAt' THEN created_at END DESC,
+ORDER BY CASE CAST($4 AS TEXT) WHEN 'scanTime' THEN completed_at WHEN 'createdAt' THEN created_at END DESC,
   CASE CAST($4 AS TEXT) WHEN 'imageName' THEN image_name END DESC,
   CASE CAST($4 AS TEXT) WHEN 'fixableCount' THEN fixable_count END DESC,
-  CASE CAST($5 AS TEXT) WHEN 'scanTime' THEN scan_time WHEN 'createdAt' THEN created_at END,
+  CASE CAST($5 AS TEXT) WHEN 'scanTime' THEN completed_at WHEN 'createdAt' THEN created_at END,
   CASE CAST($5 AS TEXT) WHEN 'imageName' THEN image_name END,
   CASE CAST($5 AS TEXT) WHEN 'fixableCount' THEN fixable_count END,
   id
@@ -447,7 +447,7 @@ type ListPatchTargetsRow struct {
 	ImageName    string
 	FixableCount *int
 	TotalCount   int
-	ScanTime     time.Time
+	CompletedAt  *time.Time
 }
 
 func (q *Queries) ListPatchTargets(ctx context.Context, arg ListPatchTargetsParams) ([]ListPatchTargetsRow, error) {
@@ -472,7 +472,7 @@ func (q *Queries) ListPatchTargets(ctx context.Context, arg ListPatchTargetsPara
 			&i.ImageName,
 			&i.FixableCount,
 			&i.TotalCount,
-			&i.ScanTime,
+			&i.CompletedAt,
 		); err != nil {
 			return nil, err
 		}
