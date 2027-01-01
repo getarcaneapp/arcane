@@ -21,6 +21,9 @@ WHERE (CAST(sqlc.narg('search') AS TEXT) IS NULL OR name LIKE sqlc.narg('search'
   AND (CAST(sqlc.narg('enabled') AS BOOLEAN) IS NULL OR enabled = sqlc.narg('enabled'))
   AND (CAST(sqlc.narg('auth_types') AS JSON) IS NULL OR auth_type IN (SELECT key FROM json_each(sqlc.narg('auth_types'))));
 
+-- name: ListGitRepositoriesByID :many
+SELECT * FROM git_repositories WHERE id IN (SELECT key FROM json_each(sqlc.narg('ids')));
+
 -- name: ListEnabledGitRepositoriesByURL :many
 SELECT * FROM git_repositories
 WHERE enabled = TRUE AND (url = @url OR url LIKE @url_pattern);

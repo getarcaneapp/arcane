@@ -196,6 +196,13 @@ SELECT group_members.user_id FROM group_members
 JOIN group_role_assignments ON group_role_assignments.group_id = group_members.group_id
 WHERE group_role_assignments.environment_id = @environment_id;
 
+-- name: LockEnvironmentGitOpsProjects :exec
+SELECT id FROM projects
+WHERE gitops_managed_by IN (SELECT gitops_syncs.id FROM gitops_syncs WHERE gitops_syncs.environment_id = @environment_id)
+  OR projects.id IN (SELECT gitops_syncs.project_id FROM gitops_syncs WHERE gitops_syncs.environment_id = @environment_id)
+ORDER BY id
+FOR UPDATE;
+
 -- name: DeleteEnvironmentGitOpsSyncs :many
 DELETE FROM gitops_syncs WHERE environment_id = @environment_id RETURNING id;
 

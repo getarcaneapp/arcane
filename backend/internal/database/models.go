@@ -274,6 +274,66 @@ type GitCredential struct {
 	Managed   bool
 }
 
+type GitOpsSync struct {
+	ID                     string
+	Name                   string
+	RepositoryID           string
+	Branch                 string
+	ComposePath            string
+	ProjectName            string
+	ProjectID              *string
+	AutoSync               bool
+	SyncInterval           int
+	LastSyncAt             *time.Time
+	LastSyncStatus         *string
+	LastSyncError          *string
+	LastSyncCommit         *string
+	EnvironmentID          string
+	CreatedAt              time.Time
+	UpdatedAt              *time.Time
+	SyncDirectory          bool
+	SyncedFiles            *string
+	MaxSyncFiles           int
+	MaxSyncTotalSize       int64
+	MaxSyncBinarySize      int64
+	TargetType             string
+	PreDeployScriptPath    *string
+	PreDeployRunnerImage   *string
+	PreDeployEnv           *string `json:"-"`
+	PreDeployExtraMounts   *string
+	PreDeployTimeoutSec    int
+	PreDeployNetworkMode   string
+	PreDeployLastRunAt     *time.Time
+	PreDeployLastRunStatus *string
+	PreDeployLastRunOutput *string
+	PullImageAfterSync     bool
+	RedeployAfterSync      bool
+	Mode                   string
+	BackupDirectory        string
+	BackupPaths            StringSlice
+	BackupOnSave           bool
+	BackupPending          bool
+	BackupPendingSince     *time.Time
+	BackupConflict         bool
+	BackupFailureReason    *string
+	LastBackupAt           *time.Time
+	LastBackupSnapshot     *string
+	PendingRedeploy        bool
+	ComposeOverridePath    string
+	EnvContent             *string `json:"-"`
+	RedeployPolicy         string
+	ManagedHashes          StringMap
+	DeployedServices       *string
+	Drift                  *string
+	CommitMessage          string
+	AppliedEnvContent      *string `json:"-"`
+	ParentSyncID           *string
+	DiscoverPath           string
+	DiscoverInclude        StringSlice
+	DiscoverExclude        StringSlice
+	DiscoverPrune          bool
+}
+
 type GitRepository struct {
 	ID                     string
 	Name                   string
@@ -509,7 +569,7 @@ type Project struct {
 	CreatedAt          time.Time
 	UpdatedAt          *time.Time
 	StatusReason       *string
-	GitOpsManagedBy    *string `gorm:"column:gitops_managed_by"`
+	GitOpsManagedBy    *string
 	ComposeProjectName *string
 	IsArchived         bool
 	ArchivedAt         *time.Time

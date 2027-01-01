@@ -778,7 +778,7 @@ func TestSwarmTaskHostnamesChecksAccessOncePerContainer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	db := setupProjectTestDB(t)
-	require.NoError(t, db.Create(&database.Project{ID: "p1", Name: "app"}).Error)
+	require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{ID: "p1", Name: "app"}))
 	svc := &ContainerService{db: db, dockerService: newSettingsDockerService(t, client)}
 	ps := authz.NewPermissionSet()
 	ps.AddResource("env", authz.ResourceTypeProject, "p1", authz.PermContainersRead)

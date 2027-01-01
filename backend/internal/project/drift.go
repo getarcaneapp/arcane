@@ -3,10 +3,12 @@ package project
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	composeTypes "github.com/compose-spec/compose-go/v2/types"
 
@@ -24,8 +26,16 @@ func (s *ProjectService) recordGitOpsDeployment(ctx context.Context, project *da
 	if id == "" {
 		return
 	}
-	if err := s.db.WithContext(ctx).Model(&GitOpsSync{}).Where("id = ? AND project_id = ?", id, project.ID).
-		Select("DeployedServices", "Drift").Updates(GitOpsSync{DeployedServices: NewGitOpsDeployment(model)}).Error; err != nil {
+	services, err := json.Marshal(NewGitOpsDeployment(model))
+	if err == nil {
+		err = s.db.RecordGitOpsDeployment(ctx, database.RecordGitOpsDeploymentParams{ //exhaustruct:enforce
+			DeployedServices: new(string(services)),
+			UpdatedAt:        new(time.Now().UTC()),
+			ID:               id,
+			ProjectID:        &project.ID,
+		})
+	}
+	if err != nil {
 		slog.WarnContext(ctx, "Failed to record GitOps deployment", "syncId", id, "error", err)
 	}
 }

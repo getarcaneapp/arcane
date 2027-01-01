@@ -35,7 +35,7 @@ type (
 
 	projectMetadataEnv struct {
 		projectsDirectoryErr error
-		gitOpsSyncs          map[string]GitOpsSync
+		gitOpsSyncs          map[string]database.ListGitOpsSyncSourcesRow
 		pathMapper           func() *projects.PathMapper
 		projectsRoots        func() []types.ProjectsDirectoryStatus
 		composeFiles         map[string]string
@@ -207,14 +207,16 @@ func linkGitOpsProject(ctx context.Context, tx *database.Queries, gitOpsSync *Gi
 			return common.Classify(common.ErrConflict, fmt.Errorf("project %s was deleted or is already managed by a different GitOps sync", project.ID))
 		}
 	}
-	if kit.FromPtr(gitOpsSync.ProjectID) != project.ID {
-		if err := tx.SetGitOpsSyncProject(ctx, database.SetGitOpsSyncProjectParams{ //exhaustruct:enforce
-			ProjectID: &project.ID,
-			UpdatedAt: &now,
-			ID:        gitOpsSync.ID,
-		}); err != nil {
-			return fmt.Errorf("failed to update sync with project ID: %w", err)
-		}
+	updated, err := tx.SetGitOpsSyncProject(ctx, database.SetGitOpsSyncProjectParams{ //exhaustruct:enforce
+		ProjectID: &project.ID,
+		UpdatedAt: &now,
+		ID:        gitOpsSync.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to update sync with project ID: %w", err)
+	}
+	if updated == 0 {
+		return common.Classify(common.ErrNotFound, fmt.Errorf("GitOps sync %s was deleted", gitOpsSync.ID))
 	}
 	return nil
 }

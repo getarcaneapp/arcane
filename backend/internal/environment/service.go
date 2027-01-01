@@ -624,6 +624,9 @@ func (s *EnvironmentService) deleteEnvironmentInTx(ctx context.Context, tx *data
 		return deletedEnvironment{}, fmt.Errorf("failed to list environment-scoped role assignees: %w", listErr)
 	}
 
+	if lockErr = tx.LockEnvironmentGitOpsProjects(ctx, id); lockErr != nil {
+		return deletedEnvironment{}, fmt.Errorf("failed to lock environment gitops projects: %w", lockErr)
+	}
 	syncIDs, deleteErr := tx.DeleteEnvironmentGitOpsSyncs(ctx, id)
 	if deleteErr != nil {
 		return deletedEnvironment{}, fmt.Errorf("failed to delete environment gitops syncs: %w", deleteErr)

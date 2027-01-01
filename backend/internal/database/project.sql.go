@@ -124,7 +124,7 @@ type CreateProjectParams struct {
 	CreatedAt          time.Time
 	UpdatedAt          *time.Time
 	StatusReason       *string
-	GitOpsManagedBy    *string `gorm:"column:gitops_managed_by"`
+	GitOpsManagedBy    *string
 	ComposeProjectName *string
 	IsArchived         bool
 	ArchivedAt         *time.Time
@@ -414,7 +414,7 @@ WHERE id = $3 AND (gitops_managed_by IS NULL OR gitops_managed_by = '' OR gitops
 `
 
 type LinkProjectToGitOpsParams struct {
-	SyncID    *string `gorm:"column:gitops_managed_by"`
+	SyncID    *string
 	UpdatedAt *time.Time
 	ID        string
 }
@@ -558,7 +558,7 @@ type ListProjectFoldersRow struct {
 	ID              string
 	Name            string
 	Path            string
-	GitOpsManagedBy *string `gorm:"column:gitops_managed_by"`
+	GitOpsManagedBy *string
 }
 
 func (q *Queries) ListProjectFolders(ctx context.Context, arg ListProjectFoldersParams) ([]ListProjectFoldersRow, error) {
@@ -600,7 +600,7 @@ type ListProjectIdentitiesRow struct {
 	Path               string
 	Status             string
 	ComposeProjectName *string
-	GitOpsManagedBy    *string `gorm:"column:gitops_managed_by"`
+	GitOpsManagedBy    *string
 }
 
 func (q *Queries) ListProjectIdentities(ctx context.Context) ([]ListProjectIdentitiesRow, error) {
@@ -1072,7 +1072,7 @@ func (q *Queries) RestoreProjectName(ctx context.Context, arg RestoreProjectName
 	return err
 }
 
-const setGitOpsSyncProject = `-- name: SetGitOpsSyncProject :exec
+const setGitOpsSyncProject = `-- name: SetGitOpsSyncProject :execrows
 UPDATE gitops_syncs SET project_id = $1, updated_at = $2 WHERE id = $3
 `
 
@@ -1082,9 +1082,12 @@ type SetGitOpsSyncProjectParams struct {
 	ID        string
 }
 
-func (q *Queries) SetGitOpsSyncProject(ctx context.Context, arg SetGitOpsSyncProjectParams) error {
-	_, err := q.db.ExecContext(ctx, setGitOpsSyncProject, arg.ProjectID, arg.UpdatedAt, arg.ID)
-	return err
+func (q *Queries) SetGitOpsSyncProject(ctx context.Context, arg SetGitOpsSyncProjectParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setGitOpsSyncProject, arg.ProjectID, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setInferredServiceCounts = `-- name: SetInferredServiceCounts :exec

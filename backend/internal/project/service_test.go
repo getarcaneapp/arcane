@@ -28,7 +28,6 @@ import (
 	"github.com/go-openapi/testify/v2/assert"
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/opencontainers/go-digest"
-	"gorm.io/gorm"
 
 	mobyAuthConfig "github.com/moby/moby/api/pkg/authconfig"
 	mobyContainer "github.com/moby/moby/api/types/container"
@@ -79,6 +78,12 @@ import (
 )
 
 type (
+	hostEditDB struct {
+		database.DBTX
+
+		edit func()
+	}
+
 	testBuildBuilder struct {
 		err       error
 		sourceRef string
@@ -167,7 +172,7 @@ func TestProjectService_GetProjectWorkspace_ListsRequestedFolder(t *testing.T) {
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	relativePaths := func(folder *types.Workspace) []string {
 		paths := make([]string, 0, len(folder.Files))
@@ -329,9 +334,9 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 	valid := &database.Project{ID: "backfill-valid", Name: "valid", Path: validPath}
 	invalid := &database.Project{ID: "backfill-invalid", Name: "invalid", Path: invalidPath}
 	regular := &database.Project{ID: "backfill-regular", Name: "regular", Path: regularPath}
-	require.NoError(t, db.Create(valid).Error)
-	require.NoError(t, db.Create(invalid).Error)
-	require.NoError(t, db.Create(regular).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, valid))
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, invalid))
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, regular))
 
 	svc := NewProjectService(ProjectServiceParams{
 		DB:              db,
@@ -350,17 +355,17 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 	require.NoError(t, err)
 	require.Equal(t, 3, count)
 
-	var savedValid database.Project
-	require.NoError(t, db.First(&savedValid, "id = ?", valid.ID).Error)
+	savedValid, err := db.GetProject(t.Context(), valid.ID)
+	require.NoError(t, err)
 	require.NotNil(t, savedValid.BuildImageRefsJSON)
 	assert.Equal(t, []string{"local-app:latest"}, imageref.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
 
-	var savedInvalid database.Project
-	require.NoError(t, db.First(&savedInvalid, "id = ?", invalid.ID).Error)
+	savedInvalid, err := db.GetProject(t.Context(), invalid.ID)
+	require.NoError(t, err)
 	assert.Nil(t, savedInvalid.BuildImageRefsJSON)
 
-	var savedRegular database.Project
-	require.NoError(t, db.First(&savedRegular, "id = ?", regular.ID).Error)
+	savedRegular, err := db.GetProject(t.Context(), regular.ID)
+	require.NoError(t, err)
 	require.NotNil(t, savedRegular.BuildImageRefsJSON)
 	assert.Equal(t, "[]", *savedRegular.BuildImageRefsJSON)
 
@@ -369,10 +374,12 @@ func TestProjectService_BackfillProjectImageRefs_RetriesOnlyMissingMetadata(t *t
 	count, err = svc.BackfillProjectImageRefs(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
-	require.NoError(t, db.First(&savedValid, "id = ?", valid.ID).Error)
+	savedValid, err = db.GetProject(t.Context(), valid.ID)
+	require.NoError(t, err)
 	require.NotNil(t, savedValid.BuildImageRefsJSON)
 	assert.Equal(t, []string{"local-app:latest"}, imageref.ParseImageRefsJSON(*savedValid.BuildImageRefsJSON))
-	require.NoError(t, db.First(&savedRegular, "id = ?", regular.ID).Error)
+	savedRegular, err = db.GetProject(t.Context(), regular.ID)
+	require.NoError(t, err)
 	require.NotNil(t, savedRegular.BuildImageRefsJSON)
 	assert.Equal(t, "[]", *savedRegular.BuildImageRefsJSON)
 }
@@ -422,7 +429,7 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 		Path:    projectsDir,
 		Status:  ProjectStatusRunning,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	err := svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{
 		RemoveFiles:   true,
@@ -435,8 +442,8 @@ func TestProjectService_DestroyProject_RefusesRemovingSharedProjectsRoot(t *test
 	assert.DirExists(t, projectsDir)
 	assert.FileExists(t, siblingFile)
 
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", project.ID).Error)
+	stored, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, ProjectStatusRunning, stored.Status)
 }
 
@@ -458,16 +465,16 @@ func TestProjectService_RefusesMovingDirectoryWithNestedProject(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(parent.Path, "compose.yaml"), []byte("services: {}\n"), 0o644))
 	compose := filepath.Join(child.Path, "compose.yaml")
 	require.NoError(t, os.WriteFile(compose, []byte("services: {}\n"), 0o644))
-	require.NoError(t, db.Create(&parent).Error)
-	require.NoError(t, db.Create(&child).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &parent))
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &child))
 
 	_, err := svc.UpdateProject(ctx, parent.ID, types.ProjectEdit{Name: new("renamed")}, types.Actor{})
 	assert.ErrorIs(t, err, common.ErrValidation)
 	err = svc.DestroyProject(ctx, parent.ID, types.ProjectDestroyOptions{KeepContainers: true}, types.Actor{})
 	assert.ErrorIs(t, err, common.ErrValidation)
 	assert.FileExists(t, compose)
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", parent.ID).Error)
+	stored, err := db.GetProject(t.Context(), parent.ID)
+	require.NoError(t, err)
 	assert.Equal(t, parent.Path, stored.Path)
 }
 
@@ -488,7 +495,7 @@ func TestProjectService_DestroyProject_PreservesFilesWhenRequested(t *testing.T)
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	svc.dockerService = newSettingsDockerService(t, newTestDockerClient(t, configureProjectRuntimeDocker(t, nil)))
 	require.NoError(t, svc.DestroyProject(ctx, project.ID, types.ProjectDestroyOptions{}, types.Actor{}))
@@ -523,20 +530,20 @@ func TestProjectService_DestroyProject_RefusesUnloadableProjectSharingComposeNam
 	projectPath := filepath.Join(projectsDir, "shared")
 	require.NoError(t, os.MkdirAll(projectPath, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), []byte("services: [\n"), 0o644))
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-destroy-shared-name",
 		Name:    "shared",
 		DirName: new("shared"),
 		Path:    projectPath,
 		Status:  ProjectStatusRunning,
-	}).Error)
+	}))
 
 	err := svc.DestroyProject(ctx, "project-destroy-shared-name", types.ProjectDestroyOptions{RemoveFiles: true}, types.Actor{})
 	require.ErrorIs(t, err, common.ErrConflict)
 	assert.Contains(t, err.Error(), "/srv/other/shared")
 
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", "project-destroy-shared-name").Error)
+	_, err = db.GetProject(t.Context(), "project-destroy-shared-name")
+	require.NoError(t, err)
 	assert.DirExists(t, projectPath)
 }
 
@@ -546,21 +553,21 @@ func TestProjectService_DestroyProject_KeepsRowWhenDownFails(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
 
 	projectPath := createComposeProjectDir(t, projectsDir, "destroy-down-fails")
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-destroy-down-fails",
 		Name:    "destroy-down-fails",
 		DirName: new("destroy-down-fails"),
 		Path:    projectPath,
 		Status:  ProjectStatusRunning,
-	}).Error)
+	}))
 
 	require.Error(t, svc.DestroyProject(ctx, "project-destroy-down-fails", types.ProjectDestroyOptions{
 		RemoveFiles:   true,
 		RemoveVolumes: true,
 	}, types.Actor{}))
 
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", "project-destroy-down-fails").Error)
+	stored, err := db.GetProject(t.Context(), "project-destroy-down-fails")
+	require.NoError(t, err)
 	assert.Equal(t, ProjectStatusRunning, stored.Status)
 	assert.DirExists(t, projectPath)
 }
@@ -587,7 +594,7 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			Name: "My Project!",
 			Path: "/tmp/my-project",
 		}
-		require.NoError(t, db.Create(original).Error)
+		require.NoError(t, insertProject(t.Context(), db.Queries, nil, original))
 
 		found, err := svc.GetProjectByComposeName(ctx, "myproject")
 		require.NoError(t, err)
@@ -597,14 +604,14 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 		require.True(t, cached)
 		assert.Equal(t, original.ID, cachedProjectID)
 
-		require.NoError(t, db.Delete(&database.Project{}, "id = ?", original.ID).Error)
+		require.NoError(t, db.DeleteProject(ctx, original.ID))
 
 		replacement := &database.Project{
 			ID:   "p4",
 			Name: "My Project!",
 			Path: "/tmp/my-project-recreated",
 		}
-		require.NoError(t, db.Create(replacement).Error)
+		require.NoError(t, insertProject(t.Context(), db.Queries, nil, replacement))
 
 		found, err = svc.GetProjectByComposeName(ctx, "myproject")
 		require.NoError(t, err)
@@ -634,7 +641,7 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 			Name: "My App!",
 			Path: "/tmp/my-app",
 		}
-		require.NoError(t, db.Create(original).Error)
+		require.NoError(t, insertProject(t.Context(), db.Queries, nil, original))
 
 		found, err := svc.GetProjectByComposeName(ctx, "myapp")
 		require.NoError(t, err)
@@ -644,10 +651,11 @@ func TestProjectService_GetProjectByComposeName(t *testing.T) {
 		require.True(t, cached)
 		assert.Equal(t, original.ID, cachedProjectID)
 
-		require.NoError(t, db.Model(&database.Project{}).Where("id = ?", original.ID).Updates(map[string]any{
-			"name": "New Service",
-			"path": "/tmp/new-service",
-		}).Error)
+		require.NoError(t, db.RestoreProjectName(ctx, database.RestoreProjectNameParams{
+			Name: "New Service",
+			Path: "/tmp/new-service",
+			ID:   original.ID,
+		}))
 
 		_, err = svc.GetProjectByComposeName(ctx, "myapp")
 		require.Error(t, err)
@@ -731,10 +739,10 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(projectRecord).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, projectRecord))
 
 	now := time.Now().UTC().Add(-time.Hour)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:old-full",
 		Repository:     repository,
 		Tag:            "1.2.3",
@@ -742,8 +750,8 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "1.2.3",
 		CheckTime:      now,
-	}).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	}))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:old-short",
 		Repository:     "team/app",
 		Tag:            "1.2.3",
@@ -751,8 +759,8 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "1.2.3",
 		CheckTime:      now.Add(time.Minute),
-	}).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	}))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:build-only",
 		Repository:     buildRepository,
 		Tag:            "latest",
@@ -760,25 +768,25 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "latest",
 		CheckTime:      now.Add(2 * time.Minute),
-	}).Error)
+	}))
 
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID: "sha256:old-source", Repository: "registry.example.com/team/tracked", Tag: "latest",
 		UpdateType: imageupdateInternal.UpdateTypeSource, HasUpdate: true, CheckTime: now,
 		CurrentVersion: "def456", LatestVersion: new("abc123"),
-	}).Error)
+	}))
 
 	preview := database.ImageUpdate{
 		ID: "project::project-pull::tracked", ProjectID: projectRecord.ID, ServiceName: "tracked",
 		PolicyKey: imageref.UpdatePolicyKey(sourceRef, nil), UpdateType: imageupdateInternal.UpdateTypeSource,
 		HasUpdate: true, CheckTime: now, CurrentVersion: "def456", LatestVersion: new("abc123"),
 	}
-	require.NoError(t, db.Create(&preview).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams(preview)))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID: "project::project-pull::worker", ProjectID: projectRecord.ID, ServiceName: "worker",
 		PolicyKey: preview.PolicyKey, UpdateType: imageupdateInternal.UpdateTypeSource,
 		HasUpdate: true, CheckTime: now, CurrentVersion: "def456", LatestVersion: new("abc123"),
-	}).Error)
+	}))
 	require.NoError(t, svc.PullProjectImages(ctx, projectRecord.ID, io.Discard, types.SystemUser, nil))
 
 	byRef, err := imageService.GetUpdateInfoByImageRefs(ctx, []string{sourceRef})
@@ -811,20 +819,20 @@ func TestProjectService_PullProjectImages_UpdatesCurrentImageRecordAfterPull(t *
 	assert.True(t, BuildConfiguredUpdateInfo(projectRecord.ID, services, byRef, previews, running).HasUpdate)
 
 	// Pulling for one container must not mark other containers' old-image records up to date (#2453).
-	var fullRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:old-full").First(&fullRecord).Error)
+	fullRecord, err := db.GetImageUpdate(t.Context(), "sha256:old-full")
+	require.NoError(t, err)
 	assert.True(t, fullRecord.HasUpdate)
 
-	var shortRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:old-short").First(&shortRecord).Error)
+	shortRecord, err := db.GetImageUpdate(t.Context(), "sha256:old-short")
+	require.NoError(t, err)
 	assert.True(t, shortRecord.HasUpdate)
 
-	var buildRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:build-only").First(&buildRecord).Error)
+	buildRecord, err := db.GetImageUpdate(t.Context(), "sha256:build-only")
+	require.NoError(t, err)
 	assert.True(t, buildRecord.HasUpdate)
 
-	var currentRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", imageID).First(&currentRecord).Error)
+	currentRecord, err := db.GetImageUpdate(t.Context(), imageID)
+	require.NoError(t, err)
 	assert.False(t, currentRecord.HasUpdate)
 	assert.Equal(t, repository, currentRecord.Repository)
 	assert.Equal(t, "1.2.3", currentRecord.Tag)
@@ -961,27 +969,34 @@ func TestProjectService_RedeployProject_RespectsPullPolicy(t *testing.T) {
 				Path:            projectPath,
 				Status:          ProjectStatusRunning,
 			}
-			require.NoError(t, db.Create(projectRecord).Error)
+			require.NoError(t, insertProject(t.Context(), db.Queries, nil, projectRecord))
 
 			syncRecord := GitOpsSync{
 				ID:             "sync-redeploy",
-				Environment:    &database.Environment{ID: "0"},
-				Repository:     &database.GitRepository{ID: "repo-1"},
+				EnvironmentID:  "0",
+				RepositoryID:   "repo-1",
 				ProjectID:      &projectRecord.ID,
 				ComposePath:    "compose.yaml",
 				RedeployPolicy: types.GitOpsRedeployPolicyAlways,
 			}
-			require.NoError(t, db.Create(&syncRecord).Error)
+			require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+			_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+			require.NoError(t, environmentErr)
+			require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(syncRecord.GitOpsSync)))
 			var reports []types.NotificationDispatchDeployment
 			svc.Deployments.Subscribe(func(report types.NotificationDispatchDeployment) { reports = append(reports, report) })
 			require.NoError(t, svc.RedeployProject(ctx, RedeployRequest{ProjectID: projectRecord.ID, Actor: types.Actor{ID: "user"}, Options: tt.options}))
 			require.Len(t, reports, 1)
 			assert.Equal(t, "Manual", reports[0].Source)
 			assert.Empty(t, reports[0].Failure)
-			require.NoError(t, db.Preload("Project").First(&syncRecord).Error)
-			require.NotNil(t, syncRecord.DeployedServices)
-			assert.Equal(t, imageRef, syncRecord.DeployedServices.Services["app"].Image)
-			changes, known := svc.GitOpsRuntimeDrift(ctx, &syncRecord)
+			storedSync, err := db.GetGitOpsSync(ctx, syncRecord.ID)
+			require.NoError(t, err)
+			loadedSync, err := LoadGitOpsSync(storedSync)
+			require.NoError(t, err)
+			loadedSync.Project = projectRecord
+			require.NotNil(t, loadedSync.DeployedServices)
+			assert.Equal(t, imageRef, loadedSync.DeployedServices.Services["app"].Image)
+			changes, known := svc.GitOpsRuntimeDrift(ctx, loadedSync)
 			assert.True(t, known)
 			assert.Equal(t, []string{"app: missing service"}, changes)
 			assert.Equal(t, tt.wantPullCount, pullCount)
@@ -1074,7 +1089,7 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 	}
 
 	now := time.Now().UTC().Add(-time.Hour)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:selected-old",
 		Repository:     privateRepository,
 		Tag:            "9.9.9",
@@ -1082,8 +1097,8 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "9.9.9",
 		CheckTime:      now,
-	}).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	}))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:sidecar-old",
 		Repository:     publicRepository,
 		Tag:            "1.27",
@@ -1091,7 +1106,7 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "1.27",
 		CheckTime:      now,
-	}).Error)
+	}))
 
 	credentials := []types.ContainerRegistryCredential{{
 		URL:      "https://registry.example.com",
@@ -1124,21 +1139,21 @@ func TestProjectService_ComposePullSelectedServices_ReconcilesOnlyOnSuccess(t *t
 	assert.Empty(t, authHeadersByRef[publicImageRef], "public image pull should not receive unrelated registry auth")
 
 	// sha256:selected-old may still be in use by another container (#2453).
-	var selectedRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:selected-old").First(&selectedRecord).Error)
+	selectedRecord, err := db.GetImageUpdate(t.Context(), "sha256:selected-old")
+	require.NoError(t, err)
 	assert.True(t, selectedRecord.HasUpdate)
 
-	var sidecarRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:sidecar-old").First(&sidecarRecord).Error)
+	sidecarRecord, err := db.GetImageUpdate(t.Context(), "sha256:sidecar-old")
+	require.NoError(t, err)
 	assert.True(t, sidecarRecord.HasUpdate)
 
-	var privateCurrentRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", privateImageID).First(&privateCurrentRecord).Error)
+	privateCurrentRecord, err := db.GetImageUpdate(t.Context(), privateImageID)
+	require.NoError(t, err)
 	assert.False(t, privateCurrentRecord.HasUpdate)
 	assert.Equal(t, privateImageDigest, kit.FromPtr(privateCurrentRecord.LatestDigest))
 
-	var publicCurrentRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", publicImageID).First(&publicCurrentRecord).Error)
+	publicCurrentRecord, err := db.GetImageUpdate(t.Context(), publicImageID)
+	require.NoError(t, err)
 	assert.False(t, publicCurrentRecord.HasUpdate)
 	assert.Equal(t, publicImageDigest, kit.FromPtr(publicCurrentRecord.LatestDigest))
 }
@@ -1201,8 +1216,8 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 		Path:    projectPath,
 		Status:  ProjectStatusRunning,
 	}
-	require.NoError(t, db.Create(projectRecord).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, projectRecord))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:selected-old",
 		Repository:     "registry.example.com/team/app",
 		Tag:            "9.9.9",
@@ -1210,7 +1225,7 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "9.9.9",
 		CheckTime:      time.Now().UTC().Add(-time.Hour),
-	}).Error)
+	}))
 
 	originalComposeUp := composeUpProjectServices
 	t.Cleanup(func() {
@@ -1242,12 +1257,12 @@ func TestProjectService_UpdateProjectServicesHardFailsWhenPullFails(t *testing.T
 	require.ErrorContains(t, err, "pull updated service images")
 	assert.False(t, upCalled, "compose up must not run after a pull failure")
 
-	var persistedProject database.Project
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", projectRecord.ID).First(&persistedProject).Error)
+	persistedProject, err := db.GetProject(t.Context(), projectRecord.ID)
+	require.NoError(t, err)
 	assert.Equal(t, ProjectStatusRunning, persistedProject.Status)
 
-	var persistedRecord database.ImageUpdate
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", "sha256:selected-old").First(&persistedRecord).Error)
+	persistedRecord, err := db.GetImageUpdate(t.Context(), "sha256:selected-old")
+	require.NoError(t, err)
 	assert.True(t, persistedRecord.HasUpdate)
 }
 
@@ -1349,7 +1364,7 @@ func TestProjectService_UpdateProjectServicesForcesRecreate(t *testing.T) {
 		Path:    projectPath,
 		Status:  ProjectStatusRunning,
 	}
-	require.NoError(t, db.Create(projectRecord).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, projectRecord))
 
 	originalComposeStop := composeStopProjectServices
 	originalComposeUp := composeUpProjectServices
@@ -1534,7 +1549,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
@@ -1546,8 +1561,8 @@ func TestProjectService_UpdateProject_RenameFailsWhenVolumeMigrationPreparationF
 	assert.DirExists(t, originalPath)
 	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
 }
@@ -1576,7 +1591,7 @@ func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRolls
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	updateCtx, cancelUpdate := context.WithCancel(ctx)
 	defer cancelUpdate()
@@ -1724,8 +1739,8 @@ func TestProjectService_UpdateProject_VolumeCopyKeepsDirectoryConsistentAndRolls
 	require.NoError(t, kvErr)
 	assert.False(t, journalStillExists, "rename journal must be cleared even when update context is cancelled")
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
 }
@@ -1871,7 +1886,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_RollsBackVolumeMigra
 
 	migration := &fakeProjectVolumeRenameMigration{}
 
-	require.NoError(t, db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project save failure'); END`).Error)
+	databaseTesting.Exec(t, db, `CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project save failure'); END`)
 
 	originalDirName := "Foo"
 	originalPath := createComposeProjectDir(t, projectsDir, originalDirName)
@@ -1883,7 +1898,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_RollsBackVolumeMigra
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	projectForUpdate := *project
 	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsync.ProjectFilesUpdate{ProjectsDirectory: projectsDir, ProjectRoot: projectsDir}, migration, nil)
@@ -1933,7 +1948,7 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	projectForUpdate := *project
 	err = svc.applyProjectUpdate(ctx, &projectForUpdate, "bar", projectsync.ProjectFilesUpdate{ProjectsDirectory: projectsDir, ProjectRoot: projectsDir}, migration, nil)
@@ -1944,8 +1959,8 @@ func TestProjectService_ApplyProjectUpdateWithRenameJournal_SucceedsCommittedRen
 	require.DirNotExists(t, originalPath)
 	require.DirExists(t, filepath.Join(projectsDir, "bar"))
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "bar", fromDB.Name)
 	require.Equal(t, filepath.Join(projectsDir, "bar"), fromDB.Path)
 }
@@ -1985,7 +2000,7 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
@@ -2002,8 +2017,8 @@ func TestProjectService_UpdateProject_RenamesDirectoryWhenNameChanges(t *testing
 	assert.DirNotExists(t, originalPath)
 	assert.DirExists(t, expectedPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "bar", fromDB.Name)
 	assert.Equal(t, expectedPath, fromDB.Path)
 	require.NotNil(t, fromDB.DirName)
@@ -2048,7 +2063,7 @@ func TestProjectService_UpdateProject_RenameFailsWhenTargetDirectoryExists(t *te
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
@@ -2060,8 +2075,8 @@ func TestProjectService_UpdateProject_RenameFailsWhenTargetDirectoryExists(t *te
 	assert.DirExists(t, originalPath)
 	assert.DirExists(t, targetPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
 	require.NotNil(t, fromDB.DirName)
@@ -2119,7 +2134,7 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 		Path:    originalPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{Name: new("bar")}, types.Actor{
 		ID:       "u1",
@@ -2131,8 +2146,8 @@ func TestProjectService_UpdateProject_RenameRejectsStaleStoppedWhenRuntimeIsRunn
 	assert.DirExists(t, originalPath)
 	assert.DirNotExists(t, filepath.Join(projectsDir, "bar"))
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "Foo", fromDB.Name)
 	assert.Equal(t, originalPath, fromDB.Path)
 	assert.Equal(t, ProjectStatusStopped, fromDB.Status)
@@ -2216,13 +2231,13 @@ func TestProjectService_RecoverStuckProjectStatuses(t *testing.T) {
 				Path:    createComposeProjectDir(t, projectsDir, dirName),
 				Status:  tt.saved,
 			}
-			require.NoError(t, db.Create(project).Error)
+			require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 			require.NoError(t, svc.RecoverStuckProjectStatuses(ctx))
 			assert.Equal(t, int32(1), inventoryReads.Load())
 
-			var fromDB database.Project
-			require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+			fromDB, err := db.GetProject(t.Context(), project.ID)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, fromDB.Status)
 			assert.Equal(t, 1, fromDB.ServiceCount)
 			assert.Equal(t, len(tt.containers), fromDB.RunningCount)
@@ -2332,7 +2347,7 @@ func TestProjectService_UpdateProject_EnvRetargetWithoutComposePayloadPreservesN
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	// An env-only retarget switches the selection without touching either file.
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("COMPOSE_FILE=alt.yaml\n")}, types.Actor{
@@ -2413,8 +2428,8 @@ func TestProjectService_CreateProject_CommitsWorkspaceAndConfigurationTogether(t
 		ExactName:      true,
 	})
 	require.ErrorIs(t, err, common.ErrConflict)
-	var count int64
-	require.NoError(t, db.WithContext(ctx).Model(&database.Project{}).Count(&count).Error)
+	count, err := db.CountProjects(ctx, database.CountProjectsParams{})
+	require.NoError(t, err)
 	require.Equal(t, int64(1), count)
 	entries, err := os.ReadDir(projectsDir)
 	require.NoError(t, err)
@@ -2485,8 +2500,8 @@ func TestProjectService_CreateProject_ArchiveAppliesRequestedName(t *testing.T) 
 	env, err := os.ReadFile(filepath.Join(projectsDir, "app-copy", "config", "app.env"))
 	require.NoError(t, err)
 	assert.Equal(t, "COMPOSE_PROJECT_NAME=app-copy\nOTHER=value\n", string(env))
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", created.ID).Error)
+	stored, err := db.GetProject(t.Context(), created.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "app-copy", stored.Name)
 
 	_, err = svc.CreateProject(ctx, CreateProjectOptions{
@@ -2541,7 +2556,7 @@ func newProjectServiceForOverrideTest(t *testing.T, dirName string) (*ProjectSer
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	return svc, project, projectPath
 }
@@ -2597,7 +2612,7 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	require.Equal(t, "tester", entries[0].CreatedBy)
-	require.NoError(t, svc.db.Create(&database.Project{ID: "other", Name: "other", Path: t.TempDir()}).Error)
+	require.NoError(t, insertProject(t.Context(), svc.db.Queries, nil, &database.Project{ID: "other", Name: "other", Path: t.TempDir()}))
 	_, err = svc.GetProjectRevision(ctx, "other", entries[0].ID)
 	require.ErrorIs(t, err, common.ErrNotFound)
 	before, err := svc.GetProjectRevision(ctx, project.ID, entries[0].ID)
@@ -2605,8 +2620,8 @@ func TestProjectService_UpdateProject_CreatesOverrideWithDefaultName(t *testing.
 	require.True(t, before.RestoreSupported)
 	require.Nil(t, before.OverrideContent)
 	require.Equal(t, details.ComposeContent, before.ComposeContent)
-	var stored database.ProjectRevision
-	require.NoError(t, svc.db.First(&stored).Error)
+	stored, err := svc.db.GetProjectRevision(ctx, database.GetProjectRevisionParams{ProjectID: project.ID, ID: entries[0].ID})
+	require.NoError(t, err)
 	require.NotContains(t, stored.Content, "nginx")
 
 	require.NoError(t, svc.settingsService.UpdateSetting(ctx, "composeHistoryLimit", "1"))
@@ -2663,7 +2678,7 @@ func TestProjectService_UpdateProject_MergedValidationFailureLeavesDiskUnchanged
 	require.NoError(t, readErr)
 	assert.Equal(t, baseCompose, string(baseBytes))
 	assert.FileNotExists(t, filepath.Join(projectPath, "compose.override.yaml"))
-	require.NoError(t, svc.db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'write rejected'); END`).Error)
+	databaseTesting.Exec(t, svc.db, `CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'write rejected'); END`)
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: &newCompose}, types.SystemUser)
 	require.ErrorContains(t, err, "write rejected")
 	restored, readErr := os.ReadFile(filepath.Join(projectPath, "compose.yaml"))
@@ -2732,7 +2747,7 @@ func TestProjectService_UpdateProject_DoesNotResolveHostEnvThroughGlobalEnvDurin
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	compose := `services:
   app:
@@ -2795,7 +2810,7 @@ func TestProjectService_UpdateProject_UnchangedGitEnvLeavesFilesUntouched(t *tes
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &effectiveContent}, types.Actor{
 		ID:       "u1",
@@ -2858,7 +2873,7 @@ func TestProjectService_UpdateProject_DeletingGitBackedKeyFallsBackToGit(t *test
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	updated, err := svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: new("BASE=git\nLOCAL_ONLY=1\n")}, types.Actor{
 		ID:       "u1",
@@ -2918,7 +2933,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_MigratesDirectEnvIntoProjectOve
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	gitEnv := "TOKEN=git\nREMOTE_ONLY=1\n"
 	updated, _, err := svc.ApplyGitSyncProjectFiles(ctx, project.ID, "services:\n  app:\n    image: nginx:alpine\n", &gitEnv, nil, "", nil, types.Actor{
@@ -2980,7 +2995,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_PreservesGitEnvSyntax(t *testin
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	compose := `services:
   app:
@@ -3057,7 +3072,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesLegacyDeletedGitMasks(t 
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	updated, _, err := svc.ApplyGitSyncProjectFiles(ctx, project.ID, "services:\n  app:\n    image: nginx:alpine\n", new("TOKEN=git-updated\nSHARED=1\nREMOTE_ONLY=1\n"), nil, "", nil, types.Actor{
 		ID:       "u1",
@@ -3117,7 +3132,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_RemovesGitEnvSource(t *testing.
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	updated, _, err := svc.ApplyGitSyncProjectFiles(ctx, project.ID, "services:\n  app:\n    image: nginx:alpine\n", nil, nil, "", nil, types.Actor{
 		ID:       "u1",
@@ -3171,7 +3186,7 @@ func TestProjectService_ApplyGitSyncProjectFiles_WritesAndRemovesComposeOverride
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	overrideContent := "services:\n  app:\n    image: busybox:latest\n"
 	updated, _, err := svc.ApplyGitSyncProjectFiles(ctx, project.ID, "services:\n  app:\n    image: nginx:alpine\n", nil, new(overrideContent), "compose.override.yaml", nil, types.Actor{
@@ -3242,37 +3257,37 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 	unknownPath := createComposeProjectDir(t, projectsDir, "unknown-demo")
 	require.NoError(t, os.WriteFile(filepath.Join(unknownPath, "compose.yaml"), []byte("services:\n  app:\n    image: alpine:latest\n"), 0o644))
 
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-updated",
 		Name:    "updated-demo",
 		DirName: new("updated-demo"),
 		Path:    updatedPath,
 		Status:  ProjectStatusStopped,
-	}).Error)
-	require.NoError(t, db.Create(&database.Project{
+	}))
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-current",
 		Name:    "current-demo",
 		DirName: new("current-demo"),
 		Path:    upToDatePath,
 		Status:  ProjectStatusStopped,
-	}).Error)
-	require.NoError(t, db.Create(&database.Project{
+	}))
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-error",
 		Name:    "error-demo",
 		DirName: new("error-demo"),
 		Path:    errorPath,
 		Status:  ProjectStatusStopped,
-	}).Error)
-	require.NoError(t, db.Create(&database.Project{
+	}))
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-unknown",
 		Name:    "unknown-demo",
 		DirName: new("unknown-demo"),
 		Path:    unknownPath,
 		Status:  ProjectStatusStopped,
-	}).Error)
+	}))
 
 	now := time.Now().UTC()
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:updated-image",
 		Repository:     "docker.io/library/nginx",
 		Tag:            "latest",
@@ -3280,8 +3295,8 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		UpdateType:     "digest",
 		CurrentVersion: "latest",
 		CheckTime:      now,
-	}).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	}))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:current-image",
 		Repository:     "docker.io/library/redis",
 		Tag:            "7",
@@ -3289,8 +3304,8 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		UpdateType:     "tag",
 		CurrentVersion: "7",
 		CheckTime:      now.Add(-time.Minute),
-	}).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	}))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:error-image",
 		Repository:     "docker.io/library/busybox",
 		Tag:            "latest",
@@ -3299,7 +3314,7 @@ func TestProjectService_ListProjects_FiltersByUpdateStatus(t *testing.T) {
 		CurrentVersion: "latest",
 		CheckTime:      now.Add(-2 * time.Minute),
 		LastError:      new("registry timeout"),
-	}).Error)
+	}))
 
 	tests := []struct {
 		name     string
@@ -3340,7 +3355,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 		DB: db,
 	})
 
-	require.NoError(t, db.Create(&database.ImageUpdate{
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
 		ID:             "sha256:media-image",
 		Repository:     "registry.example.test/custom/media",
 		Tag:            "latest",
@@ -3348,7 +3363,7 @@ func TestBuildDiscoveredComposeProjectUpdateRows_FallsBackToImageID(t *testing.T
 		UpdateType:     imageupdateInternal.UpdateTypeDigest,
 		CurrentVersion: "latest",
 		CheckTime:      time.Now().UTC(),
-	}).Error)
+	}))
 
 	containers := []mobyContainer.Summary{
 		{
@@ -3432,13 +3447,13 @@ func TestProjectService_ListProjects_FiltersByExactName(t *testing.T) {
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsRoot))
 
 	for _, name := range []string{"demo", "demo-extra"} {
-		require.NoError(t, db.Create(&database.Project{
+		require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 			ID:      "project-" + name,
 			Name:    name,
 			DirName: new(name),
 			Path:    createComposeProjectDir(t, projectsRoot, name),
 			Status:  ProjectStatusStopped,
-		}).Error)
+		}))
 	}
 
 	svc := NewProjectService(ProjectServiceParams{
@@ -3480,13 +3495,13 @@ func TestProjectService_ArchiveProject_RequiresStoppedProject(t *testing.T) {
 
 	projectPath := createComposeProjectDir(t, projectsRoot, "running-demo")
 	// The DB row says stopped; live Docker state is what must block the archive.
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-running",
 		Name:    "running-demo",
 		DirName: new("running-demo"),
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
-	}).Error)
+	}))
 
 	server := configureProjectRuntimeDocker(t, []mobyContainer.Summary{
 		{
@@ -3520,8 +3535,8 @@ func TestProjectService_ArchiveProject_RequiresStoppedProject(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, common.ErrProjectMustBeStopped)
 
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", "project-running").Error)
+	stored, err := db.GetProject(t.Context(), "project-running")
+	require.NoError(t, err)
 	assert.False(t, stored.IsArchived)
 	assert.Nil(t, stored.ArchivedAt)
 }
@@ -3536,23 +3551,23 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsRoot))
 
 	unreachablePath := createComposeProjectDir(t, projectsRoot, "unreachable-demo")
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-unreachable",
 		Name:    "unreachable-demo",
 		DirName: new("unreachable-demo"),
 		Path:    unreachablePath,
 		Status:  ProjectStatusStopped,
-	}).Error)
+	}))
 
 	noComposePath := filepath.Join(projectsRoot, "no-compose-demo")
 	require.NoError(t, os.MkdirAll(noComposePath, 0o755))
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:      "project-no-compose",
 		Name:    "no-compose-demo",
 		DirName: new("no-compose-demo"),
 		Path:    noComposePath,
 		Status:  ProjectStatusStopped,
-	}).Error)
+	}))
 
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
 
@@ -3573,13 +3588,13 @@ func TestProjectService_ArchiveProject_LiveVerificationErrorPolicy(t *testing.T)
 
 	err = svc.ArchiveProject(ctx, "project-unreachable", user)
 	require.Error(t, err)
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", "project-unreachable").Error)
+	stored, err := db.GetProject(t.Context(), "project-unreachable")
+	require.NoError(t, err)
 	assert.False(t, stored.IsArchived)
 
 	require.NoError(t, svc.ArchiveProject(ctx, "project-no-compose", user))
-	var archived database.Project
-	require.NoError(t, db.First(&archived, "id = ?", "project-no-compose").Error)
+	archived, err := db.GetProject(t.Context(), "project-no-compose")
+	require.NoError(t, err)
 	assert.True(t, archived.IsArchived)
 }
 
@@ -3636,12 +3651,12 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesProjectsWhenDirector
 	// Small installs get no free pass from the mass-wipe guard.
 	const seeded = 3
 	for i := range seeded {
-		require.NoError(t, db.WithContext(ctx).Create(&database.Project{
+		require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 			ID:     fmt.Sprintf("project-%d", i),
 			Name:   fmt.Sprintf("project-%d", i),
 			Path:   filepath.Join(projectsRoot, fmt.Sprintf("project-%d", i)),
 			Status: ProjectStatusStopped,
-		}).Error)
+		}))
 	}
 
 	svc := NewProjectService(ProjectServiceParams{
@@ -3791,8 +3806,8 @@ services:
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
-	var project database.Project
-	require.NoError(t, db.WithContext(ctx).Where("path = ?", projectPath).First(&project).Error)
+	project, err := db.GetProjectByPath(t.Context(), projectPath)
+	require.NoError(t, err)
 	assert.Equal(t, "ai_tools", project.Name)
 	require.NotNil(t, project.DirName)
 	assert.Equal(t, "aitools", *project.DirName)
@@ -3819,7 +3834,7 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesValidCustomNameWitho
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	svc := NewProjectService(ProjectServiceParams{
 		DB:              db,
@@ -3836,8 +3851,8 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesValidCustomNameWitho
 	})
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
-	var fromDB database.Project
-	require.NoError(t, db.WithContext(ctx).Where("id = ?", project.ID).First(&fromDB).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	assert.Equal(t, "custom-name", fromDB.Name)
 	require.NotNil(t, fromDB.DirName)
 	assert.Equal(t, "folder-name", *fromDB.DirName)
@@ -3861,8 +3876,8 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 	gitOpsSync := &GitOpsSync{
 		ID:            syncID,
 		Name:          "Radarr Sync",
-		Environment:   &database.Environment{ID: "0"},
-		Repository:    &database.GitRepository{ID: "repo-1"},
+		EnvironmentID: "0",
+		RepositoryID:  "repo-1",
 		ComposePath:   "apps/media/radarr.yaml",
 		ProjectName:   "Radarr",
 		ProjectID:     &syncProjectID,
@@ -3877,8 +3892,11 @@ func TestProjectService_SyncProjectsFromFileSystem_PreservesGitOpsProjectWithCus
 		Status:          ProjectStatusStopped,
 		GitOpsManagedBy: &syncID,
 	}
-	require.NoError(t, db.Create(project).Error)
-	require.NoError(t, db.Create(gitOpsSync).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, environmentErr)
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(gitOpsSync.GitOpsSync)))
 
 	require.NoError(t, settingsService.UpdateSetting(ctx, "projectsDirectory", projectsRoot))
 
@@ -3950,9 +3968,9 @@ func TestProjectService_UpdateProject_RestoresExternalEnvSymlinkTargetWhenProjec
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
-	require.NoError(t, db.Exec(`CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project save failure'); END`).Error)
+	databaseTesting.Exec(t, db, `CREATE TRIGGER reject_update BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'forced project save failure'); END`)
 
 	updatedEnv := "FOO=updated\n"
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{EnvContent: &updatedEnv}, types.Actor{
@@ -4099,7 +4117,7 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 		Path:    oldPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	svc := NewProjectService(ProjectServiceParams{
@@ -4140,8 +4158,8 @@ func TestProjectService_RecoverProjectRenameJournals_RelocatesTargetWhenBothPath
 	require.Len(t, conflictPaths, 1)
 	require.FileExists(t, filepath.Join(conflictPaths[0], "compose.yaml"))
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
 	require.NotNil(t, fromDB.DirName)
@@ -4204,7 +4222,7 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 		Path:    oldPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
@@ -4251,8 +4269,8 @@ func TestProjectService_RecoverProjectRenameJournals_KeepsJournalWhenDirectoryRo
 	require.FileExists(t, filepath.Join(newPath, "compose.yaml"), "failed directory rollback leaves the target path for retry")
 	require.DirNotExists(t, oldPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
 	require.NotNil(t, fromDB.DirName)
@@ -4333,7 +4351,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 		Path:    newPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
@@ -4388,8 +4406,8 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalAfterDBRestore
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
 	require.DirNotExists(t, newPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
 	require.NotNil(t, fromDB.DirName)
@@ -4448,7 +4466,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 		Path:    newPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
@@ -4499,8 +4517,8 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsCommittedJournalAndCl
 	require.DirExists(t, newPath)
 	require.DirNotExists(t, oldPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "web", fromDB.Name)
 	require.Equal(t, newPath, fromDB.Path)
 }
@@ -4566,7 +4584,7 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 		Path:    newPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
@@ -4622,8 +4640,8 @@ func TestProjectService_RecoverProjectRenameJournals_RollsBackSourceCleanupPendi
 	require.FileExists(t, filepath.Join(oldPath, "compose.yaml"))
 	require.DirNotExists(t, newPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
 	require.NotNil(t, fromDB.DirName)
@@ -4662,7 +4680,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 		Path:    oldPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
@@ -4707,8 +4725,8 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenRollbackSo
 	require.DirExists(t, oldPath)
 	require.DirNotExists(t, newPath)
 
-	var fromDB database.Project
-	require.NoError(t, db.First(&fromDB, "id = ?", project.ID).Error)
+	fromDB, err := db.GetProject(t.Context(), project.ID)
+	require.NoError(t, err)
 	require.Equal(t, "nginx", fromDB.Name)
 	require.Equal(t, oldPath, fromDB.Path)
 }
@@ -4756,7 +4774,7 @@ func TestProjectService_RecoverProjectRenameJournals_ClearsJournalWhenTargetPres
 		Path:    oldPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	kvService := kvInternal.NewKVService(db)
 	dockerService := newSettingsDockerService(t, newTestDockerClient(t, server))
@@ -4932,7 +4950,7 @@ func TestUpdateProjectServiceImagesPersistsBeforeDeploymentAndRetries(t *testing
 	const password = "PASSWORD=${DB_PASSWORD:?required}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, ".env"), []byte(password+"VERSION=1.2.0\n"), 0o600))
 	proj := &database.Project{ID: "image-tags", Name: "image-tags", Path: projectPath, Status: ProjectStatusRunning}
-	require.NoError(t, db.Create(proj).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, proj))
 	deploymentError := errors.New("deployment failed after source persistence")
 	originalComposeStop := composeStopProjectServices
 	originalComposeUp := composeUpProjectServices
@@ -5011,7 +5029,7 @@ func TestUpdateProjectServiceImagesRejectsOverrideBeforeWriting(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.yaml"), original, 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(projectPath, "compose.override.yaml"), override, 0o600))
 	proj := &database.Project{ID: "image-overrides", Name: "image-overrides", Path: projectPath}
-	require.NoError(t, db.Create(proj).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, proj))
 	service := NewProjectService(ProjectServiceParams{
 		DB:              db,
 		SettingsService: settingsService,
@@ -5045,23 +5063,21 @@ func TestDiscoveredProjectTagUpdatesRemainScoped(t *testing.T) {
 	tagLabels := map[string]string{labels.LabelUpdateStrategy: "tag"}
 	require.NoError(
 		t,
-		db.Create(
-			&database.ImageUpdate{
-				ID: "container::first",
-				PolicyKey: imageref.UpdatePolicyKey(
-					"example:3.1.0",
-					tagLabels,
-				),
-				ContainerID:   "first",
-				ImageID:       "shared",
-				Repository:    "docker.io/library/example",
-				Tag:           "3.1.0",
-				HasUpdate:     true,
-				UpdateType:    "tag",
-				LatestVersion: &target,
-				CheckTime:     time.Now(),
-			},
-		).Error,
+		db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
+			ID: "container::first",
+			PolicyKey: imageref.UpdatePolicyKey(
+				"example:3.1.0",
+				tagLabels,
+			),
+			ContainerID:   "first",
+			ImageID:       "shared",
+			Repository:    "docker.io/library/example",
+			Tag:           "3.1.0",
+			HasUpdate:     true,
+			UpdateType:    "tag",
+			LatestVersion: &target,
+			CheckTime:     time.Now(),
+		}),
 	)
 	containers := []mobyContainer.Summary{
 		{
@@ -5157,24 +5173,24 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 		{ID: "first", Name: "first", Path: "first", ImageRefsJSON: `["example:3.1.0"]`},
 		{ID: "second", Name: "second", Path: "second", ImageRefsJSON: `["example:3.1.0"]`},
 	}
-	require.NoError(t, db.Create(&projectRecords).Error)
+	for _, record := range projectRecords {
+		require.NoError(t, insertProject(t.Context(), db.Queries, nil, &record))
+	}
 	require.NoError(
 		t,
-		db.Create(
-			&database.ImageUpdate{
-				ID: "container::first-container",
-				PolicyKey: imageref.UpdatePolicyKey(
-					"example:3.1.0",
-					map[string]string{
-						labels.LabelUpdateStrategy: "tag",
-					},
-				),
-				ContainerID: "first-container",
-				ImageID:     "shared",
-				HasUpdate:   true,
-				UpdateType:  "tag",
-			},
-		).Error,
+		db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
+			ID: "container::first-container",
+			PolicyKey: imageref.UpdatePolicyKey(
+				"example:3.1.0",
+				map[string]string{
+					labels.LabelUpdateStrategy: "tag",
+				},
+			),
+			ContainerID: "first-container",
+			ImageID:     "shared",
+			HasUpdate:   true,
+			UpdateType:  "tag",
+		}),
 	)
 	service := NewProjectService(ProjectServiceParams{
 		DB:              db,
@@ -5210,8 +5226,8 @@ func TestCountProjectsWithPendingTagUpdatesUsesRuntimeContainers(t *testing.T) {
 	require.Zero(t, count)
 
 	// A digest check under another local tag of the image marks the project once, however many replicas share it.
-	require.NoError(t, db.Create(&database.Project{ID: "third", Name: "third", Path: "third", ImageRefsJSON: `["app:latest"]`}).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{ID: "moving-image", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"}).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{ID: "third", Name: "third", Path: "third", ImageRefsJSON: `["app:latest"]`}))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{ID: "moving-image", Repository: "docker.io/library/app", Tag: "stable", HasUpdate: true, UpdateType: "digest"}))
 	containers = append(containers,
 		mobyContainer.Summary{ID: "third-one", Image: "app:latest", ImageID: "moving-image", Labels: map[string]string{"com.docker.compose.project": "third", "com.docker.compose.service": "web"}},
 		mobyContainer.Summary{
@@ -5286,7 +5302,7 @@ func TestProjectServiceManualUpdateDiscoversTags(t *testing.T) {
 
 			require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte(source), 0o600))
 			proj := &database.Project{ID: "manual-tag", Name: "manual-tag", Path: path, Status: ProjectStatusRunning}
-			require.NoError(t, db.Create(proj).Error)
+			require.NoError(t, insertProject(t.Context(), db.Queries, nil, proj))
 			deploymentError := errors.New("deployment reached")
 			originalComposeStop := composeStopProjectServices
 			originalComposeUp := composeUpProjectServices
@@ -5384,19 +5400,22 @@ func TestProjectServiceTagUpdatesGitOpsSyncModes(t *testing.T) {
 				Status:          ProjectStatusRunning,
 				GitOpsManagedBy: &syncID,
 			}
-			require.NoError(t, db.Create(proj).Error)
-			require.NoError(t, db.Create(&GitOpsSync{
-				ID:          syncID,
-				Name:        "gitops-" + tt.mode,
-				Environment: &database.Environment{ID: "0"},
-				Repository:  &database.GitRepository{ID: "repo-1"},
-				Branch:      "main",
-				ComposePath: "compose.yaml",
-				TargetType:  "project",
-				ProjectName: proj.Name,
-				ProjectID:   &proj.ID,
-				Mode:        tt.mode,
-			}).Error)
+			require.NoError(t, insertProject(t.Context(), db.Queries, nil, proj))
+			require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+			_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+			require.NoError(t, environmentErr)
+			require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams{
+				ID:            syncID,
+				Name:          "gitops-" + tt.mode,
+				EnvironmentID: "0",
+				RepositoryID:  "repo-1",
+				Branch:        "main",
+				ComposePath:   "compose.yaml",
+				TargetType:    "project",
+				ProjectName:   proj.Name,
+				ProjectID:     &proj.ID,
+				Mode:          tt.mode,
+			}))
 
 			deploymentError := errors.New("deployment reached")
 			originalComposeStop := composeStopProjectServices
@@ -5533,8 +5552,14 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 		),
 	)
 	projectRecord := &database.Project{ID: "tag-stopped", Name: "tag-stopped", DirName: new("tag-stopped"), Path: projectPath, Status: ProjectStatusStopped, ImageRefsJSON: `["nginx:3.1.0"]`}
-	require.NoError(t, db.Create(projectRecord).Error)
-	require.NoError(t, db.Create(&database.ImageUpdate{ID: "shared-digest", Repository: "docker.io/library/nginx", Tag: "3.1.0", UpdateType: "digest", CheckTime: time.Now()}).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, projectRecord))
+	require.NoError(t, db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
+		ID:         "shared-digest",
+		Repository: "docker.io/library/nginx",
+		Tag:        "3.1.0",
+		UpdateType: "digest",
+		CheckTime:  time.Now(),
+	}))
 	imageService := imageInternal.NewImageService(imageInternal.ImageServiceParams{
 		DB: db,
 	})
@@ -5561,21 +5586,19 @@ func TestStoppedProjectTagPolicyNeverInheritsSharedDigestCheck(t *testing.T) {
 	policy := map[string]string{labels.LabelUpdateStrategy: "tag", labels.LabelUpdateConstraint: "3.x"}
 	require.NoError(
 		t,
-		db.Create(
-			&database.ImageUpdate{
-				ID:          "project::tag-stopped::app",
-				ProjectID:   projectRecord.ID,
-				ServiceName: "app",
-				PolicyKey: imageref.UpdatePolicyKey(
-					"nginx:3.1.0",
-					policy,
-				),
-				HasUpdate:     true,
-				UpdateType:    "tag",
-				LatestVersion: &target,
-				CheckTime:     time.Now(),
-			},
-		).Error,
+		db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
+			ID:          "project::tag-stopped::app",
+			ProjectID:   projectRecord.ID,
+			ServiceName: "app",
+			PolicyKey: imageref.UpdatePolicyKey(
+				"nginx:3.1.0",
+				policy,
+			),
+			HasUpdate:     true,
+			UpdateType:    "tag",
+			LatestVersion: &target,
+			CheckTime:     time.Now(),
+		}),
 	)
 	detail, err = service.GetProjectDetails(t.Context(), projectRecord.ID, types.AllProjectDetails())
 	require.NoError(t, err)
@@ -5613,29 +5636,27 @@ func TestConfiguredProjectUsesScheduledRuntimeChecks(t *testing.T) {
 			}
 			require.NoError(t, os.WriteFile(filepath.Join(path, "compose.yaml"), []byte(source), 0o600))
 			proj := database.Project{ID: "scheduled-project", Name: "scheduled-project", Path: path}
-			require.NoError(t, db.Create(&proj).Error)
+			require.NoError(t, insertProject(t.Context(), db.Queries, nil, &proj))
 			target := "3.2.0"
 			require.NoError(
 				t,
-				db.Create(
-					&database.ImageUpdate{
-						ID:          "container::scheduled",
-						ContainerID: "scheduled-container",
-						ImageID:     "shared",
-						PolicyKey: imageref.UpdatePolicyKey(
-							"example:3.1.0",
-							map[string]string{
-								labels.LabelUpdateStrategy: "auto",
-							},
-						),
-						Repository:    "docker.io/library/example",
-						Tag:           "3.1.0",
-						LatestVersion: &target,
-						HasUpdate:     true,
-						UpdateType:    "tag",
-						CheckTime:     time.Now(),
-					},
-				).Error,
+				db.SaveImageUpdate(t.Context(), database.SaveImageUpdateParams{
+					ID:          "container::scheduled",
+					ContainerID: "scheduled-container",
+					ImageID:     "shared",
+					PolicyKey: imageref.UpdatePolicyKey(
+						"example:3.1.0",
+						map[string]string{
+							labels.LabelUpdateStrategy: "auto",
+						},
+					),
+					Repository:    "docker.io/library/example",
+					Tag:           "3.1.0",
+					LatestVersion: &target,
+					HasUpdate:     true,
+					UpdateType:    "tag",
+					CheckTime:     time.Now(),
+				}),
 			)
 			runtimeLabels := map[string]string{
 				"com.docker.compose.project": "scheduled-project",
@@ -5875,7 +5896,7 @@ func newEnvDirectoryProject(t *testing.T, id string) (*ProjectService, *database
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	return svc, project, envDir, ctx
 }
@@ -5886,6 +5907,13 @@ func assertEnvDirectoryIntact(t *testing.T, envDir string) {
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
 	assert.FileExists(t, filepath.Join(envDir, "keep"))
+}
+
+func (d hostEditDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if strings.Contains(query, "GetGitOpsSyncEnv") {
+		d.edit()
+	}
+	return d.DBTX.QueryRowContext(ctx, query, args...)
 }
 
 func TestProjectService_EnvDirectory_EnvSaveFails(t *testing.T) {
@@ -5899,14 +5927,17 @@ func TestProjectService_EnvDirectory_EnvSaveFails(t *testing.T) {
 	assertEnvDirectoryIntact(t, envDir)
 
 	// The Git compose-path lookup runs after backup, before environment validation.
-	require.NoError(t, svc.db.Model(project).Update("gitops_managed_by", "sync").Error)
+	require.NoError(t, svc.db.SaveGitRepository(ctx, database.SaveGitRepositoryParams{ID: "repo-1"}))
+	_, environmentErr := svc.db.CreateEnvironment(ctx, database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, environmentErr)
+	require.NoError(t, svc.db.CreateGitOpsSync(ctx, database.CreateGitOpsSyncParams{ID: "sync", EnvironmentID: "0", RepositoryID: "repo-1"}))
+	_, linkErr := svc.db.LinkProjectToGitOps(ctx, database.LinkProjectToGitOpsParams{SyncID: new("sync"), ID: project.ID})
+	require.NoError(t, linkErr)
 	compose := filepath.Join(project.Path, "compose.yaml")
 	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
-	require.NoError(t, svc.db.Callback().Query().Before("gorm:query").Register("test:host_edit", func(tx *gorm.DB) {
-		if _, ok := tx.Statement.Dest.(*GitOpsSync); ok {
-			require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
-		}
-	}))
+	svc.db.Queries = database.New(hostEditDB{DBTX: svc.db.ConnPool, edit: func() {
+		require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+	}})
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new("services: {}\n"), EnvContent: new("FOO=bar\n")}, types.SystemUser)
 	require.ErrorContains(t, err, ".env is a directory")
 	content, err := os.ReadFile(compose)
@@ -5935,7 +5966,7 @@ func TestProjectTags_ReconcilePreservesUIAndComposeOwnershipIsReadOnly(t *testin
 		IsArchived:      true,
 		GitOpsManagedBy: new("gitops-1"),
 	}
-	require.NoError(t, db.Create(&projectModel).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &projectModel))
 
 	projectTags, err := service.UpdateProjectTag(ctx, projectModel.ID, ProjectTagUpdate{
 		Name:     " Database ",
@@ -6020,15 +6051,15 @@ func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
 		Path:            t.TempDir(),
 		GitOpsManagedBy: &syncID,
 	}
-	require.NoError(t, db.Create(project).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, project))
 
 	scriptPath := "../etc/passwd"
 	runnerImage := "alpine:latest"
 	gitOpsSync := &GitOpsSync{
 		ID:                   syncID,
 		Name:                 "demo-sync",
-		Environment:          &database.Environment{ID: "0"},
-		Repository:           &database.GitRepository{ID: "repo-1"},
+		EnvironmentID:        "0",
+		RepositoryID:         "repo-1",
 		Branch:               "main",
 		ComposePath:          "docker-compose.yaml",
 		TargetType:           "project",
@@ -6037,7 +6068,10 @@ func TestRunPreDeploy_PathTraversalRejected(t *testing.T) {
 		PreDeployScriptPath:  &scriptPath,
 		PreDeployRunnerImage: &runnerImage,
 	}
-	require.NoError(t, db.Create(gitOpsSync).Error)
+	require.NoError(t, db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{ID: "repo-1"}))
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{ID: "0"})
+	require.NoError(t, environmentErr)
+	require.NoError(t, db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(gitOpsSync.GitOpsSync)))
 
 	err := svc.runPreDeploy(t.Context(), project, types.Actor{})
 	require.Error(t, err)
@@ -6188,12 +6222,12 @@ func TestProjectService_MultipleProjectsDirectories_SyncAndList(t *testing.T) {
 	primaryProject := createComposeProjectDir(t, primary, "alpha")
 	extraProject := createComposeProjectDir(t, extra, filepath.Join("group", "beta"))
 	disabledProject := createComposeProjectDir(t, disabled, "gamma")
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:     "gamma",
 		Name:   "gamma",
 		Path:   disabledProject,
 		Status: ProjectStatusStopped,
-	}).Error)
+	}))
 
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
@@ -6230,17 +6264,17 @@ func TestProjectService_MultipleProjectsDirectories_SyncKeepsUnavailableRootReco
 	ctx := t.Context()
 	missing := filepath.Join(t.TempDir(), "unmounted")
 	svc, db, _ := newMultiRootProjectService(t, []types.ProjectsDirectoryEntry{{Path: missing, Enabled: true}})
-	require.NoError(t, db.Create(&database.Project{
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 		ID:     "offline",
 		Name:   "offline",
 		Path:   filepath.Join(missing, "offline"),
 		Status: ProjectStatusStopped,
-	}).Error)
+	}))
 
 	require.NoError(t, svc.SyncProjectsFromFileSystem(ctx))
 
-	var count int64
-	require.NoError(t, db.Model(&database.Project{}).Where("name = ?", "offline").Count(&count).Error)
+	count, err := db.CountProjects(ctx, database.CountProjectsParams{Names: database.IDs{"offline"}})
+	require.NoError(t, err)
 	assert.Equal(t, int64(1), count)
 	assert.DirNotExists(t, missing)
 }
@@ -6270,12 +6304,12 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 				Path:    tt.path,
 				Status:  ProjectStatusStopped,
 			}
-			require.NoError(t, db.Create(&database.Project{
+			require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{
 				ID:     proj.ID,
 				Name:   fmt.Sprintf("app-%d", i),
 				Path:   tt.path,
 				Status: ProjectStatusStopped,
-			}).Error)
+			}))
 
 			err := svc.EnsureProjectPathUnderRoot(t.Context(), proj)
 			if tt.wantErr != nil {
@@ -6286,8 +6320,8 @@ func TestProjectService_EnsureProjectPathUnderRoot_MultipleRoots(t *testing.T) {
 			}
 			assert.Equal(t, tt.path, proj.Path)
 
-			var stored database.Project
-			require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
+			stored, err := db.GetProject(t.Context(), proj.ID)
+			require.NoError(t, err)
 			assert.Equal(t, tt.path, stored.Path)
 		})
 	}
@@ -6344,7 +6378,7 @@ func TestProjectService_RenameStaysInProjectsDirectory(t *testing.T) {
 		Path:    projectPath,
 		Status:  ProjectStatusStopped,
 	}
-	require.NoError(t, db.Create(proj).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, proj))
 
 	projectRoot, err := svc.ProjectRootDirectory(t.Context(), proj.Path)
 	require.NoError(t, err)
@@ -6354,8 +6388,8 @@ func TestProjectService_RenameStaysInProjectsDirectory(t *testing.T) {
 	assert.Equal(t, filepath.Join(extra, "web"), proj.Path)
 	assert.DirExists(t, filepath.Join(extra, "web"))
 	assert.DirNotExists(t, filepath.Join(primary, "web"))
-	var stored database.Project
-	require.NoError(t, db.First(&stored, "id = ?", proj.ID).Error)
+	stored, err := db.GetProject(t.Context(), proj.ID)
+	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(extra, "web"), stored.Path)
 }
 
@@ -6440,7 +6474,7 @@ func TestProjectBundleRoundTripsSharedExternalVolume(t *testing.T) {
 		"services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - first:/first\n      - second:/second\n"+
 			"volumes:\n  first:\n    external: true\n    name: shared-data\n  second:\n    external: true\n    name: shared-data\n",
 	), 0o644))
-	require.NoError(t, db.Create(&database.Project{ID: "proj-demo", Name: "demo", DirName: new("demo"), Path: projectPath, Status: ProjectStatusStopped}).Error)
+	require.NoError(t, insertProject(t.Context(), db.Queries, nil, &database.Project{ID: "proj-demo", Name: "demo", DirName: new("demo"), Path: projectPath, Status: ProjectStatusStopped}))
 	var data strings.Builder
 	gzipWriter := gzip.NewWriter(&data)
 	tarWriter := tar.NewWriter(gzipWriter)

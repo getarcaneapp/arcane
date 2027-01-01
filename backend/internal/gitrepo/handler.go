@@ -155,7 +155,7 @@ func (h *GitRepositoryHandler) CreateRepository(ctx context.Context, input *Crea
 	}
 
 	h.repoService.queueSync(ctx)
-	return handlerutil.OK(toAPIRepository(repo)), nil
+	return handlerutil.OK(ToAPIRepository(repo)), nil
 }
 
 func (h *GitRepositoryHandler) GetRepository(ctx context.Context, input *GetGitRepositoryInput) (*handlerutil.Out[types.GitRepository], error) {
@@ -165,7 +165,7 @@ func (h *GitRepositoryHandler) GetRepository(ctx context.Context, input *GetGitR
 		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to retrieve git repository")
 	}
 
-	return handlerutil.OK(toAPIRepository(repo)), nil
+	return handlerutil.OK(ToAPIRepository(repo)), nil
 }
 
 func (h *GitRepositoryHandler) UpdateRepository(ctx context.Context, input *UpdateGitRepositoryInput) (*handlerutil.Out[types.GitRepository], error) {
@@ -193,7 +193,7 @@ func (h *GitRepositoryHandler) UpdateRepository(ctx context.Context, input *Upda
 	}
 
 	h.repoService.queueSync(ctx)
-	return handlerutil.OK(toAPIRepository(repo)), nil
+	return handlerutil.OK(ToAPIRepository(repo)), nil
 }
 
 func (h *GitRepositoryHandler) DeleteRepository(ctx context.Context, input *DeleteGitRepositoryInput) (*handlerutil.Out[types.MessageResponse], error) {

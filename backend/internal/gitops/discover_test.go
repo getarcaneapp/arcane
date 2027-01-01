@@ -2,10 +2,12 @@ package gitops
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -131,9 +133,27 @@ func TestGitOpsDiscover_Validation(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid discovery pattern")
 }
 
-func setupDiscoverTest(t *testing.T, files map[string]string) (*backupTestEnv, string, *goGit.Repository) {
+func newTestJobs(t *testing.T, scheduler types.DynamicScheduler) *entityjobs.Registry {
 	t.Helper()
 	ctx := t.Context()
+	runtime := francistest.New(t)
+	require.NoError(t, runtime.ConfigureIdentity("test-encryption-key-0123456789ab", "test-instance"))
+	admission := runs.NewAdmission(runtime.Service(), "test-discover")
+	require.NoError(t, admission.Register(runtime))
+	require.NoError(t, runtime.Start(ctx, ctx, nil))
+	<-runtime.Ready()
+	t.Cleanup(func() { _ = runtime.Stop(context.WithoutCancel(ctx)) })
+	return entityjobs.New(entityjobs.Config{
+		Lifecycle:      ctx,
+		Scheduler:      scheduler,
+		Admission:      admission,
+		JobPrefix:      entityjobs.GitOpsSyncJobPrefix,
+		AdmissionScope: gitOpsSyncAdmissionScope,
+	})
+}
+
+func setupDiscoverTest(t *testing.T, files map[string]string) (*backupTestEnv, string, *goGit.Repository) {
+	t.Helper()
 	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		p := strings.TrimPrefix(r.URL.Path, "/v1.41")
@@ -156,20 +176,7 @@ func setupDiscoverTest(t *testing.T, files map[string]string) (*backupTestEnv, s
 	t.Cleanup(dockerServer.Close)
 	t.Setenv("DOCKER_HOST", strings.Replace(dockerServer.URL, "http://", "tcp://", 1))
 	env := setupGitOpsBackupTestService(t)
-	runtime := francistest.New(t)
-	require.NoError(t, runtime.ConfigureIdentity("test-encryption-key-0123456789ab", "test-instance"))
-	admission := runs.NewAdmission(runtime.Service(), "test-discover")
-	require.NoError(t, admission.Register(runtime))
-	require.NoError(t, runtime.Start(ctx, ctx, nil))
-	<-runtime.Ready()
-	t.Cleanup(func() { _ = runtime.Stop(context.WithoutCancel(ctx)) })
-	env.service.jobs = entityjobs.New(entityjobs.Config{
-		Lifecycle:      ctx,
-		Scheduler:      &gitOpsSyncTestScheduler{},
-		Admission:      admission,
-		JobPrefix:      entityjobs.GitOpsSyncJobPrefix,
-		AdmissionScope: gitOpsSyncAdmissionScope,
-	})
+	env.service.jobs = newTestJobs(t, &gitOpsSyncTestScheduler{})
 
 	repoURL, repoDir, repo := initDiscoverTestRepo(t, files)
 	require.NoError(t, env.db.SaveGitRepository(t.Context(), database.SaveGitRepositoryParams{
@@ -207,7 +214,7 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 		AutoSync:      false,
 		SyncInterval:  60,
 	}
-	require.NoError(t, env.db.Create(manualSync).Error)
+	require.NoError(t, env.db.CreateGitOpsSync(t.Context(), database.CreateGitOpsSyncParams(manualSync.GitOpsSync)))
 
 	parent, err := env.service.CreateSync(ctx, "0", SyncUpdate{
 		Request: types.GitOpsSync{
@@ -250,8 +257,9 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, allCounts.DiscoverSyncs)
 
-	var children []projectInternal.GitOpsSync
-	require.NoError(t, env.db.Where("parent_sync_id = ?", parent.ID).Order("compose_path asc").Find(&children).Error)
+	children, err := env.db.ListDiscoveredGitOpsSyncs(ctx, &parent.ID)
+	require.NoError(t, err)
+	slices.SortFunc(children, func(a, b database.GitOpsSync) int { return strings.Compare(a.ComposePath, b.ComposePath) })
 	require.Len(t, children, 2)
 	assert.Equal(t, "app-a/compose.yaml", children[0].ComposePath)
 	assert.Equal(t, "app-a", children[0].ProjectName)
@@ -301,8 +309,8 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	assert.Contains(t, res.Message, "1 created")
 	assert.Contains(t, res.Message, "1 removed")
 
-	var appBProject database.Project
-	require.NoError(t, env.db.Where("id = ?", appBProjectID).First(&appBProject).Error)
+	appBProject, err := env.db.GetProject(t.Context(), appBProjectID)
+	require.NoError(t, err)
 	assert.Nil(t, appBProject.GitOpsManagedBy)
 
 	// Enable discoverPrune=true and remove app-c: both child sync and project are removed.
@@ -313,8 +321,11 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	var appCChild projectInternal.GitOpsSync
-	require.NoError(t, env.db.Where("parent_sync_id = ? AND compose_path = ?", parent.ID, "app-c/compose.yaml").First(&appCChild).Error)
+	appCChilds, err := env.db.ListDiscoveredGitOpsSyncs(ctx, &parent.ID)
+	require.NoError(t, err)
+	appCChildIndex := slices.IndexFunc(appCChilds, func(child database.GitOpsSync) bool { return child.ComposePath == "app-c/compose.yaml" })
+	require.NotEqual(t, -1, appCChildIndex)
+	appCChild := appCChilds[appCChildIndex]
 	appCProjectID := kit.FromPtr(appCChild.ProjectID)
 	require.NotEmpty(t, appCProjectID)
 
@@ -328,9 +339,8 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	assert.True(t, res.Success)
 	assert.Contains(t, res.Message, "1 removed")
 
-	var appCCount int64
-	require.NoError(t, env.db.Model(&database.Project{}).Where("id = ?", appCProjectID).Count(&appCCount).Error)
-	assert.Zero(t, appCCount)
+	_, err = env.db.GetProject(ctx, appCProjectID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	// Renaming a compose file keeps the project it already manages.
 	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
@@ -349,8 +359,11 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	}, nil, "add app-d")
 	_, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
 	require.NoError(t, err)
-	var appDChild projectInternal.GitOpsSync
-	require.NoError(t, env.db.Where("parent_sync_id = ? AND compose_path = ?", parent.ID, "app-d/compose.yaml").First(&appDChild).Error)
+	appDChilds, err := env.db.ListDiscoveredGitOpsSyncs(ctx, &parent.ID)
+	require.NoError(t, err)
+	appDChildIndex := slices.IndexFunc(appDChilds, func(child database.GitOpsSync) bool { return child.ComposePath == "app-d/compose.yaml" })
+	require.NotEqual(t, -1, appDChildIndex)
+	appDChild := appDChilds[appDChildIndex]
 	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{
 		Request:   types.GitOpsSync{DiscoverExclude: []string{"ignored-*", "app-d"}},
 		Submitted: map[string]bool{"discoverExclude": true},
@@ -360,8 +373,8 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	res, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
 	require.NoError(t, err)
 	assert.Contains(t, res.Message, "1 removed")
-	var appDProject database.Project
-	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(appDChild.ProjectID)).First(&appDProject).Error)
+	appDProject, err := env.db.GetProject(t.Context(), kit.FromPtr(appDChild.ProjectID))
+	require.NoError(t, err)
 	assert.Nil(t, appDProject.GitOpsManagedBy)
 }
 
@@ -403,8 +416,11 @@ func TestGitOpsDiscover_KeepsProjectsItDoesNotOwn(t *testing.T) {
 	}
 
 	// A discovered sync cannot be edited, so it cannot be pointed at something to prune.
-	var demo projectInternal.GitOpsSync
-	require.NoError(t, env.db.Where("parent_sync_id = ?", parent.ID).First(&demo).Error)
+	demos, err := env.db.ListDiscoveredGitOpsSyncs(ctx, &parent.ID)
+	require.NoError(t, err)
+	demoIndex := slices.IndexFunc(demos, func(child database.GitOpsSync) bool { return child.ComposePath == "demo/compose.yaml" })
+	require.NotEqual(t, -1, demoIndex)
+	demo := demos[demoIndex]
 	_, err = env.service.UpdateSync(ctx, "0", demo.ID, SyncUpdate{
 		Request: types.GitOpsSync{ComposePath: "gone/compose.yaml"}, Submitted: map[string]bool{"composePath": true}, Actor: types.SystemUser,
 	})
@@ -421,8 +437,8 @@ func TestGitOpsDiscover_KeepsProjectsItDoesNotOwn(t *testing.T) {
 	res, err := run(parent.ID)
 	require.NoError(t, err)
 	assert.Contains(t, res.Message, "1 removed")
-	var project database.Project
-	require.NoError(t, env.db.Where("id = ?", kit.FromPtr(demo.ProjectID)).First(&project).Error)
+	project, err := env.db.GetProject(t.Context(), kit.FromPtr(demo.ProjectID))
+	require.NoError(t, err)
 	assert.Nil(t, project.GitOpsManagedBy)
 	assert.FileExists(t, filepath.Join(project.Path, "compose.yaml"))
 }

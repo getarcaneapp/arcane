@@ -1132,6 +1132,19 @@ func (q *Queries) ListVisibleEnvironments(ctx context.Context) ([]Environment, e
 	return items, nil
 }
 
+const lockEnvironmentGitOpsProjects = `-- name: LockEnvironmentGitOpsProjects :exec
+SELECT id FROM projects
+WHERE gitops_managed_by IN (SELECT gitops_syncs.id FROM gitops_syncs WHERE gitops_syncs.environment_id = $1)
+  OR projects.id IN (SELECT gitops_syncs.project_id FROM gitops_syncs WHERE gitops_syncs.environment_id = $1)
+ORDER BY id
+FOR UPDATE
+`
+
+func (q *Queries) LockEnvironmentGitOpsProjects(ctx context.Context, environmentID string) error {
+	_, err := q.db.ExecContext(ctx, lockEnvironmentGitOpsProjects, environmentID)
+	return err
+}
+
 const lockEnvironmentProviders = `-- name: LockEnvironmentProviders :exec
 SELECT id FROM providers
 WHERE all_environments = FALSE AND id IN (SELECT provider_id FROM provider_environments WHERE provider_environments.environment_id = $1)

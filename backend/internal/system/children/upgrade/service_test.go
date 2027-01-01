@@ -236,7 +236,7 @@ func TestResolveSelfUpgradeTargetImage(t *testing.T) {
 				for name, content := range tt.files {
 					require.NoError(t, os.WriteFile(filepath.Join(projectPath, name), []byte(content), 0o600))
 				}
-				require.NoError(t, db.Create(&database.Project{ID: "project-arcane", Name: "arcane", Path: projectPath}).Error)
+				require.NoError(t, db.CreateProject(t.Context(), database.CreateProjectParams{ID: "project-arcane", Name: "arcane", Path: projectPath}))
 			}
 			svc := NewService(ServiceParams{
 				DB: db,
