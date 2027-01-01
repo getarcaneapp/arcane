@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-openapi/testify/v2/assert"
@@ -191,11 +192,14 @@ func TestPullUpgradeImageReusesManagerPull(t *testing.T) {
 		selected = "registry.example.com/private/manager:latest"
 		frozen   = "registry.example.com/private/manager@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	)
+	var tagged atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/images/create"):
 			http.Error(w, "pull access denied", http.StatusNotFound)
-		case strings.HasSuffix(r.URL.Path, "/tag"):
+		case strings.HasSuffix(r.URL.Path, "/images/"+frozen+"/tag"):
+			assert.Equal(t, selected, r.URL.Query().Get("repo")+":"+r.URL.Query().Get("tag"))
+			tagged.Store(true)
 			w.WriteHeader(http.StatusCreated)
 		default:
 			w.Header().Set("Content-Type", "application/json")
@@ -212,10 +216,13 @@ func TestPullUpgradeImageReusesManagerPull(t *testing.T) {
 	t.Cleanup(func() { _ = dockerClient.Close() })
 
 	for _, imageToPull := range []string{selected, frozen} {
-		t.Setenv(selfcontainer.UpgradeImagePulledEnv, "")
+		t.Setenv(selfcontainer.UpgradeImageIDEnv, "")
 		require.ErrorContains(t, pullUpgradeImage(t.Context(), dockerClient, imageToPull, selected), "pull access denied")
 
-		t.Setenv(selfcontainer.UpgradeImagePulledEnv, "true")
+		require.False(t, tagged.Load())
+
+		t.Setenv(selfcontainer.UpgradeImageIDEnv, "sha256:local")
 		require.NoError(t, pullUpgradeImage(t.Context(), dockerClient, imageToPull, selected))
+		require.Equal(t, imageToPull == frozen, tagged.Load())
 	}
 }

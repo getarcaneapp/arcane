@@ -118,12 +118,15 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	imageToPull := cmp.Or(strings.TrimSpace(pullImageRef), newImage)
 
 	if pullErr := pullUpgradeImage(ctx, dockerClient, imageToPull, newImage); pullErr != nil {
-		return fmt.Errorf("failed to pull image: %w", pullErr)
+		return fmt.Errorf("failed to prepare image: %w", pullErr)
 	}
 
 	same, pulledID := pulledImageAlreadyRunning(ctx, dockerClient, imageToPull, targetContainer.Image)
 	if pulledID == "" {
 		return fmt.Errorf("could not resolve pulled image %s; refusing to recreate", imageToPull)
+	}
+	if managerImageID := os.Getenv(selfcontainer.UpgradeImageIDEnv); managerImageID != "" && pulledID != managerImageID {
+		return fmt.Errorf("image %s resolves to %s, expected %s; refusing to recreate", imageToPull, pulledID, managerImageID)
 	}
 	if same && targetContainer.Config != nil && strings.TrimSpace(targetContainer.Config.Image) == newImage {
 		slog.InfoContext(ctx, "Image unchanged after pull; already up to date, skipping recreate",
@@ -393,12 +396,15 @@ func inferImageNameFromDocker(ctx context.Context, dockerClient *mobyClient.Clie
 
 func pullUpgradeImage(ctx context.Context, dockerClient *mobyClient.Client, imageToPull, newImage string) error {
 	pull := func(ctx context.Context) error {
-		if pulled, _ := kit.ParseBool(os.Getenv(selfcontainer.UpgradeImagePulledEnv)); pulled {
+		if os.Getenv(selfcontainer.UpgradeImageIDEnv) != "" {
 			slog.InfoContext(ctx, "Using the image Arcane already pulled", "image", imageToPull)
 			return nil
 		}
 		slog.InfoContext(ctx, "Pulling new image", "image", imageToPull)
-		return errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, mobyClient.ImagePullOptions{}, os.Stdout))
+		if err := errors.Join(imageref.Pull(ctx, dockerClient, imageToPull, mobyClient.ImagePullOptions{}, os.Stdout)); err != nil {
+			return fmt.Errorf("failed to pull image: %w", err)
+		}
+		return nil
 	}
 	if imageToPull == newImage {
 		return pull(ctx)

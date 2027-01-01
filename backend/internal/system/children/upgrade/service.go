@@ -481,6 +481,13 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		return "", fmt.Errorf("pull upgrader image: %w", pullErr)
 	}
 	slog.InfoContext(ctx, "Upgrader image pulled successfully", "image", prepared.pullImage)
+	// Another pull can move the tag before the upgrader runs, so hand over the image ID.
+	pulled, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ImageInspectResult, error) {
+		return cli.ImageInspect(ctx, prepared.pullImage)
+	})
+	if err != nil {
+		return "", fmt.Errorf("inspect upgrader image: %w", err)
+	}
 	if prepared.saveCompose != nil {
 		prepared.saveCompose(ctx)
 	}
@@ -513,7 +520,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 		return "", fmt.Errorf("resolve upgrader docker runtime: %w", err)
 	}
 	// The upgrader has no registry credentials, so it must reuse the image pulled above.
-	containerEnv = append(containerEnv, selfcontainer.UpgradeImagePulledEnv+"=true")
+	containerEnv = append(containerEnv, selfcontainer.UpgradeImageIDEnv+"="+pulled.ID)
 
 	upgradeCmd := []string{prepared.binaryPath, "upgrade", "--container", prepared.containerName}
 	if prepared.targetImage != "" {
@@ -538,7 +545,7 @@ func (s *Service) runPreparedUpgrade(ctx context.Context, prepared *preparedUpgr
 	resp, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.ContainerCreateResult, error) {
 		return cli.ContainerCreate(ctx, mobyClient.ContainerCreateOptions{
 			Config: &mobyContainer.Config{
-				Image: prepared.pullImage,
+				Image: pulled.ID,
 				Cmd:   upgradeCmd,
 				// Root for the Docker socket; Windows images already run as ContainerAdministrator.
 				User: kit.Ternary(strings.EqualFold(prepared.current.Platform, "windows"), "", "0:0"),
