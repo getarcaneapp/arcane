@@ -803,6 +803,22 @@ type VulnerabilityScan struct {
 	ItemsIndexed    bool
 }
 
+type VulnerabilityScanItem struct {
+	ID               int64
+	ImageID          string
+	VulnerabilityID  string
+	PkgName          string
+	InstalledVersion string
+	FixedVersion     string
+	Severity         string
+	SeverityRank     int
+	PkgClass         string
+	PkgType          string
+	Title            string
+	Details          *string
+	CVSSScore        *float64
+}
+
 type Webhook struct {
 	ID              string
 	Name            string

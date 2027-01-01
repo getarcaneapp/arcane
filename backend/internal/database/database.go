@@ -396,10 +396,10 @@ func isConstraintError(db *gorm.DB, err, target error) bool {
 	return ok && errors.Is(translator.Translate(err), target)
 }
 
-func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error) error {
+func (db *DB) InTx(ctx context.Context, fn func(tx *Queries) error, options ...*sql.TxOptions) error {
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(New(tx.Statement.ConnPool))
-	})
+	}, options...)
 }
 
 func (db *DB) Close() error {
