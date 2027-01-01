@@ -20,6 +20,7 @@ import (
 	mobyMount "github.com/moby/moby/api/types/mount"
 	mobyClient "github.com/moby/moby/client"
 
+	kit "kit.getarcane.app"
 	"kit.getarcane.app/sys/crypto"
 	"kit.getarcane.app/updater"
 
@@ -34,6 +35,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
 	versionInternal "getarcane.dev/arcane/v3/internal/version"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -81,39 +83,41 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 	earlierStatus := `{"State":"paused","StartedAt":"2026-01-01T00:00:00Z","Message":"earlier update"}`
 	tests := []struct {
 		name           string
-		info           string
+		role           string
 		registryDigest string
 		updateStatus   string
 		wantErr        string
 		wantUpdate     string
 		agentEnabled   bool
+		wantAvailable  bool
 	}{
-		{name: "worker node refuses", info: `{"Swarm":{"LocalNodeState":"active"}}`, wantErr: "docker service update"},
+		{name: "worker node refuses", role: "worker", wantErr: "docker service update"},
 		{
 			name:           "unchanged digest is up to date",
-			info:           `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
+			role:           "manager",
 			registryDigest: strings.TrimPrefix(oldImage, image+"@"),
-			updateStatus:   earlierStatus,
-			wantUpdate:     oldImage,
+			wantAvailable:  true,
 		},
 		{
-			name:    "unresolvable image leaves the service alone",
-			info:    `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
-			wantErr: "could not resolve " + image,
+			name:          "unresolvable image leaves the service alone",
+			role:          "manager",
+			wantErr:       "could not resolve " + image,
+			wantAvailable: true,
 		},
 		{
 			name:         "agent without the Swarm permission is refused",
-			info:         `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
+			role:         "manager",
 			wantErr:      authz.PermSwarmServicesUpdate,
 			agentEnabled: true,
 		},
 		{
 			name:           "new digest that Swarm rolls back fails",
-			info:           `{"Swarm":{"LocalNodeState":"active","ControlAvailable":true}}`,
+			role:           "manager",
 			registryDigest: newDigest,
 			updateStatus:   `{"State":"rollback_completed","StartedAt":"2026-01-02T00:00:00Z","Message":"rollback completed"}`,
 			wantErr:        "rollback_completed",
 			wantUpdate:     image + "@" + newDigest,
+			wantAvailable:  true,
 		},
 	}
 	for _, tt := range tests {
@@ -133,13 +137,15 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 					}
 					updated, updateStatus = spec.TaskTemplate.ContainerSpec.Image, tt.updateStatus
 					_, _ = io.WriteString(w, "{}")
+				case strings.HasSuffix(r.URL.Path, "/_ping"):
+					w.Header().Set("Swarm", "active/"+tt.role)
 				case r.Method != http.MethodGet:
 					t.Errorf("unexpected Docker request: %s %s", r.Method, r.URL)
 					w.WriteHeader(http.StatusMethodNotAllowed)
 				case strings.HasSuffix(r.URL.Path, "/containers/json"):
 					_, _ = io.WriteString(w, "[]")
 				case strings.HasSuffix(r.URL.Path, "/info"):
-					_, _ = io.WriteString(w, tt.info)
+					_, _ = io.WriteString(w, "{}")
 				case strings.HasSuffix(r.URL.Path, "/distribution/"+image+"/json"):
 					if tt.registryDigest == "" {
 						w.WriteHeader(http.StatusInternalServerError)
@@ -170,15 +176,20 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, settings.Stop(context.WithoutCancel(t.Context()))) })
 			require.NoError(t, settings.UpdateSetting(t.Context(), "updateCheckEnabled", "false"))
 			dockerService := newSettingsDockerService(t, client)
+			registryService := registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{
+				DB:           db,
+				DockerClient: func(context.Context) (registryInternal.RegistryDaemonClient, error) { return client, nil },
+			})
 			s := NewService(ServiceParams{
 				AgentEnabled:    tt.agentEnabled,
 				DockerService:   dockerService,
 				VersionService:  versionInternal.NewVersionService(versionInternal.VersionServiceParams{AppVersion: "v1.0.0", DockerService: dockerService, SettingsService: settings}),
 				EventService:    eventInternal.NewEventService(db, &config.Config{}, nil),
-				RegistryService: registryInternal.NewContainerRegistryService(registryInternal.ContainerRegistryServiceParams{DB: db}),
+				RegistryService: registryService,
+				SwarmService:    swarmInternal.NewSwarmService(swarmInternal.SwarmServiceParams{DockerService: dockerService, RegistryService: registryService}),
 			})
 
-			available, err := s.CanUpgrade(t.Context())
+			available, err := s.CanUpgrade(t.Context(), types.LocalDockerEnvironmentID)
 			permissions := authz.NewPermissionSet()
 			permissions.AddGlobal(authz.PermSystemUpgrade)
 			triggerCtx := context.WithValue(t.Context(), middleware.ContextKeyUserPermissions, permissions)
@@ -190,14 +201,14 @@ func TestSwarmSelfUpgrade(t *testing.T) {
 			} else {
 				require.ErrorContains(t, triggerErr, tt.wantErr)
 			}
-			if !strings.Contains(tt.info, "ControlAvailable") {
-				require.False(t, available)
-				require.ErrorIs(t, err, common.ErrConflict)
-				require.ErrorIs(t, triggerErr, common.ErrConflict)
+			require.Equal(t, tt.wantAvailable, available)
+			if tt.wantAvailable {
+				require.NoError(t, err)
 				return
 			}
-			require.NoError(t, err)
-			require.True(t, available)
+			wantKind := kit.Ternary(tt.agentEnabled, common.ErrForbidden, common.ErrConflict)
+			require.ErrorIs(t, err, wantKind)
+			require.ErrorIs(t, triggerErr, wantKind)
 		})
 	}
 }

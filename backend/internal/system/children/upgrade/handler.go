@@ -17,7 +17,6 @@ import (
 	"getarcane.dev/arcane/v3/internal/common"
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
-	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	"getarcane.dev/arcane/v3/internal/middleware"
 	"getarcane.dev/arcane/v3/pkg/activity"
 	"getarcane.dev/arcane/v3/pkg/authz"
@@ -64,14 +63,7 @@ func (h *Handler) CheckUpgradeAvailable(ctx context.Context, input *types.Enviro
 		}
 		return &CheckUpgradeOutput{Body: body}, nil
 	}
-	if !h.cfg.AgentEnabled && input.EnvironmentID != environmentInternal.LocalEnvironmentID {
-		body, err := h.service.CheckAgentUpgrade(ctx, input.EnvironmentID)
-		if err != nil {
-			return nil, handlerutil.TranslateRemoteProxyError(err)
-		}
-		return &CheckUpgradeOutput{Body: body}, nil
-	}
-	canUpgrade, err := h.service.CanUpgrade(ctx)
+	canUpgrade, err := h.service.CanUpgrade(ctx, input.EnvironmentID)
 	if err != nil {
 		slog.DebugContext(ctx, "System upgrade check failed", "error", err)
 		return &CheckUpgradeOutput{
@@ -87,7 +79,7 @@ func (h *Handler) CheckUpgradeAvailable(ctx context.Context, input *types.Enviro
 		Body: types.UpgradeCheckResult{
 			CanUpgrade: canUpgrade,
 			Error:      false,
-			Message:    upgradeAvailableMessage,
+			Message:    "System can be upgraded",
 		},
 	}, nil
 }
@@ -104,13 +96,10 @@ func (h *Handler) TriggerUpgrade(ctx context.Context, input *TriggerUpgradeInput
 	upToDate := h.service.versionService.GetAppVersionInfo(ctx, false).AlreadyOnNewest()
 
 	targetVersion := kit.FromPtr(input.Body).TargetVersion
-	if !h.cfg.AgentEnabled && input.EnvironmentID != environmentInternal.LocalEnvironmentID {
-		upToDate, err = h.service.TriggerAgentUpgrade(ctx, *user, input.EnvironmentID, targetVersion)
-	} else {
+	if input.EnvironmentID == types.LocalDockerEnvironmentID {
 		err = h.service.TriggerUpgradeAsync(activity.ActivityRuntimeContext(ctx, h.appCtx), *user, targetVersion)
-	}
-	if agentErr, ok := errors.AsType[huma.StatusError](err); ok {
-		return nil, agentErr
+	} else {
+		upToDate, err = false, h.service.TriggerAgentUpgrade(ctx, *user, input.EnvironmentID, targetVersion)
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "System upgrade failed", "error", err, "user", user.Username)
@@ -192,8 +181,8 @@ func (h *Handler) GetCurrentUpgradeJob(ctx context.Context, input *types.Environ
 
 func (h *Handler) StreamUpgradeProgress(ctx context.Context, input *types.EnvironmentInput, send sse.Sender) {
 	deliver := func(event types.UpgradeProgressEvent) bool { return send.Data(event) == nil }
-	if !h.cfg.AgentEnabled && input.EnvironmentID != environmentInternal.LocalEnvironmentID {
-		h.service.StreamAgentRollout(ctx, input.EnvironmentID, deliver)
+	if input.EnvironmentID != types.LocalDockerEnvironmentID {
+		h.service.StreamAgentProgress(ctx, input.EnvironmentID, deliver)
 		return
 	}
 	h.service.StreamProgress(ctx, deliver)

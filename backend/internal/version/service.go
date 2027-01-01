@@ -51,12 +51,12 @@ type (
 	}
 
 	currentImageInfo struct {
-		Tag            string
-		Digest         string
-		ImageRef       string
-		ImageID        string
-		SwarmServiceID string
-		DigestPinned   bool
+		Tag          string
+		Digest       string
+		ImageRef     string
+		ImageID      string
+		ServiceID    string
+		DigestPinned bool
 	}
 
 	VersionService struct {
@@ -408,7 +408,7 @@ func (s *VersionService) GetAppVersionInfo(ctx context.Context, releaseNotes boo
 		CurrentTag:       current.Tag,
 		CurrentDigest:    current.Digest,
 		DigestPinned:     current.DigestPinned,
-		SwarmServiceID:   current.SwarmServiceID,
+		SwarmServiceID:   current.ServiceID,
 		DisplayVersion:   kit.Ternary(isSemver, "v"+displayVersion, displayVersion),
 		Revision:         s.revision,
 		ShortRevision:    config.ShortRevision(),
@@ -510,7 +510,7 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 	}
 	containerConfig := kit.FromPtr(inspectResult.Container.Config)
 	configImage := containerConfig.Image
-	swarmServiceID, _ := labels.Lookup(containerConfig.Labels, labels.LabelSwarmServiceID)
+	serviceID, _ := labels.Lookup(containerConfig.Labels, labels.LabelSwarmServiceID)
 
 	// The tag comes from the user-specified config image; the repository falls back to it too.
 	tag, imageRef := "latest", configImage
@@ -523,11 +523,11 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 	}
 	_, digestPinned := named.(reference.Digested)
 	base := currentImageInfo{
-		Tag:            tag,
-		ImageRef:       imageRef,
-		ImageID:        inspectResult.Container.Image,
-		SwarmServiceID: swarmServiceID,
-		DigestPinned:   digestPinned,
+		Tag:          tag,
+		ImageRef:     imageRef,
+		ImageID:      inspectResult.Container.Image,
+		ServiceID:    serviceID,
+		DigestPinned: digestPinned,
 	}
 
 	if base.ImageID == "" {
@@ -546,12 +546,12 @@ func (s *VersionService) detectCurrentImageInfo(ctx context.Context) (detected c
 		}
 		if digested, ok := repoNamed.(reference.Digested); ok {
 			return currentImageInfo{
-				Tag:            base.Tag,
-				Digest:         string(digested.Digest()),
-				ImageRef:       repoNamed.Name(),
-				ImageID:        base.ImageID,
-				SwarmServiceID: base.SwarmServiceID,
-				DigestPinned:   base.DigestPinned,
+				Tag:          base.Tag,
+				Digest:       string(digested.Digest()),
+				ImageRef:     repoNamed.Name(),
+				ImageID:      base.ImageID,
+				ServiceID:    base.ServiceID,
+				DigestPinned: base.DigestPinned,
 			}
 		}
 	}

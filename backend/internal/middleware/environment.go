@@ -40,10 +40,10 @@ type (
 		registry      *agent.TunnelRegistry
 		matcher       *authz.PermissionMatcher
 		// checkOrigin is the local WebSocket Origin validator, so proxied upgrades cannot ride a cross-origin session.
-		checkOrigin         func(*http.Request) bool
-		followsAgentRollout func(ctx context.Context, envID string) bool
-		localID             string
-		paramName           string
+		checkOrigin func(*http.Request) bool
+		ownsUpgrade func(ctx context.Context, envID string) bool
+		localID     string
+		paramName   string
 	}
 
 	proxyRoute struct {
@@ -61,10 +61,9 @@ type (
 		Matcher       *authz.PermissionMatcher
 		Registry      *agent.TunnelRegistry
 		CheckOrigin   func(*http.Request) bool
-		// FollowsAgentRollout reports whether the manager streams this agent's upgrade progress itself.
-		FollowsAgentRollout func(ctx context.Context, envID string) bool
-		LocalID             string
-		ParamName           string
+		OwnsUpgrade   func(ctx context.Context, envID string) bool
+		LocalID       string
+		ParamName     string
 	}
 )
 
@@ -86,15 +85,15 @@ var managementEndpointSet = map[string]struct{}{
 
 func NewEnvironmentProxyMiddleware(cfg EnvironmentProxyConfig) echo.MiddlewareFunc {
 	m := &EnvironmentMiddleware{
-		localID:             cfg.LocalID,
-		paramName:           cfg.ParamName,
-		resolver:            cfg.Resolver,
-		authValidator:       cfg.AuthValidator,
-		sessionCheck:        cfg.SessionCheck,
-		registry:            cfg.Registry,
-		matcher:             cfg.Matcher,
-		checkOrigin:         cfg.CheckOrigin,
-		followsAgentRollout: cfg.FollowsAgentRollout,
+		localID:       cfg.LocalID,
+		paramName:     cfg.ParamName,
+		resolver:      cfg.Resolver,
+		authValidator: cfg.AuthValidator,
+		sessionCheck:  cfg.SessionCheck,
+		registry:      cfg.Registry,
+		matcher:       cfg.Matcher,
+		checkOrigin:   cfg.CheckOrigin,
+		ownsUpgrade:   cfg.OwnsUpgrade,
 	}
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -160,7 +159,8 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	if !allowed {
 		return writeProxyError(c, status, message)
 	}
-	if req.Method == http.MethodGet && suffix == "/system/upgrade/progress" && m.followsAgentRollout != nil && m.followsAgentRollout(ctx, envID) {
+	// An agent cannot report on the Swarm rollout that replaces it.
+	if strings.HasPrefix(suffix, "/system/upgrade") && m.ownsUpgrade != nil && m.ownsUpgrade(ctx, envID) {
 		return next(c)
 	}
 
@@ -406,7 +406,7 @@ func IsManagerLocalPath(method, suffix string) bool {
 	switch method + " " + suffix {
 	case "POST /swarm/init", "POST /swarm/join", "POST /swarm/leave",
 		"GET /events", "GET /swarm/join/candidates", "GET /swarm/nodes", "POST /swarm/join/agents", "POST /swarm/nodes/agents/reconcile",
-		"GET /system/upgrade/check", "POST /system/upgrade", "POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
+		"POST /system/upgrade/jobs", "GET /system/upgrade/jobs/current", "POST /tunnel/restart":
 		return true
 	}
 

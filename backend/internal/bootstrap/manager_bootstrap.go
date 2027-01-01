@@ -234,15 +234,15 @@ func newRouter(p RouterParams) *echo.Echo {
 	permissionMatcher := authz.NewPermissionMatcher()
 
 	envProxyMiddleware := middleware.NewEnvironmentProxyMiddleware(middleware.EnvironmentProxyConfig{
-		LocalID:             types.LocalDockerEnvironmentID,
-		ParamName:           "id",
-		Resolver:            envResolver,
-		AuthValidator:       createAuthValidator(p.HandlerDeps, p.ManagerDeps),
-		SessionCheck:        p.HandlerDeps.AuthService.CheckSessionActive,
-		Matcher:             permissionMatcher,
-		Registry:            p.TunnelRegistry,
-		CheckOrigin:         httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
-		FollowsAgentRollout: p.HandlerDeps.System.Service().FollowsAgentRollout,
+		LocalID:       types.LocalDockerEnvironmentID,
+		ParamName:     "id",
+		Resolver:      envResolver,
+		AuthValidator: createAuthValidator(p.HandlerDeps, p.ManagerDeps),
+		SessionCheck:  p.HandlerDeps.AuthService.CheckSessionActive,
+		Matcher:       permissionMatcher,
+		Registry:      p.TunnelRegistry,
+		CheckOrigin:   httpx.ValidateWebSocketOrigin(p.Config.GetAppURL()),
+		OwnsUpgrade:   p.HandlerDeps.System.Service().ManagesAgentUpgrade,
 	})
 	apiGroup.Use(middleware.NewEnvironmentScopeMiddleware(func(ctx context.Context, id string) (types.EnvironmentRef, error) {
 		env, err := p.HandlerDeps.EnvironmentService.GetEnvironmentByIDCached(ctx, id)
