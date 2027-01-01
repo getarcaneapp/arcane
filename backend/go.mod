@@ -13,12 +13,12 @@ require (
 	getarcane.dev/types/v3 v3.0.0
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/authelia/otp v1.0.4
-	github.com/aws/aws-sdk-go-v2 v1.51.4
-	github.com/aws/aws-sdk-go-v2/config v1.34.5
-	github.com/aws/aws-sdk-go-v2/credentials v1.22.5
-	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.5
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.5
-	github.com/aws/smithy-go v1.33.1
+	github.com/aws/aws-sdk-go-v2 v1.51.5
+	github.com/aws/aws-sdk-go-v2/config v1.34.6
+	github.com/aws/aws-sdk-go-v2/credentials v1.22.6
+	github.com/aws/aws-sdk-go-v2/service/ecr v1.72.6
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.6
+	github.com/aws/smithy-go v1.34.0
 	github.com/cenkalti/backoff/v7 v7.1.5
 	github.com/coder/websocket v1.8.17
 	github.com/compose-spec/compose-go/v2 v2.18.0
@@ -48,7 +48,7 @@ require (
 	github.com/labstack/echo-otel/v5 v5.0.0
 	github.com/labstack/echo/v5 v5.5.0
 	github.com/lestrrat-go/httprc/v3 v3.0.7
-	github.com/lestrrat-go/jwx/v4 v4.9.0
+	github.com/lestrrat-go/jwx/v4 v4.10.0
 	github.com/lmittmann/tint v1.2.1
 	github.com/moby/buildkit v0.35.2
 	github.com/moby/moby/api v1.57.1
@@ -62,7 +62,7 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/samber/slog-echo/v2 v2.2.0
-	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/shirou/gopsutil/v4 v4.26.12
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/subosito/gotenv v1.6.0
@@ -109,18 +109,18 @@ require (
 	github.com/acarl005/stripansi v0.0.0-20180116102854-5a71ef0e047d // indirect
 	github.com/alphadose/haxmap v1.4.1 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.4 // indirect
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.22 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.22 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.22 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.23 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.23 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.23 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.34 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.23 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.22 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.4 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.16.5 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.41.5 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.5 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sts v1.57.5 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.24 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.23 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.5 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.16.6 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.41.6 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.6 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.57.6 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.1.0 // indirect
 	github.com/brunoga/deep v1.3.1 // indirect
