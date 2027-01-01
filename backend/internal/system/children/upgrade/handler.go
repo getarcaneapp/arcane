@@ -93,13 +93,14 @@ func (h *Handler) TriggerUpgrade(ctx context.Context, input *TriggerUpgradeInput
 	slog.InfoContext(ctx, "System upgrade triggered", "user", user.Username, "userId", user.ID)
 
 	// Resolved before triggering, while the version check still describes the running container.
-	upToDate := h.service.versionService.GetAppVersionInfo(ctx, false).AlreadyOnNewest()
+	isLocal := input.EnvironmentID == types.LocalDockerEnvironmentID
+	upToDate := isLocal && h.service.versionService.GetAppVersionInfo(ctx, false).AlreadyOnNewest()
 
 	targetVersion := kit.FromPtr(input.Body).TargetVersion
-	if input.EnvironmentID == types.LocalDockerEnvironmentID {
+	if isLocal {
 		err = h.service.TriggerUpgradeAsync(activity.ActivityRuntimeContext(ctx, h.appCtx), *user, targetVersion)
 	} else {
-		upToDate, err = false, h.service.TriggerAgentUpgrade(ctx, *user, input.EnvironmentID, targetVersion)
+		err = h.service.TriggerAgentUpgrade(ctx, *user, input.EnvironmentID, targetVersion)
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "System upgrade failed", "error", err, "user", user.Username)

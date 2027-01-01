@@ -309,7 +309,10 @@ func (s *Service) TriggerUpgradeAsync(ctx context.Context, user types.Actor, tar
 		return err
 	}
 	localSettings := s.settingsService.GetSettingsConfig()
-	runTimeout := timeouts.GetDuration(localSettings.DockerImagePullTimeout.AsInt(), timeouts.DefaultDockerImagePull) + time.Minute
+	runTimeout := max(
+		timeouts.GetDuration(localSettings.DockerImagePullTimeout.AsInt(), timeouts.DefaultDockerImagePull),
+		kit.Ternary(prepared.service == nil, 0, upgradeJobManagerWatchTimeout),
+	) + time.Minute
 	runCtx, cancel := context.WithTimeout(activity.ActivityRuntimeContext(ctx, nil), runTimeout)
 	go func() {
 		defer cancel()
@@ -408,7 +411,7 @@ func (s *Service) prepareUpgrade(ctx context.Context, user types.Actor, target u
 			return nil, serviceErr
 		}
 		// Swarm pins the tag to a digest; only the bare tag resolves to a newer image.
-		service, currentImage = &inspected, swarm.TagOnlyImage(config.Image)
+		service, currentImage = &inspected, swarm.TagOnlyImage(kit.FromPtr(inspected.Spec.TaskTemplate.ContainerSpec).Image)
 	}
 	if unit := types.QuadletUnit(config.Labels); unit != "" {
 		return nil, fmt.Errorf("systemd unit %s: %w", unit, common.ErrContainerQuadletManaged)
@@ -496,25 +499,45 @@ func (s *Service) upgradableSwarmService(ctx context.Context, containerLabels ma
 }
 
 // Swarm stops healthy tasks even when it cannot pull the new image, so the image is resolved before the service changes.
+// The nodes only get the credential that the update sends, so the check uses the same one.
 func (s *Service) pinSwarmImage(ctx context.Context, targetImage, pullImage string) (reference.Canonical, error) {
-	target, targetErr := reference.ParseNormalizedNamed(targetImage)
-	pull, pullErr := reference.ParseNormalizedNamed(pullImage)
-	if err := errors.Join(targetErr, pullErr); err != nil {
+	target, err := reference.ParseNormalizedNamed(targetImage)
+	if err != nil {
 		return nil, fmt.Errorf("parse Swarm service image: %w", err)
 	}
-	if frozen, ok := pull.(reference.Digested); ok {
-		return reference.WithDigest(reference.TagNameOnly(target), frozen.Digest())
+	registryAuth, err := s.registryService.GetRegistryAuthForImage(ctx, targetImage)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve registry credentials: %w", err)
 	}
-	resolved, err := s.registryService.ImageDigest(registryInternal.WithFreshImageDigests(ctx), targetImage)
+	resolved, err := s.dockerService.Call(ctx, dockerInternal.TimeoutSwarm, func(ctx context.Context, cli *mobyClient.Client) (mobyClient.DistributionInspectResult, error) {
+		return cli.DistributionInspect(ctx, pullImage, mobyClient.DistributionInspectOptions{EncodedRegistryAuth: registryAuth})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("could not resolve %s in its registry, so the Swarm service was not changed: %w", targetImage, err)
 	}
-	return reference.WithDigest(reference.TagNameOnly(target), digest.Digest(resolved))
+	return reference.WithDigest(reference.TagNameOnly(target), resolved.Descriptor.Digest)
 }
 
 // An earlier rollout may have stopped before it reached this task, so the service and the task must both be on the image.
 func swarmTaskOnImage(service mobySwarm.Service, image reference.Canonical, runningDigest string) bool {
-	return runningDigest == image.Digest().String() && strings.HasSuffix(kit.FromPtr(service.Spec.TaskTemplate.ContainerSpec).Image, "@"+runningDigest)
+	return runningDigest == image.Digest().String() && swarmServiceOnImage(service, image)
+}
+
+func swarmServiceOnImage(service mobySwarm.Service, image reference.Canonical) bool {
+	return strings.HasSuffix(kit.FromPtr(service.Spec.TaskTemplate.ContainerSpec).Image, "@"+image.Digest().String())
+}
+
+func (s *Service) rollOutSwarmImage(ctx context.Context, service mobySwarm.Service, image reference.Canonical) error {
+	state := kit.FromPtr(service.UpdateStatus).State
+	switch {
+	case swarmServiceOnImage(service, image) && (state == "" || state == mobySwarm.UpdateStateUpdating):
+		// Already rolling out: a second update would make the new image its own rollback target.
+		return nil
+	case state == mobySwarm.UpdateStateUpdating, state == mobySwarm.UpdateStateRollbackStarted:
+		return common.Classify(common.ErrUpgradeInProgress, fmt.Errorf("swarm service %s is already being updated", service.Spec.Name))
+	}
+	_, err := s.swarmService.UpdateServiceImage(ctx, service, reference.FamiliarString(image))
+	return err
 }
 
 func (s *Service) updateSwarmService(ctx context.Context, prepared *preparedUpgrade) (string, error) {
@@ -529,8 +552,8 @@ func (s *Service) updateSwarmService(ctx context.Context, prepared *preparedUpgr
 		s.progress.finish("")
 		return "", nil
 	}
-	if _, err = s.swarmService.UpdateServiceImage(ctx, service, reference.FamiliarString(image)); err != nil {
-		return "", err
+	if rolloutErr := s.rollOutSwarmImage(ctx, service, image); rolloutErr != nil {
+		return "", rolloutErr
 	}
 	s.progress.emit(types.UpgradeProgressEventStage, pullPercentCeiling, UpgradeStageUpgrading)
 	err = s.followRollout(ctx, service.ID, upgradeJobManagerWatchTimeout, func(line string) {
@@ -541,6 +564,9 @@ func (s *Service) updateSwarmService(ctx context.Context, prepared *preparedUpgr
 		select {
 		case <-ctx.Done():
 		case <-time.After(upgradeJobManagerNoRestartGrace):
+			if service.ID == s.versionService.GetAppVersionInfo(ctx, false).SwarmServiceID {
+				err = errors.New("the Swarm service update ended, but Arcane was not replaced")
+			}
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -883,7 +909,12 @@ func (s *Service) agentVersion(ctx context.Context, environmentID string) (info 
 }
 
 func (s *Service) ManagesAgentUpgrade(ctx context.Context, environmentID string) bool {
-	info, _ := s.agentVersion(ctx, environmentID)
+	info, err := s.agentVersion(ctx, environmentID)
+	if err != nil {
+		// An agent that is being replaced cannot answer, but its upgrade job can.
+		job, jobErr := s.db.GetActiveUpgradeJob(ctx)
+		return jobErr == nil && slices.ContainsFunc(job.Results, func(r types.UpgradeJobResult) bool { return r.EnvironmentID == environmentID })
+	}
 	return s.agentSwarmService(ctx, info.SwarmServiceID).ID != ""
 }
 
@@ -895,7 +926,7 @@ func (s *Service) agentSwarmService(ctx context.Context, serviceID string) mobyS
 	}
 	service, err := s.swarmService.InspectService(ctx, serviceID)
 	if err != nil {
-		slog.InfoContext(ctx, "This manager cannot update the agent's Swarm service", "serviceId", serviceID, "error", err)
+		slog.DebugContext(ctx, "This manager cannot update the agent's Swarm service", "serviceId", serviceID, "error", err)
 		return mobySwarm.Service{}
 	}
 	if service.ID != serviceID || !slices.ContainsFunc(kit.FromPtr(service.Spec.TaskTemplate.ContainerSpec).Env, func(entry string) bool {
@@ -921,10 +952,8 @@ func (s *Service) updateAgentSwarmService(ctx context.Context, service mobySwarm
 	if swarmTaskOnImage(service, image, runningDigest) {
 		return true, nil
 	}
-	// A second update would make the new image its own rollback target.
 	update, _ := s.swarmUpdates.LoadOrStore(service.ID, sync.OnceValue(func() error {
-		_, updateErr := s.swarmService.UpdateServiceImage(ctx, service, reference.FamiliarString(image))
-		return updateErr
+		return s.rollOutSwarmImage(ctx, service, image)
 	}))
 	return false, update.(func() error)()
 }
@@ -1123,22 +1152,28 @@ func (s *Service) ResumeUpgradeJobOnStartup(ctx context.Context) {
 		}
 		sink.flush(ctx)
 	}
-	finalize := func() {
-		managerStatus := kit.Ternary(action.managerSucceeded, UpgradeResultStatusUpdated, UpgradeResultStatusFailed)
-		s.finalizeUpgradeJob(ctx, job, managerStatus, info.CurrentVersion)
-		slog.InfoContext(ctx, "Finalized upgrade job after manager restart", "jobId", job.ID, "managerUpgraded", action.managerSucceeded)
+	finalize := func(succeeded bool) {
+		s.finalizeUpgradeJob(ctx, job, kit.Ternary(succeeded, UpgradeResultStatusUpdated, UpgradeResultStatusFailed), info.CurrentVersion)
+		slog.InfoContext(ctx, "Finalized upgrade job after manager restart", "jobId", job.ID, "managerUpgraded", succeeded)
 	}
 	if info.SwarmServiceID == "" {
-		finalize()
+		finalize(action.managerSucceeded)
 		return
 	}
 	// Workflows wait for this function, so the rollout is followed in the background.
 	go func() {
 		// Swarm can still roll this process back; the next start settles the job then.
-		_ = s.followRollout(ctx, info.SwarmServiceID, upgradeJobManagerWatchTimeout, func(string) {})
-		if ctx.Err() == nil {
-			finalize()
+		rolloutErr := s.followRollout(ctx, info.SwarmServiceID, upgradeJobManagerWatchTimeout, func(string) {})
+		if ctx.Err() != nil {
+			return
 		}
+		if rolloutErr != nil {
+			slog.WarnContext(ctx, "Swarm did not finish the manager upgrade", "jobId", job.ID, "error", rolloutErr)
+			// The old image can have the target version too, so only a change proves the upgrade.
+			finalize(upgradeLanded(job.ManagerVersionAtStart, job.ManagerDigestAtStart, "", info.CurrentVersion, info.CurrentDigest))
+			return
+		}
+		finalize(action.managerSucceeded)
 	}()
 }
 
@@ -1790,13 +1825,17 @@ func (s *Service) StreamProgress(ctx context.Context, deliver func(types.Upgrade
 				return
 			}
 		}
-		// Swarm can still replace this task with the old version, so the upgrade is not done yet.
+		failure := ""
 		if info.SwarmServiceID != "" {
-			_ = s.followRollout(ctx, info.SwarmServiceID, upgradeJobManagerWatchTimeout, func(string) {})
+			// Swarm can still replace this task with the old version, so the upgrade is not done yet.
+			if rolloutErr := s.followRollout(ctx, info.SwarmServiceID, upgradeJobManagerWatchTimeout, func(string) {}); rolloutErr != nil {
+				failure = rolloutErr.Error()
+			}
 		}
 		deliver(types.UpgradeProgressEvent{
 			Type:      types.UpgradeProgressEventDone,
 			Percent:   100,
+			Message:   failure,
 			ToVersion: info.CurrentVersion,
 			At:        time.Now(),
 			Replay:    true,
@@ -1825,8 +1864,8 @@ func (s *Service) StreamProgress(ctx context.Context, deliver func(types.Upgrade
 
 func (s *Service) StreamAgentProgress(ctx context.Context, environmentID string, deliver func(types.UpgradeProgressEvent) bool) {
 	stage, sent := "", 0
+	job, err := s.db.GetLatestUpgradeJob(ctx)
 	for replay := true; ; replay = false {
-		job, err := s.db.GetLatestUpgradeJob(ctx)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			slog.WarnContext(ctx, "Failed to load the upgrade job for its progress", "environmentId", environmentID, "error", err)
 			return
@@ -1855,14 +1894,16 @@ func (s *Service) StreamAgentProgress(ctx context.Context, environmentID string,
 		}
 		stage, sent = row.Stage, len(row.Logs)
 		if row.Status != UpgradeResultStatusPending && row.Status != UpgradeResultStatusUpdating {
-			info, _ := s.agentVersion(ctx, environmentID)
-			emit(types.UpgradeProgressEventDone, row.Error, cmp.Or(info.CurrentVersion, row.ToVersion))
+			info, versionErr := s.agentVersion(ctx, environmentID)
+			unconfirmed := versionErr != nil && row.Status == UpgradeResultStatusTriggered
+			emit(types.UpgradeProgressEventDone, kit.Ternary(unconfirmed, "the agent did not reconnect to confirm its version", row.Error), cmp.Or(info.CurrentVersion, row.ToVersion))
 			return
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(swarmServicePollInterval):
+			job, err = s.db.GetUpgradeJob(ctx, job.ID)
 		}
 	}
 }
