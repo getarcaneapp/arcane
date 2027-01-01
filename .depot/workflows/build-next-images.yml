@@ -221,33 +221,22 @@ jobs:
           github-server-url: https://g7r5wqb57k.code.depot.dev
           token: ${{ env.DEPOT_TOKEN }}
 
-      - name: Login to GHCR
+      - name: Login to registries
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: ghcr.io
-          username: ${{ vars.GHCR_USERNAME }}
-          password: ${{ secrets.ARCANE_BOT_TOKEN }}
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: docker.io
-          username: ${{ secrets.DOCKER_USER }}
-          password: ${{ secrets.DOCKER_PAT }}
-
-      - name: Login to Quay
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: quay.io
-          username: ${{ secrets.QUAY_USERNAME }}
-          password: ${{ secrets.QUAY_TOKEN }}
-
-      - name: Login to ECR Public
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: public.ecr.aws
-          username: ${{ secrets.ECR_PUBLIC_ACCESS_KEY_ID }}
-          password: ${{ secrets.ECR_PUBLIC_SECRET_ACCESS_KEY }}
+          registry-auth: |
+            - registry: ghcr.io
+              username: '${{ vars.GHCR_USERNAME }}'
+              password: '${{ secrets.ARCANE_BOT_TOKEN }}'
+            - registry: docker.io
+              username: '${{ secrets.DOCKER_USER }}'
+              password: '${{ secrets.DOCKER_PAT }}'
+            - registry: quay.io
+              username: '${{ secrets.QUAY_USERNAME }}'
+              password: '${{ secrets.QUAY_TOKEN }}'
+            - registry: public.ecr.aws
+              username: '${{ secrets.ECR_PUBLIC_ACCESS_KEY_ID }}'
+              password: '${{ secrets.ECR_PUBLIC_SECRET_ACCESS_KEY }}'
         env:
           AWS_REGION: us-east-1
 
