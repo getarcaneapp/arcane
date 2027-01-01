@@ -5669,5 +5669,7 @@
   "rustic_image_registry_label": "Rustic Image Registry",
   "rustic_image_registry_description": "Registry used to pull the Rustic image that runs backups and restores.",
   "rustic_image_version": "Rustic Image Version",
-  "always_pull_rustic_image": "Always Pull Rustic Image"
+  "always_pull_rustic_image": "Always Pull Rustic Image",
+  "prune_internal_images": "Prune internal images",
+  "prune_internal_images_description": "Let every prune remove the images Arcane uses for its own work, such as volume helpers and backups. Arcane pulls them again when it needs them."
 }

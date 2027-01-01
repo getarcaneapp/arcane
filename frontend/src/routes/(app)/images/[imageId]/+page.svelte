@@ -299,7 +299,8 @@
 		const { data: matches } = await tryCatch(
 			imageService.getImagesForEnvironment(environmentId, {
 				search: parseImageRef(repoTag).repo,
-				pagination: { page: 1, limit: 100 }
+				pagination: { page: 1, limit: 100 },
+				includeInternal: true
 			})
 		);
 		const pulled = matches?.data.find((candidate) => candidate.repoTags?.includes(repoTag));

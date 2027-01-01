@@ -2343,6 +2343,7 @@ export type ImageSummary = {
 	hardened?: HardenedImageInfo;
 	id: string;
 	inUse: boolean;
+	internal?: boolean;
 	labels: Record<string, unknown>;
 	pinnedReferences?: string[];
 	repo: string;
@@ -5286,6 +5287,7 @@ export type Settings = {
 	pruneContainerUntil: string;
 	pruneImageMode: 'none' | 'dangling' | 'all' | 'olderThan';
 	pruneImageUntil: string;
+	pruneInternalImages: boolean;
 	pruneVolumeMode: 'none' | 'anonymous' | 'all';
 	pruneNetworkMode: 'none' | 'unused' | 'olderThan';
 	pruneNetworkUntil: string;
