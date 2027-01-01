@@ -323,7 +323,7 @@
 	</div>
 {/snippet}
 
-<section class="space-y-4">
+<section class="space-y-4 border-t border-border/60 pt-6">
 	<div class="space-y-0.5">
 		<h3 class="flex items-center gap-2 text-sm font-medium">
 			<ProjectsIcon class="size-4 text-muted-foreground" />
