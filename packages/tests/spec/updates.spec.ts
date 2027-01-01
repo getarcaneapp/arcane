@@ -561,13 +561,13 @@ test.describe('Arcane upgrades', () => {
 			await expect(dialog.getByRole('heading', { name: 'Updating agents…' })).toBeVisible({
 				timeout: 10_000
 			});
-			await expect(dialog.getByText('0 of 1', { exact: true })).toBeVisible({ timeout: 10_000 });
+			await expect(dialog.getByText('1 updating', { exact: true })).toBeVisible({ timeout: 10_000 });
 			server.job = upgradeJob('completed', 'updated');
 
 			await expect(dialog.getByRole('heading', { name: 'All agents processed' })).toBeVisible({
 				timeout: 10_000
 			});
-			await expect(dialog.getByText('1 of 1', { exact: true })).toBeVisible();
+			await expect(dialog.getByText('1 done', { exact: true })).toBeVisible();
 			await expect(page.locator('li[data-sonner-toast]')).toHaveCount(0);
 			// The conflict is never retried; the existing job is tracked instead.
 			expect(server.startCalls).toBe(1);
