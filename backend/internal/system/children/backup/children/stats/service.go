@@ -89,9 +89,11 @@ func (s *Service) Get(ctx context.Context) (types.BackupStorageStats, error) {
 		})
 	}
 	latest, _, err := s.deps.History(ctx, pagination.QueryParams{
-		SortParams: pagination.SortParams{Sort: "createdAt", Order: pagination.SortDesc},
-		Params:     pagination.Params{Start: 0, Limit: 1},
-		Filters:    map[string]string{"status": types.SystemBackupStatusSucceeded},
+		Sort:    "createdAt",
+		Order:   pagination.SortDesc,
+		Start:   0,
+		Limit:   1,
+		Filters: map[string]string{"status": types.SystemBackupStatusSucceeded},
 	})
 	if err != nil {
 		return types.BackupStorageStats{}, fmt.Errorf("failed to load the latest backup: %w", err)

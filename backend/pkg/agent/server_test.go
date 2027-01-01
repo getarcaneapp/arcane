@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -396,9 +397,7 @@ func TestGRPCTunnelHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, http.NoBody)
-			for key, values := range tt.headers {
-				req.Header[key] = values
-			}
+			maps.Copy(req.Header, tt.headers)
 			req.RemoteAddr = cmp.Or(tt.remoteAddr, req.RemoteAddr)
 			req.ProtoMajor = cmp.Or(tt.protoMajor, req.ProtoMajor)
 			wantRemoteAddr := cmp.Or(tt.wantRemoteAddr, req.RemoteAddr)

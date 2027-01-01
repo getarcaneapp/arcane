@@ -757,16 +757,17 @@ func (s *WebhookService) applyUpdate(
 		}
 		current := wh.targetConfig()
 		mode := kit.Ternary(submitted["targetMode"], update.TargetMode, current.TargetMode)
+		targets := types.WebhookTargets{ //exhaustruct:enforce
+			TargetMode:       mode,
+			ResourceIDs:      kit.Ternary(mode != current.TargetMode || submitted["resourceIds"] || update.TargetID != "", update.ResourceIDs, current.ResourceIDs),
+			RepositoryID:     kit.Ternary(mode != current.TargetMode || submitted["repositoryId"], update.RepositoryID, current.RepositoryID),
+			Branch:           kit.Ternary(submitted["branch"], update.Branch, current.Branch),
+			SkipDisabled:     kit.Ternary(submitted["skipDisabled"], update.SkipDisabled, current.SkipDisabled),
+			ChangedFilesOnly: kit.Ternary(submitted["changedFilesOnly"], update.ChangedFilesOnly, current.ChangedFilesOnly),
+		}
 		wh.TargetID, wh.Targets, err = normalizeTargets(types.Webhook{
 			TargetType: wh.TargetType, TargetID: update.TargetID,
-			WebhookTargets: types.WebhookTargets{ //exhaustruct:enforce
-				TargetMode:       mode,
-				ResourceIDs:      kit.Ternary(mode != current.TargetMode || submitted["resourceIds"] || update.TargetID != "", update.ResourceIDs, current.ResourceIDs),
-				RepositoryID:     kit.Ternary(mode != current.TargetMode || submitted["repositoryId"], update.RepositoryID, current.RepositoryID),
-				Branch:           kit.Ternary(submitted["branch"], update.Branch, current.Branch),
-				SkipDisabled:     kit.Ternary(submitted["skipDisabled"], update.SkipDisabled, current.SkipDisabled),
-				ChangedFilesOnly: kit.Ternary(submitted["changedFilesOnly"], update.ChangedFilesOnly, current.ChangedFilesOnly),
-			},
+			WebhookTargets: targets,
 		})
 		if err != nil {
 			return err

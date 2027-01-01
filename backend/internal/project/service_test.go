@@ -136,7 +136,8 @@ func (b testBuildBuilder) RebuildFromSource(ctx context.Context, ref string, opt
 		return false, nil
 	}
 	options.RecordSource(ctx, ref, mobyClient.ImageInspectResult{
-		InspectResponse: mobyImage.InspectResponse{ID: "sha256:rebuilt", RepoTags: []string{ref}},
+		ID:       "sha256:rebuilt",
+		RepoTags: []string{ref},
 	}, buildInternal.SourceCheck{Tracked: true, Current: "abc123", Latest: "abc123"})
 	return true, nil
 }
@@ -6091,7 +6092,7 @@ func projectScopeContext(t *testing.T, target string, bodies map[string]any) (co
 		IDs:     []string{"a", "b", "c"},
 		Request: httptest.NewRequest(http.MethodGet, target, http.NoBody),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")[0]
+			id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/agents/"), "/")
 			queries.Store(id, r.URL.Query())
 			body, ok := bodies[id]
 			if !ok {
@@ -6128,7 +6129,7 @@ func TestAggregateProjectsMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by name across environments and pages", func(t *testing.T) {
 		ctx, queries := projectScopeContext(t, "/api/agents/a,b,c/projects?start=0&limit=2&sort=name&order=asc", bodies)
-		body, err := svc.AggregateProjects(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc}, Params: pagination.Params{Limit: 2}})
+		body, err := svc.AggregateProjects(ctx, pagination.QueryParams{Sort: "name", Order: pagination.SortAsc, Limit: 2})
 		require.NoError(t, err)
 
 		assert.True(t, body.Success)
@@ -6150,7 +6151,7 @@ func TestAggregateProjectsMergesEnvironments(t *testing.T) {
 
 	t.Run("sorts by environment", func(t *testing.T) {
 		ctx, queries := projectScopeContext(t, "/api/agents/a,b,c/projects?sort=environment&order=desc", bodies)
-		body, err := svc.AggregateProjects(ctx, pagination.QueryParams{SortParams: pagination.SortParams{Sort: "environment", Order: pagination.SortDesc}, Params: pagination.Params{Limit: -1}})
+		body, err := svc.AggregateProjects(ctx, pagination.QueryParams{Sort: "environment", Order: pagination.SortDesc, Limit: -1})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"b/cache", "a/web", "a/db"}, rowLabels(body.Data))
 		query, _ := queries.Load("a")

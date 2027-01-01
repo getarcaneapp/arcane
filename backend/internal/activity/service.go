@@ -1215,17 +1215,15 @@ func (s *ActivityService) AggregateActivities(ctx context.Context, params pagina
 		SortBindings: []pagination.SortBinding[types.Activity]{{
 			Key: kit.Ternary(params.Sort == "environment", "", params.Sort),
 			Fn: func(a, b types.Activity) int {
-				return compareActivities(a, b, pagination.QueryParams{SortParams: pagination.SortParams{Sort: kit.Ternary(params.Sort == "environment", "", params.Sort)}})
+				return compareActivities(a, b, pagination.QueryParams{Sort: kit.Ternary(params.Sort == "environment", "", params.Sort)})
 			},
 		}},
 	}, pages, pagination.QueryParams{
 		SearchQuery: params.SearchQuery,
-		SortParams: pagination.SortParams{
-			Sort:  params.Sort,
-			Order: kit.Ternary(params.Sort == "", pagination.SortAsc, params.Order),
-		},
-		Params:  pagination.Params{Limit: -1},
-		Filters: params.Filters,
+		Sort:        params.Sort,
+		Order:       kit.Ternary(params.Sort == "", pagination.SortAsc, params.Order),
+		Limit:       -1,
+		Filters:     params.Filters,
 	})
 	page := pagination.BuildResponse(resp.TotalItems, resp.GrandTotalItems, params)
 

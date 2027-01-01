@@ -271,7 +271,7 @@ func (s *SwarmService) StreamServiceLogs(ctx context.Context, serviceID string, 
 
 func (s *SwarmService) ServiceTaskNames(ctx context.Context, serviceID string) (map[string]string, error) {
 	filters := make(mobyClient.Filters).Add("service", serviceID)
-	tasks, _, err := s.listTasksPaginatedWithFilters(ctx, filters, pagination.QueryParams{Params: pagination.Params{Limit: -1}})
+	tasks, _, err := s.listTasksPaginatedWithFilters(ctx, filters, pagination.QueryParams{Limit: -1})
 	if err != nil {
 		return nil, err
 	}

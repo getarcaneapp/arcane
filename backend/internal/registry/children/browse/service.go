@@ -421,12 +421,10 @@ func paginateNames(names []string, requested pagination.QueryParams, limit int) 
 	params := pagination.QueryParams{
 		SearchQuery: requested.SearchQuery,
 		SortParams:  requested.SortParams,
-		Params: pagination.Params{
-			Start:     requested.Start,
-			Limit:     limit,
-			SkipCount: requested.SkipCount,
-		},
-		Filters: requested.Filters,
+		Start:       requested.Start,
+		Limit:       limit,
+		SkipCount:   requested.SkipCount,
+		Filters:     requested.Filters,
 	}
 	result := pagination.Config[string]{
 		SearchAccessors: []pagination.SearchAccessor[string]{

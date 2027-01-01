@@ -211,10 +211,8 @@ func NewContainerRegistryService(p ContainerRegistryServiceParams) *ContainerReg
 	rawHTTPClient := p.HTTPClient
 	if rawHTTPClient == nil {
 		rawHTTPClient = httpx.NewHTTPClient(httpx.ClientConfig{
-			TransportConfig: httpx.TransportConfig{
-				MaxIdleConnsPerHost: registryMaxIdleConnsPerHost,
-			},
-			Timeout: timeouts.DefaultRegistry,
+			MaxIdleConnsPerHost: registryMaxIdleConnsPerHost,
+			Timeout:             timeouts.DefaultRegistry,
 		})
 	}
 	// Trace a copy so the injected client keeps its raw transport.

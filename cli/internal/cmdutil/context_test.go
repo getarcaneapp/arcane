@@ -53,7 +53,7 @@ func TestConfirmOrCancel(t *testing.T) {
 			input := strings.NewReader(tt.answer)
 			cmd := &cobra.Command{Use: "delete"}
 			cmd.SetContext(context.WithValue(t.Context(), runtime.AppContextKey, &runtime.AppContext{
-				Options: runtime.Options{AssumeYes: tt.runtimeYes}, AllConfirmed: tt.all,
+				AssumeYes: tt.runtimeYes, AllConfirmed: tt.all,
 			}))
 			cmd.SetOut(&stdout)
 			cmd.SetErr(&stderr)

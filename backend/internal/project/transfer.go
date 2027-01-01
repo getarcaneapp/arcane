@@ -58,8 +58,8 @@ func (e localTransferEnvironment) Project(ctx context.Context, projectID string)
 
 func (e localTransferEnvironment) Projects(ctx context.Context, search string) ([]types.Project, error) {
 	found, _, err := e.projects.ListProjects(ctx, pagination.QueryParams{
-		SearchQuery: pagination.SearchQuery{Search: search},
-		Params:      pagination.Params{Limit: -1},
+		Search: search,
+		Limit:  -1,
 	})
 	return found, err
 }

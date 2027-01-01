@@ -2851,21 +2851,17 @@ func (s *Service) AggregateBackupHistory(ctx context.Context, params pagination.
 		SortBindings: historySortBindings(),
 	}, pages, pagination.QueryParams{
 		SearchQuery: params.SearchQuery,
-		SortParams: pagination.SortParams{
-			Sort:  params.Sort,
-			Order: kit.Ternary(params.Sort == "", pagination.SortDesc, params.Order),
-		},
-		Params:  params.Params,
-		Filters: params.Filters,
+		Sort:        params.Sort,
+		Order:       kit.Ternary(params.Sort == "", pagination.SortDesc, params.Order),
+		Params:      params.Params,
+		Filters:     params.Filters,
 	})
 	return types.Paginated[types.SystemVolumeBackupHistoryEntry]{
 		Success: true,
 		Data:    data,
 		Pagination: handlerutil.PaginationResponse(pagination.BuildResponse(total, total, pagination.QueryParams{
-			Params: pagination.Params{
-				Start: (page.CurrentPage - 1) * params.Limit,
-				Limit: params.Limit,
-			},
+			Start: (page.CurrentPage - 1) * params.Limit,
+			Limit: params.Limit,
 		})),
 		FailedEnvironments: collection.Failures,
 	}, nil
@@ -2948,7 +2944,8 @@ func (s *Service) listHistory(ctx context.Context, params pagination.QueryParams
 	history := make([]types.SystemVolumeBackupHistoryEntry, len(records))
 	for i, record := range records {
 		history[i] = types.SystemVolumeBackupHistoryEntry{ //exhaustruct:enforce
-			EnvironmentTag:    types.EnvironmentTag{EnvironmentID: "", EnvironmentName: ""},
+			EnvironmentID:     "",
+			EnvironmentName:   "",
 			RemoteAvailable:   nil,
 			ID:                record.ID,
 			Size:              record.Size,

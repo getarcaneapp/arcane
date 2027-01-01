@@ -865,8 +865,9 @@ func TestAggregateSyncsSumsCounts(t *testing.T) {
 	})
 
 	body, err := (&GitOpsSyncService{}).AggregateSyncs(ctx, pagination.QueryParams{
-		SortParams: pagination.SortParams{Sort: "name", Order: pagination.SortAsc},
-		Params:     pagination.Params{Limit: 20},
+		Sort:  "name",
+		Order: pagination.SortAsc,
+		Limit: 20,
 	})
 	require.NoError(t, err)
 

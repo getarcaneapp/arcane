@@ -454,8 +454,8 @@ func setEmails(res *types.ScimUser, kind string, path patchPath, value jsontext.
 			emails = append(res.Emails, emails...)
 		}
 		res.Emails = emails
-		for i := len(emails) - 1; i >= 0; i-- {
-			if emails[i].Primary {
+		for i, email := range slices.Backward(emails) {
+			if email.Primary {
 				setPrimaryEmail(emails, i)
 				break
 			}

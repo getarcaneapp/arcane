@@ -2143,7 +2143,8 @@ func (s *ContainerService) ListContainersPaginated(
 		result := config.SearchOrderAndPaginate(items, pagination.QueryParams{
 			SearchQuery: params.SearchQuery,
 			SortParams:  params.SortParams,
-			Params:      pagination.Params{Limit: -1, SkipCount: params.SkipCount},
+			Limit:       -1,
+			SkipCount:   params.SkipCount,
 			Filters:     params.Filters,
 		})
 		groups, paginationResp := paginateContainerProjectGroups(result, params)
@@ -2341,7 +2342,8 @@ func (s *ContainerService) AggregateContainers(ctx context.Context, params pagin
 	data, resp := pagination.MergeEnvironmentPages(s.buildContainerPaginationConfig(), pages, pagination.QueryParams{
 		SearchQuery: params.SearchQuery,
 		SortParams:  params.SortParams,
-		Params:      pagination.Params{Limit: -1, SkipCount: params.SkipCount},
+		Limit:       -1,
+		SkipCount:   params.SkipCount,
 		Filters:     params.Filters,
 	})
 	groups, groupedResp := paginateContainerProjectGroups(pagination.FilterResult[types.ContainerSummary]{
