@@ -264,6 +264,7 @@ func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 		{ID: "sha256:image-d", Labels: map[string]string{"com.docker.dhi.name": "dhi/node", "com.docker.dhi.date.end-of-life": "2026-11-10"}},
 		{ID: "sha256:image-e", Labels: map[string]string{"com.docker.dhi.name": "dhi/node", "com.docker.dhi.date.end-of-life": "2026-10-01"}},
 		{ID: "sha256:image-f", Labels: map[string]string{"com.docker.dhi.name": "dhi/node", "com.docker.dhi.date.end-of-life": "2027-11-10"}},
+		{ID: "sha256:tools", RepoTags: []string{"ghcr.io/getarcaneapp/tools:latest"}},
 	}
 
 	containers := []mobyContainer.Summary{
@@ -275,9 +276,9 @@ func TestCountImageUsage_UsesContainerImageIDs(t *testing.T) {
 
 	counts := CountImageUsage(images, containers, time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC))
 
-	assert.Equal(t, 2, counts.Inuse)
+	assert.Equal(t, 3, counts.Inuse)
 	assert.Equal(t, 4, counts.Unused)
-	assert.Equal(t, 6, counts.Total)
+	assert.Equal(t, 7, counts.Total)
 	assert.Equal(t, 1, counts.HardenedEndingSoon)
 	assert.Equal(t, 1, counts.HardenedEndOfLife)
 	assert.Equal(t, int64(128), counts.TotalSize)

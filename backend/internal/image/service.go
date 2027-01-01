@@ -58,7 +58,6 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/registry"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
-	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -1027,10 +1026,6 @@ func ShouldRetryAnonymousPull(pullOptions mobyClient.ImagePullOptions, pullErr e
 	}, func(indicator string) bool { return strings.Contains(strings.ToLower(pullErr.Error()), indicator) })
 }
 
-func IsHelperImage(tags []string) bool {
-	return slices.ContainsFunc(tags, volumes.IsToolsImage)
-}
-
 func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until string) (map[string]int, map[string][]string, error) {
 	aged, err := dockerClient.ImageList(ctx, mobyClient.ImageListOptions{Filters: make(mobyClient.Filters).Add("until", until)})
 	if err != nil {
@@ -1049,18 +1044,26 @@ func agedImageTags(ctx context.Context, dockerClient *mobyClient.Client, until s
 	return agedCounts, agedTags, nil
 }
 
+// removeImageRefs tries each reference because Docker refuses to remove an image by ID while several repositories use it.
 func removeImageRefs(ctx context.Context, dockerClient *mobyClient.Client, names []string) ([]mobyImage.DeleteResponse, error) {
 	var deleted []mobyImage.DeleteResponse
+	var skipped error
 	for _, ref := range names {
 		removed, err := dockerClient.ImageRemove(ctx, ref, mobyClient.ImageRemoveOptions{PruneChildren: true})
 		if errdefs.IsConflict(err) || errdefs.IsNotFound(err) {
-			slog.WarnContext(ctx, "could not remove image during prune", "image", ref, "error", err)
-			break
+			skipped = errors.Join(skipped, err)
+			continue
 		}
 		if err != nil {
 			return deleted, err
 		}
 		deleted = append(deleted, removed.Items...)
+		if slices.ContainsFunc(removed.Items, func(item mobyImage.DeleteResponse) bool { return item.Deleted != "" }) {
+			break
+		}
+	}
+	if len(deleted) == 0 && skipped != nil {
+		slog.WarnContext(ctx, "could not remove image during prune", "references", names, "error", skipped)
 	}
 	return deleted, nil
 }
@@ -1119,12 +1122,15 @@ func (s *ImageService) PruneImages(ctx context.Context, options types.PruneImage
 			}
 		}
 		agedCount, aged := agedCounts[img.ID]
-		if _, used := inUse[img.ID]; used || IsHelperImage(tags) ||
+		if _, used := inUse[img.ID]; used || dockerInternal.IsHelperImage(tags) ||
 			(options.Mode == types.PruneImageModeDangling && len(tags) > 0) || (serverUntil && !aged) ||
 			(!cutoff.IsZero() && !time.Unix(img.Created, 0).Before(cutoff)) {
 			continue
 		}
-		removeRefs := kit.Ternary(len(tags) > 1, tags, []string{img.ID})
+		removeRefs := slices.DeleteFunc(
+			slices.Concat(kit.Ternary(len(tags) > 1, nil, []string{img.ID}), tags, img.RepoDigests),
+			func(ref string) bool { return ref == "<none>@<none>" },
+		)
 		if serverUntil && agedCount < len(tags) {
 			removeRefs = agedTags[img.ID]
 		}
@@ -1682,7 +1688,7 @@ func MapDockerImagesToDTOs(
 				labels, _ := kit.AsStringMap(di.Labels)
 				return labels
 			}(),
-			InUse:  len(usedBy) > 0,
+			InUse:  len(usedBy) > 0 || dockerInternal.IsHelperImage(di.RepoTags),
 			UsedBy: usedBy,
 			UpdateInfo: func() *types.ImageUpdateInfo {
 				if updateRecord, exists := updateMap[di.ID]; exists {

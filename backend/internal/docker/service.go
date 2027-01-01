@@ -38,6 +38,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/dhi"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
+	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
 
@@ -785,6 +786,11 @@ func InUseImageIDs(containers []mobyContainer.Summary) map[string]struct{} {
 	return inUseImageIDs
 }
 
+// IsHelperImage reports whether Arcane itself runs the image, so it counts as in use and is never pruned.
+func IsHelperImage(tags []string) bool {
+	return slices.ContainsFunc(tags, volumes.IsToolsImage)
+}
+
 // BuildImageUsageMap names what uses each image: the swarm stack or project a container belongs to, else the container.
 func BuildImageUsageMap(containers []mobyContainer.Summary, projectIDByName map[string]string) map[string][]types.ImageUsedBy {
 	usageMap := make(map[string][]types.ImageUsedBy)
@@ -818,7 +824,7 @@ func CountImageUsage(images []mobyImage.Summary, containers []mobyContainer.Summ
 		case types.HardenedImageEndOfLife:
 			counts.HardenedEndOfLife++
 		}
-		if _, ok := inUseImageIDs[img.ID]; ok {
+		if _, ok := inUseImageIDs[img.ID]; ok || IsHelperImage(img.RepoTags) {
 			counts.Inuse++
 			continue
 		}

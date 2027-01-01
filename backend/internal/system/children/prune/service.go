@@ -733,7 +733,7 @@ func (s *Service) selectPruneImages(req types.PruneAllRequest, usage mobyClient.
 	}
 	var resources []pruneResource
 	for _, item := range usage.Images.Items {
-		if item.Containers > int64(imageRefs[item.ID]) || imageInternal.IsHelperImage(item.RepoTags) ||
+		if item.Containers > int64(imageRefs[item.ID]) || dockerInternal.IsHelperImage(item.RepoTags) ||
 			(req.Images.Mode == types.PruneImageModeDangling && len(item.RepoTags) > 0) ||
 			(!until.IsZero() && !time.Unix(item.Created, 0).Before(until)) {
 			continue
@@ -742,7 +742,7 @@ func (s *Service) selectPruneImages(req types.PruneAllRequest, usage mobyClient.
 			Kind:  "image",
 			ID:    item.ID,
 			Size:  kit.Ternary(item.SharedSize >= 0, item.Size-item.SharedSize, 0),
-			Names: slices.Clone(item.RepoTags),
+			Names: slices.DeleteFunc(slices.Concat(item.RepoTags, item.RepoDigests), func(ref string) bool { return ref == "<none>@<none>" }),
 		})
 	}
 	return resources, nil

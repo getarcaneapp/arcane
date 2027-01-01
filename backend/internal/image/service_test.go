@@ -32,6 +32,7 @@ import (
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow/flowtest"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	vulnerabilityInternal "getarcane.dev/arcane/v3/internal/vulnerability"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/types/v3"
 )
@@ -256,6 +257,63 @@ func TestImageServicePullImageRetriesAnonymouslyAfterAuthRejected(t *testing.T) 
 	require.Len(t, authHeaders, 2)
 	assert.NotEmpty(t, authHeaders[0])
 	assert.Empty(t, authHeaders[1])
+}
+
+func TestPruneImagesRemovesImageReferencedByAnotherRepository(t *testing.T) {
+	db := setupImageProjectTestDB(t)
+	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
+		Ctx:    t.Context(),
+		DB:     db,
+		Config: &config.Config{},
+		Env:    settingsInternal.Env{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, settingsService.Stop(context.WithoutCancel(t.Context()))) })
+
+	var requested []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, ref, _ := strings.Cut(r.URL.Path, "/images/")
+		switch {
+		case ref == "json":
+			_, _ = io.WriteString(w, `[{"Id":"sha256:app","RepoTags":["app:1"],"RepoDigests":["app@sha256:abc","mirror.example.com/app@sha256:abc"],"Size":100,"SharedSize":-1},`+
+				`{"Id":"sha256:tools","RepoTags":["ghcr.io/getarcaneapp/tools:latest"]}]`)
+			return
+		case r.Method != http.MethodDelete:
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		requested = append(requested, ref)
+		switch ref {
+		case "app:1":
+			_, _ = io.WriteString(w, `[{"Untagged":"app:1"},{"Untagged":"app@sha256:abc"}]`)
+		case "mirror.example.com/app@sha256:abc":
+			_, _ = io.WriteString(w, `[{"Untagged":"mirror.example.com/app@sha256:abc"},{"Deleted":"sha256:app"}]`)
+		case "sha256:app":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"message":"image is referenced in multiple repositories"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"No such image"}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	dockerService := newImageTestDockerService(t, server)
+	imageSvc := NewImageService(ImageServiceParams{
+		DB:                   db,
+		DockerService:        dockerService,
+		EventService:         eventInternal.NewEventService(db, &config.Config{}, nil),
+		SettingsService:      settingsService,
+		ImageUpdateService:   imageupdateInternal.NewImageUpdateService(imageupdateInternal.ImageUpdateServiceParams{DB: db, DockerService: dockerService}),
+		VulnerabilityService: vulnerabilityInternal.NewVulnerabilityService(vulnerabilityInternal.VulnerabilityServiceParams{DB: db, Config: &config.Config{}, DockerService: dockerService}),
+	})
+
+	report, err := imageSvc.PruneImages(t.Context(), types.PruneImagesOptions{Mode: types.PruneImageModeAll})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sha256:app", "app:1", "app@sha256:abc", "mirror.example.com/app@sha256:abc"}, requested)
+	assert.Contains(t, report.ImagesDeleted, mobyImage.DeleteResponse{Deleted: "sha256:app"})
+	assert.EqualValues(t, 100, report.SpaceReclaimed)
 }
 
 func decodeRegistryAuth(t *testing.T, encoded string) mobyRegistry.AuthConfig {
