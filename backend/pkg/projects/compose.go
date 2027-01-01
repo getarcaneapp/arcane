@@ -76,12 +76,11 @@ const (
 	podmanComposeConfigHashLabel = "io.podman.compose.config-hash"
 	podmanComposeProjectLabel    = "io.podman.compose.project"
 	podmanComposeServiceLabel    = "io.podman.compose.service"
-	podmanReplacedSuffix         = "_replaced"
 )
 
 var (
 	plainComposeClientCache atomic.Pointer[plainComposeClientEntry]
-	podmanComposeOneOffName = regexp.MustCompile(`([_-]tmp\d+|` + podmanReplacedSuffix + `)$`)
+	composeTemporaryPrefix  = regexp.MustCompile(`^([0-9a-f]{12}_)?$`)
 )
 
 func NewClient(ctx context.Context, config ClientConfig) (*Client, error) {
@@ -230,13 +229,26 @@ func (c *podmanComposeAPIClient) ContainerList(ctx context.Context, options moby
 	return mobyClient.ContainerListResult{
 		Items: slices.DeleteFunc(result.Items, func(ctr mobyContainer.Summary) bool {
 			if ctr.Labels[podmanComposeConfigHashLabel] != "" {
-				ctr.Labels[api.OneoffLabel] = kit.Ternary(podmanComposeOneOffName.MatchString(docker.ContainerNameFromNames(ctr.Names)), "True", "False")
+				ctr.Labels[api.OneoffLabel] = kit.Ternary(podmanComposeOneOff(ctr), "True", "False")
 			} else if _, hashed := ctr.Labels[api.ConfigHashLabel]; !hashed {
 				return true
 			}
 			return options.Filters["label"][notOneOff] && ctr.Labels[api.OneoffLabel] != "False"
 		}),
 	}, nil
+}
+
+// podmanComposeOneOff recognizes podman-compose's run containers, and the ones ContainerRemove set aside, by their names.
+func podmanComposeOneOff(ctr mobyContainer.Summary) bool {
+	name := docker.ContainerNameFromNames(ctr.Names)
+	run := strings.TrimRight(name, "0123456789")
+	return name == replacedName(ctr.ID) || (run != name && slices.ContainsFunc([]string{"_", api.Separator}, func(separator string) bool {
+		return run == strings.Join([]string{ctr.Labels[api.ProjectLabel], ctr.Labels[api.ServiceLabel], "tmp"}, separator)
+	}))
+}
+
+func replacedName(containerID string) string {
+	return containerID[:12] + "_replaced"
 }
 
 func replicaName(labels map[string]string, separator string) string {
@@ -262,7 +274,7 @@ func (c *podmanComposeAPIClient) podmanComposeSeparator(ctx context.Context, pro
 	dashed := slices.ContainsFunc(containers.Items, func(ctr mobyContainer.Summary) bool {
 		return docker.ContainerNameFromNames(ctr.Names) == replicaName(ctr.Labels, api.Separator)
 	}) || slices.ContainsFunc(networks.Items, func(network mobyNetwork.Summary) bool {
-		return strings.HasPrefix(network.Name, project+api.Separator)
+		return network.Name == project+api.Separator+"default"
 	})
 	return kit.Ternary(dashed, api.Separator, "_"), nil
 }
@@ -283,7 +295,7 @@ func (c *podmanComposeAPIClient) ContainerCreate(ctx context.Context, options mo
 	}
 	labels[podmanComposeProjectLabel] = labels[api.ProjectLabel]
 	labels[podmanComposeServiceLabel] = labels[api.ServiceLabel]
-	if prefix, unnamed := strings.CutSuffix(options.Name, replicaName(labels, api.Separator)); unnamed {
+	if prefix, unnamed := strings.CutSuffix(options.Name, replicaName(labels, api.Separator)); unnamed && composeTemporaryPrefix.MatchString(prefix) {
 		options.Name = prefix + replicaName(labels, separator)
 	}
 	return c.APIClient.ContainerCreate(ctx, options)
@@ -310,25 +322,24 @@ func (c *podmanComposeAPIClient) ContainerRemove(ctx context.Context, containerI
 	if err != nil || labels[podmanComposeConfigHashLabel] == "" {
 		return c.APIClient.ContainerRemove(ctx, containerID, options)
 	}
-	if !strings.HasSuffix(inspected.Container.Name, podmanReplacedSuffix) {
-		if _, renameErr := c.ContainerRename(ctx, containerID, mobyClient.ContainerRenameOptions{
-			NewName: inspected.Container.ID[:12] + podmanReplacedSuffix,
-		}); renameErr != nil {
+	if name := replacedName(inspected.Container.ID); strings.TrimPrefix(inspected.Container.Name, "/") != name {
+		if _, renameErr := c.ContainerRename(ctx, containerID, mobyClient.ContainerRenameOptions{NewName: name}); renameErr != nil {
 			return mobyClient.ContainerRemoveResult{}, renameErr
 		}
 	}
-	replaced, err := c.APIClient.ContainerList(ctx, mobyClient.ContainerListOptions{
-		All: true,
-		Filters: make(mobyClient.Filters).
-			Add("label", api.ProjectLabel+"="+labels[api.ProjectLabel], podmanComposeConfigHashLabel).
-			Add("name", podmanReplacedSuffix+"$"),
+	containers, err := c.APIClient.ContainerList(ctx, mobyClient.ContainerListOptions{
+		All:     true,
+		Filters: make(mobyClient.Filters).Add("label", api.ProjectLabel+"="+labels[api.ProjectLabel], podmanComposeConfigHashLabel),
 	})
 	if err != nil {
 		return mobyClient.ContainerRemoveResult{}, err
 	}
+	replaced := slices.DeleteFunc(containers.Items, func(ctr mobyContainer.Summary) bool {
+		return docker.ContainerNameFromNames(ctr.Names) != replacedName(ctr.ID)
+	})
 	// Each pass can free the containers that the ones it removed required.
-	for range replaced.Items {
-		for _, ctr := range replaced.Items {
+	for range replaced {
+		for _, ctr := range replaced {
 			if _, removeErr := c.APIClient.ContainerRemove(ctx, ctr.ID, options); removeErr != nil && !strings.Contains(removeErr.Error(), "has dependent containers") {
 				return mobyClient.ContainerRemoveResult{}, removeErr
 			}

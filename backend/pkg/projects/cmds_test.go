@@ -17,6 +17,7 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobyClient "github.com/moby/moby/client"
 
 	"getarcane.dev/arcane/v3/pkg/activity"
@@ -42,11 +43,6 @@ type (
 func (f *fakePodmanClient) ContainerList(_ context.Context, options mobyClient.ContainerListOptions) (mobyClient.ContainerListResult, error) {
 	return mobyClient.ContainerListResult{
 		Items: slices.DeleteFunc(slices.Clone(f.containers), func(ctr mobyContainer.Summary) bool {
-			for name := range options.Filters["name"] {
-				if !strings.HasSuffix(ctr.Names[0], strings.TrimSuffix(name, "$")) {
-					return true
-				}
-			}
 			for filter := range options.Filters["label"] {
 				key, value, exact := strings.Cut(filter, "=")
 				if got, ok := ctr.Labels[key]; !ok || (exact && got != value) {
@@ -89,22 +85,23 @@ func (f *fakePodmanClient) ContainerCreate(_ context.Context, options mobyClient
 }
 
 func (f *fakePodmanClient) NetworkList(context.Context, mobyClient.NetworkListOptions) (mobyClient.NetworkListResult, error) {
-	return mobyClient.NetworkListResult{}, nil
+	return mobyClient.NetworkListResult{Items: []mobyNetwork.Summary{{Name: "demo-backend"}}}, nil
 }
 
 func TestPodmanComposeContainersAreManagedByCompose(t *testing.T) {
-	const db, app, web = "db0000000000", "app000000000", "web000000000"
-	podmanCompose := func(id, name string) mobyContainer.Summary {
+	const db, app, web, run, named = "db0000000000", "a00000000000", "eb0000000000", "run000000000", "named0000000"
+	podmanCompose := func(id, service, name string) mobyContainer.Summary {
 		return mobyContainer.Summary{
 			ID:     id,
 			Names:  []string{"/" + name},
-			Labels: map[string]string{api.ProjectLabel: "demo", podmanComposeProjectLabel: "demo", podmanComposeConfigHashLabel: "hash"},
+			Labels: map[string]string{api.ProjectLabel: "demo", api.ServiceLabel: service, podmanComposeProjectLabel: "demo", podmanComposeConfigHashLabel: "hash"},
 		}
 	}
 	podman := &fakePodmanClient{
 		requires: map[string]string{app: db, web: app},
 		containers: []mobyContainer.Summary{
-			podmanCompose(db, "db"), podmanCompose(app, "demo_app_1"), podmanCompose(web, "demo_web_1"), podmanCompose("run", "demo_app_tmp42"),
+			podmanCompose(db, "db", "db"), podmanCompose(app, "app", "demo_app_1"), podmanCompose(web, "web", "demo_web_1"),
+			podmanCompose(run, "app", "demo_app_tmp42"), podmanCompose(named, "worker", "worker_replaced"), podmanCompose(named+"2", "job", "job_tmp42"),
 			{ID: "compose", Names: []string{"/demo-compose-1"}, Labels: map[string]string{api.ProjectLabel: "demo", api.ConfigHashLabel: "hash", api.OneoffLabel: "False"}},
 			{ID: "one-off", Names: []string{"/demo-run"}, Labels: map[string]string{api.ProjectLabel: "demo", api.ConfigHashLabel: "hash", api.OneoffLabel: "True"}},
 			{ID: "by-hand", Names: []string{"/by-hand"}, Labels: map[string]string{api.ProjectLabel: "demo"}},
@@ -123,26 +120,26 @@ func TestPodmanComposeContainersAreManagedByCompose(t *testing.T) {
 		return ids
 	}
 
-	require.Equal(t, []string{db, app, web, "run", "compose", "one-off"}, list(api.ConfigHashLabel))
-	require.Equal(t, []string{db, app, web, "compose"}, list(api.ConfigHashLabel, api.OneoffLabel+"=False"))
+	require.Equal(t, []string{db, app, web, run, named, named + "2", "compose", "one-off"}, list(api.ConfigHashLabel))
+	require.Equal(t, []string{db, app, web, named, named + "2", "compose"}, list(api.ConfigHashLabel, api.OneoffLabel+"=False"))
 
 	for _, step := range []struct {
 		remove string
 		left   []string
 	}{
-		{remove: db, left: []string{app, web, "compose"}},
-		{remove: app, left: []string{web, "compose"}},
-		{remove: web, left: []string{"compose"}},
+		{remove: db, left: []string{app, web, named, named + "2", "compose"}},
+		{remove: app, left: []string{web, named, named + "2", "compose"}},
+		{remove: web, left: []string{named, named + "2", "compose"}},
 	} {
 		_, err := client.ContainerRemove(t.Context(), step.remove, mobyClient.ContainerRemoveOptions{Force: true})
 		require.NoError(t, err)
 		require.Equal(t, step.left, list(api.ConfigHashLabel, api.OneoffLabel+"=False"))
 		require.False(t, slices.ContainsFunc(podman.containers, func(ctr mobyContainer.Summary) bool { return ctr.Names[0] == "/db" }), "the name is free for the replacement")
 	}
-	require.Equal(t, []string{"run", "compose", "one-off"}, list(api.ConfigHashLabel), "the last dependent takes the ones set aside with it")
+	require.Equal(t, []string{run, named, named + "2", "compose", "one-off"}, list(api.ConfigHashLabel), "the last dependent takes the ones set aside with it")
 
 	_, err := client.ContainerCreate(t.Context(), mobyClient.ContainerCreateOptions{
-		Name:   "web000000000_demo-web-1",
+		Name:   web + "_demo-web-1",
 		Config: &mobyContainer.Config{Labels: map[string]string{api.ProjectLabel: "demo", api.ServiceLabel: "web", api.ContainerNumberLabel: "1"}},
 	})
 	require.NoError(t, err)
@@ -151,6 +148,13 @@ func TestPodmanComposeContainersAreManagedByCompose(t *testing.T) {
 	created := podman.containers[len(podman.containers)-1]
 	require.Equal(t, []string{"/demo_web_1"}, created.Names, "podman-compose finds its containers by name")
 	require.Equal(t, "demo", created.Labels[podmanComposeProjectLabel])
+
+	_, err = client.ContainerCreate(t.Context(), mobyClient.ContainerCreateOptions{
+		Name:   "prod-demo-web-1",
+		Config: &mobyContainer.Config{Labels: map[string]string{api.ProjectLabel: "demo", api.ServiceLabel: "web", api.ContainerNumberLabel: "1"}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"/prod-demo-web-1"}, podman.containers[len(podman.containers)-1].Names, "a container_name is kept")
 }
 
 func TestDetachFromHTTPContext(t *testing.T) {

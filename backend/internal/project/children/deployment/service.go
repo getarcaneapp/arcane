@@ -72,6 +72,9 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeType
 		DockerHost: dockerHost,
 		All:        true,
 	})
+	summaries = slices.DeleteFunc(summaries, func(summary api.ContainerSummary) bool {
+		return summary.Labels[api.OneoffLabel] == "True"
+	})
 	deps := projects.NamespaceDependents(compProj, services, projects.PodmanComposeServices(summaries))
 	if len(deps) == 0 {
 		return nil, nil
