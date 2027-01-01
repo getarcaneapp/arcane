@@ -105,22 +105,24 @@ func TestRemoteDestinationService_ForgetDropsBackupReferences(t *testing.T) {
 	require.NoError(t, err)
 	insert := `INSERT INTO volume_backups (volume_name, size, created_at, s3_destination_id, remote_snapshot_id, local_snapshot_id, destination, status)
 		VALUES ('data', 0, CURRENT_TIMESTAMP, ?, ?, ?, ?, 'succeeded')`
-	require.NoError(t, db.Exec(insert, destination.ID, "remote-1", nil, "s3").Error)
-	require.NoError(t, db.Exec(insert, destination.ID, "remote-2", "local-2", "local_s3").Error)
-	require.NoError(t, db.Exec(insert, "other", "remote-3", "", "s3").Error)
+	databaseTesting.Exec(t, db, insert, destination.ID, "remote-1", nil, "s3")
+	databaseTesting.Exec(t, db, insert, destination.ID, "remote-2", "local-2", "local_s3")
+	databaseTesting.Exec(t, db, insert, "other", "remote-3", "", "s3")
 	require.ErrorIs(t, service.DeleteRemoteDestination(ctx, destination.ID), ErrRemoteDestinationInUse)
 
 	require.NoError(t, service.ForgetRemoteDestination(ctx, destination.ID))
 
 	_, err = service.GetRemoteDestination(ctx, destination.ID)
 	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
-	var rows []struct{ S3DestinationID, RemoteSnapshotID, LocalSnapshotID, Destination string }
-	require.NoError(t, db.Table("volume_backups").Order("remote_snapshot_id").Find(&rows).Error)
-	require.Len(t, rows, 2)
-	require.Equal(t, "local-2", rows[0].LocalSnapshotID)
-	require.Equal(t, "local", rows[0].Destination)
-	require.Empty(t, rows[0].S3DestinationID+rows[0].RemoteSnapshotID)
-	require.Equal(t, "other", rows[1].S3DestinationID)
+	var total, others int
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT COUNT(*), SUM(s3_destination_id = 'other') FROM volume_backups").Scan(&total, &others))
+	require.Equal(t, 2, total)
+	require.Equal(t, 1, others)
+	var kept database.VolumeBackup
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT local_snapshot_id, destination, s3_destination_id, remote_snapshot_id FROM volume_backups WHERE local_snapshot_id = 'local-2'").
+		Scan(&kept.LocalSnapshotID, &kept.Destination, &kept.S3DestinationID, &kept.RemoteSnapshotID))
+	require.Equal(t, "local", kept.Destination)
+	require.Empty(t, kit.FromPtr(kept.S3DestinationID)+kit.FromPtr(kept.RemoteSnapshotID))
 }
 
 func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testing.T) {
@@ -135,10 +137,10 @@ func TestRemoteDestinationService_UpdateRejectsLocationChangeWhileInUse(t *testi
 		UseSSL:          true,
 	})
 	require.NoError(t, err)
-	require.NoError(t, db.Exec(
+	databaseTesting.Exec(t, db,
 		"INSERT INTO volume_backups (volume_name, size, created_at, s3_destination_id, remote_snapshot_id) VALUES ('data', 0, CURRENT_TIMESTAMP, ?, ?)",
 		destination.ID, "snapshot-1",
-	).Error)
+	)
 
 	_, err = service.UpdateRemoteDestination(ctx, destination.ID, types.RemoteDestination{
 		Name:            destination.Name,
@@ -207,7 +209,7 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 	require.ErrorIs(t, err, ErrRemoteDestinationNotFound)
 
 	for _, id := range []string{"system:s3:destination-1", "volumes:s3:destination-1:inst-1", "system:local", "volumes:s3:other:inst-1"} {
-		require.NoError(t, db.Exec("INSERT INTO backup_repository_stats (id) VALUES (?)", id).Error)
+		databaseTesting.Exec(t, db, "INSERT INTO backup_repository_stats (id) VALUES (?)", id)
 	}
 	require.NoError(t, service.SyncRemoteDestinations(ctx, []types.RemoteDestination{
 		{
@@ -221,9 +223,9 @@ func TestRemoteDestinationService_SyncRemoteDestinations(t *testing.T) {
 		},
 	}))
 
-	var remainingStats []string
-	require.NoError(t, db.Table("backup_repository_stats").Order("id").Pluck("id", &remainingStats).Error)
-	require.Equal(t, []string{"system:local", "volumes:s3:other:inst-1"}, remainingStats)
+	var remainingStats string
+	require.NoError(t, db.Reader.QueryRowContext(ctx, "SELECT group_concat(id, ',' ORDER BY id) FROM backup_repository_stats").Scan(&remainingStats))
+	require.Equal(t, "system:local,volumes:s3:other:inst-1", remainingStats)
 
 	synced, err = service.db.GetRemoteDestination(ctx, "destination-1")
 	require.NoError(t, err)

@@ -1019,7 +1019,7 @@ func (s *VariableService) loadVariables(ctx context.Context) ([]database.ListGlo
 }
 
 func (s *VariableService) lockKey(ctx context.Context, tx *database.Queries, key string) error {
-	if s.db.Name() != "postgres" {
+	if s.db.Provider != "postgres" {
 		return nil
 	}
 	if err := tx.LockGlobalVariableKey(ctx, key); err != nil {

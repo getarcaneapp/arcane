@@ -9,17 +9,16 @@ import (
 	"time"
 
 	"github.com/hashicorp/golang-lru/v2"
-	"gorm.io/gorm"
 )
 
 type (
 	stmtCachePool struct {
 		*sql.DB
-		gorm      *gorm.DB
 		stmts     *lru.Cache[string, *sql.Stmt]
 		preparing map[string]struct{}
 		closing   context.Context
 		cancel    context.CancelFunc
+		provider  string
 		warming   sync.WaitGroup
 		mu        sync.Mutex
 	}
@@ -37,7 +36,7 @@ const (
 	stmtWarmTimeout       = 30 * time.Second
 )
 
-func newStmtCachePool(ctx context.Context, gormDB *gorm.DB, db *sql.DB) (*stmtCachePool, error) {
+func newStmtCachePool(ctx context.Context, provider string, db *sql.DB) (*stmtCachePool, error) {
 	ctx = context.WithoutCancel(ctx)
 	evict := func(_ string, stmt *sql.Stmt) {
 		closeEvictedStmt(ctx, stmt)
@@ -51,7 +50,7 @@ func newStmtCachePool(ctx context.Context, gormDB *gorm.DB, db *sql.DB) (*stmtCa
 		closing:   closing,
 		cancel:    cancel,
 		DB:        db,
-		gorm:      gormDB,
+		provider:  provider,
 		stmts:     stmts,
 		preparing: make(map[string]struct{}),
 	}, nil
@@ -156,7 +155,7 @@ func (p *stmtCachePool) QueryRowContext(ctx context.Context, query string, args 
 	return stmt.QueryRowContext(ctx, args...)
 }
 
-func (p *stmtCachePool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+func (p *stmtCachePool) BeginTx(ctx context.Context, opts *sql.TxOptions) (*stmtCacheTx, error) {
 	tx, err := p.DB.BeginTx(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -166,10 +165,6 @@ func (p *stmtCachePool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.
 		pool:  p,
 		stmts: make(map[string]*sql.Stmt),
 	}, nil
-}
-
-func (p *stmtCachePool) GetDBConn() (*sql.DB, error) {
-	return p.DB, nil
 }
 
 func (t *stmtCacheTx) stmt(ctx context.Context, query string) (*sql.Stmt, bool) {
@@ -233,8 +228,4 @@ func (t *stmtCacheTx) QueryRowContext(ctx context.Context, query string, args ..
 		return t.Tx.QueryRowContext(ctx, query, args...)
 	}
 	return stmt.QueryRowContext(ctx, args...)
-}
-
-func (t *stmtCacheTx) GetDBConn() (*sql.DB, error) {
-	return t.pool.DB, nil
 }

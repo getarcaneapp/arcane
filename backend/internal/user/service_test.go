@@ -644,7 +644,7 @@ func TestAttachOidcSubjectTransactional_RefusesDisabledUser(t *testing.T) {
 	t.Cleanup(userSvc.Stop)
 
 	u := createTestUser(t, userSvc, "u-disabled-oidc", "alice")
-	require.NoError(t, db.Model(&database.User{}).Where("id = ?", u.ID).Update("disabled", true).Error)
+	require.NoError(t, db.DisableUser(ctx, database.DisableUserParams{ID: u.ID}))
 
 	called := false
 	got, err := userSvc.AttachOidcSubjectTransactional(ctx, u.ID, "oidc-sub-1", func(target *database.User) {
@@ -655,8 +655,8 @@ func TestAttachOidcSubjectTransactional_RefusesDisabledUser(t *testing.T) {
 	require.ErrorIs(t, err, common.ErrUserDisabled)
 	require.False(t, called)
 
-	var reloaded database.User
-	require.NoError(t, db.Where("id = ?", u.ID).First(&reloaded).Error)
+	reloaded, err := db.GetUser(ctx, u.ID)
+	require.NoError(t, err)
 	require.Nil(t, reloaded.OidcSubjectID)
 	require.NotEqual(t, "Changed", kit.FromPtr(reloaded.DisplayName))
 }

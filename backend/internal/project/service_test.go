@@ -2260,13 +2260,10 @@ func TestProjectService_UpdateProject_FailedCapturePreservesHostEdit(t *testing.
 	require.NoError(t, os.WriteFile(env, []byte("PORT=8080\n"), 0o600))
 	compose := filepath.Join(path, "compose.yaml")
 	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
-	svc.db = &database.DB{
-		DB: svc.db.DB,
-		Queries: database.New(rejectedRevisions{DBTX: svc.db.ConnPool, beforeInsert: func() {
-			require.FileExists(t, filepath.Join(path, ".env"))
-			require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
-		}}),
-	}
+	svc.db.Queries = database.New(rejectedRevisions{DBTX: svc.db, beforeInsert: func() {
+		require.FileExists(t, filepath.Join(path, ".env"))
+		require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
+	}})
 	_, err := svc.UpdateProject(ctx, proj.ID, types.ProjectEdit{ComposeContent: new("services: {}\n")}, types.SystemUser)
 	require.ErrorContains(t, err, "revision rejected")
 	require.FileNotExists(t, filepath.Join(path, ".env"))
@@ -5935,7 +5932,7 @@ func TestProjectService_EnvDirectory_EnvSaveFails(t *testing.T) {
 	require.NoError(t, linkErr)
 	compose := filepath.Join(project.Path, "compose.yaml")
 	hostEdit := "services:\n  app:\n    image: nginx:1.28\n"
-	svc.db.Queries = database.New(hostEditDB{DBTX: svc.db.ConnPool, edit: func() {
+	svc.db.Queries = database.New(hostEditDB{DBTX: svc.db, edit: func() {
 		require.NoError(t, os.WriteFile(compose, []byte(hostEdit), 0o600))
 	}})
 	_, err = svc.UpdateProject(ctx, project.ID, types.ProjectEdit{ComposeContent: new("services: {}\n"), EnvContent: new("FOO=bar\n")}, types.SystemUser)

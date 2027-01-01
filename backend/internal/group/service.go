@@ -109,7 +109,7 @@ func lockGroup(ctx context.Context, tx *database.Queries, id string) (database.G
 }
 
 func (s *GroupService) saveError(err error) error {
-	if database.IsDuplicateKeyError(s.db.DB, err) {
+	if database.IsDuplicateKeyError(err) {
 		return common.ErrGroupNameTaken
 	}
 	return fmt.Errorf("failed to save group: %w", err)
@@ -519,9 +519,9 @@ func (s *GroupService) CreateIdpMapping(ctx context.Context, claimValue, groupID
 	}
 	if err := s.db.CreateGroupIdpMapping(ctx, database.CreateGroupIdpMappingParams(mapping)); err != nil {
 		switch {
-		case database.IsForeignKeyError(s.db.DB, err):
+		case database.IsForeignKeyError(err):
 			return nil, common.Classify(common.ErrInvalidRoleAssignment, fmt.Errorf("invalid role assignment: group %q does not exist", groupID))
-		case database.IsDuplicateKeyError(s.db.DB, err):
+		case database.IsDuplicateKeyError(err):
 			return nil, common.ErrGroupIdpMappingExists
 		}
 		return nil, fmt.Errorf("failed to create group IdP mapping: %w", err)

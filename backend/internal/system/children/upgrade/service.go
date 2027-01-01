@@ -789,7 +789,7 @@ func (s *Service) StartUpgradeJob(ctx context.Context, user types.Actor, environ
 		Results:               results,
 	}
 	createUpgradeJobErr := s.db.CreateUpgradeJob(ctx, database.CreateUpgradeJobParams(*job))
-	if database.IsDuplicateKeyError(s.db.DB, createUpgradeJobErr) {
+	if database.IsDuplicateKeyError(createUpgradeJobErr) {
 		return nil, errUpgradeJobInProgress
 	}
 	if createUpgradeJobErr != nil {

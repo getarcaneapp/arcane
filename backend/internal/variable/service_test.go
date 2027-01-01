@@ -87,13 +87,14 @@ func setupVariableServiceTest(t *testing.T, environments environmentInternal.Rem
 
 func createVariableTestEnvironment(t *testing.T, db *database.DB, id string) {
 	t.Helper()
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:      id,
 		Name:    "env-" + id,
 		ApiURL:  "http://env-" + id,
 		Status:  "online",
 		Enabled: true,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 }
 
 func TestCreateVariable_SecretEncryptedAtRestAndRedactedOnList(t *testing.T) {
@@ -324,14 +325,15 @@ func TestSyncEnvironment_LegacyAgentOmitsBuiltinsAndDefaultFlags(t *testing.T) {
 	})
 	ctx := t.Context()
 	token := "agent-token"
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          "env-agent",
 		Name:        "Agent",
 		ApiURL:      "agent://env-agent",
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 
 	registered, err := service.tunnels.RegisterSession(ctx, agent.NewAgentTunnel(agent.AgentTunnelConfig{
 		Conn:          agent.NewGRPCManagerTunnelConn(nil),
@@ -388,14 +390,15 @@ func TestSyncEnvironment_AgentMaterializesSecretsThroughAgentRoute(t *testing.T)
 			return json.Unmarshal([]byte(`{"success":true,"data":{"message":"updated"}}`), response)
 		},
 	})
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:          "env-agent",
 		Name:        "Agent",
 		ApiURL:      "agent://env-agent",
 		Status:      string(environmentInternal.EnvironmentStatusOnline),
 		Enabled:     true,
 		AccessToken: &token,
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	registered, err := service.tunnels.RegisterSession(t.Context(), agent.NewAgentTunnel(agent.AgentTunnelConfig{
 		Conn:          agent.NewGRPCManagerTunnelConn(nil),
 		EnvironmentID: "env-agent",

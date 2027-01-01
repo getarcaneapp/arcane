@@ -165,7 +165,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 	s.backup = systembackup.NewService(systembackup.Dependencies{
 		DB:                    p.DB,
 		Policies:              p.Policies,
-		SQLDB:                 p.DB.DB.DB,
+		SQLDB:                 p.DB.Writer,
 		ActorStore:            p.Actors.Store,
 		Docker:                p.DockerService,
 		Volumes:               p.VolumeService,

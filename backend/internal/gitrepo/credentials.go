@@ -213,7 +213,7 @@ func (s *GitRepositoryService) SaveCredential(ctx context.Context, id string, in
 		err = s.updateCredential(ctx, id, input, submitted)
 	}
 	if err != nil {
-		if database.IsDuplicateKeyError(s.db.DB, err) {
+		if database.IsDuplicateKeyError(err) {
 			return nil, common.Classify(common.ErrConflict, errors.New("git credential name already exists"))
 		}
 		return nil, err
@@ -292,7 +292,7 @@ func (s *GitRepositoryService) updateCredential(ctx context.Context, id string, 
 
 func (s *GitRepositoryService) DeleteCredential(ctx context.Context, id string) error {
 	deleted, err := s.db.DeleteGitCredential(ctx, id)
-	if database.IsForeignKeyError(s.db.DB, err) {
+	if database.IsForeignKeyError(err) {
 		return common.Classify(common.ErrConflict, errors.New("git credential is still used by repositories"))
 	}
 	if err != nil {

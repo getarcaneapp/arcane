@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"uuid"
@@ -19,6 +20,11 @@ var (
 )
 
 func init() {
+	sqlite.StrictPragmas(true)
+	if _, set := os.LookupEnv("MODERNC_SQLITE_OFD_LOCK"); !set {
+		_, _ = sqlite.OFDLocking(true)
+	}
+	_, _ = sqlite.Fdatasync(true)
 	fold := cases.Fold()
 	sqlite.MustRegisterDeterministicScalarFunction("casefold", 1,
 		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {

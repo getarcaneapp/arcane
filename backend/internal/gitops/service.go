@@ -907,7 +907,7 @@ func (s *GitOpsSyncService) createSyncRecord(ctx context.Context, tx *database.Q
 	now := time.Now().UTC()
 	syncRecord.ID, syncRecord.CreatedAt, syncRecord.UpdatedAt = uuid.New().String(), now, &now
 	err := tx.CreateGitOpsSync(ctx, database.CreateGitOpsSyncParams(syncRecord.GitOpsSync))
-	if database.IsDuplicateKeyError(s.db.DB, err) {
+	if database.IsDuplicateKeyError(err) {
 		return common.Classify(common.ErrConflict, errors.New("project already has a Git backup; disconnect it first"))
 	}
 	if err != nil {

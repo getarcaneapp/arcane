@@ -413,7 +413,7 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 			svc.Correlation = NewCorrelation(func() time.Time { return now })
 			msg := mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: mobyEvents.ActionStart, TimeNano: 123, Actor: mobyEvents.Actor{ID: "web"}}
 			if failure {
-				require.NoError(t, db.Exec("CREATE TRIGGER daemon_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'unavailable'); END").Error)
+				databaseTesting.Exec(t, db, "CREATE TRIGGER daemon_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'unavailable'); END")
 			}
 			if !failure {
 				svc.Correlation.MarkExpectation("container", "web", "")
@@ -422,7 +422,7 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 			require.NoError(t, svc.Stop(t.Context()))
 			requireDaemonCount(t, db, 0)
 			if failure {
-				require.NoError(t, db.Exec("DROP TRIGGER daemon_failure").Error)
+				databaseTesting.Exec(t, db, "DROP TRIGGER daemon_failure")
 			}
 			now = now.Add(time.Minute)
 			svc.RecordDockerEvent(t.Context(), msg)
@@ -434,7 +434,7 @@ func TestDaemonSuppressionAndFailureAllowLaterObservations(t *testing.T) {
 func requireDaemonCount(t *testing.T, db *database.DB, want int64) {
 	t.Helper()
 	var count int64
-	require.NoError(t, db.Table("events").Count(&count).Error)
+	require.NoError(t, db.Reader.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM events").Scan(&count))
 	require.Equal(t, want, count)
 }
 

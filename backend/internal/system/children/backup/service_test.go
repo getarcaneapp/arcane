@@ -127,18 +127,20 @@ func TestBackUpRemoteEnvironments(t *testing.T) {
 	recoveryKeys := backupInternal.NewRecoveryKeyStore(db)
 	require.NoError(t, recoveryKeys.Set(t.Context(), backupInternal.RecoveryKeyConfigID, managerKey))
 	for _, id := range []string{"env-new", "env-offline", "env-done"} {
-		require.NoError(t, db.Create(&database.Environment{
+		_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 			ID:      id,
 			Name:    id,
 			ApiURL:  "http://" + id,
 			Enabled: true,
-		}).Error)
+		})
+		require.NoError(t, environmentErr)
 	}
-	require.NoError(t, db.Create(&database.Environment{
+	_, environmentErr := db.CreateEnvironment(t.Context(), database.CreateEnvironmentParams{
 		ID:     "env-disabled",
 		Name:   "env-disabled",
 		ApiURL: "http://env-disabled",
-	}).Error)
+	})
+	require.NoError(t, environmentErr)
 	run := &types.SystemBackupRun{
 		ID:              "system-run",
 		Destination:     types.SystemBackupDestinationLocalS3,

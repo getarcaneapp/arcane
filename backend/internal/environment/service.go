@@ -607,7 +607,7 @@ func (s *EnvironmentService) deleteEnvironmentInTx(ctx context.Context, tx *data
 	if scopeErr := errors.Join(tx.LockEnvironmentVariables(ctx, id), tx.LockEnvironmentProviders(ctx, id)); scopeErr != nil {
 		return deletedEnvironment{}, fmt.Errorf("failed to lock environment variables and providers: %w", scopeErr)
 	}
-	if s.db.Name() == "postgres" {
+	if s.db.Provider == "postgres" {
 		if bindingErr := tx.LockSwarmBindings(ctx); bindingErr != nil {
 			return deletedEnvironment{}, fmt.Errorf("failed to lock swarm node bindings: %w", bindingErr)
 		}
@@ -1616,7 +1616,7 @@ func (s *EnvironmentService) BindSwarmNodeEnvironment(
 ) (*database.Environment, error) {
 	bound, err := s.storeChange(environmentID, func() (stored database.Environment, err error) {
 		err = s.db.InTx(ctx, func(tx *database.Queries) error {
-			if s.db.Name() == "postgres" {
+			if s.db.Provider == "postgres" {
 				if lockErr := tx.LockSwarmBindings(ctx); lockErr != nil {
 					return fmt.Errorf("failed to lock swarm node bindings: %w", lockErr)
 				}

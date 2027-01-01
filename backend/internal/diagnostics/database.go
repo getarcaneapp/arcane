@@ -57,33 +57,30 @@ const (
 )
 
 func (s *DiagnosticsService) CollectDatabase(ctx context.Context) (types.DatabaseDiagnostics, error) {
-	d := types.DatabaseDiagnostics{Provider: s.db.Name()}
+	d := types.DatabaseDiagnostics{Provider: s.db.Provider}
 
-	pool, err := s.db.DB.DB()
-	if err != nil {
-		return d, fmt.Errorf("get database connection pool: %w", err)
-	}
 	if s.db.Reader == nil {
-		d.Pools = []types.DatabasePool{databasePool("shared", pool)}
+		d.Pools = []types.DatabasePool{databasePool("shared", s.db.Writer)}
 	} else {
-		d.Pools = []types.DatabasePool{databasePool("write", pool), databasePool("read", s.db.Reader)}
+		d.Pools = []types.DatabasePool{databasePool("write", s.db.Writer), databasePool("read", s.db.Reader)}
 	}
 
-	if err = s.db.ConnPool.QueryRowContext(ctx, schemaVersionQuery).Scan(&d.SchemaVersion); err != nil {
+	err := s.db.QueryRowContext(ctx, schemaVersionQuery).Scan(&d.SchemaVersion)
+	if err != nil {
 		return d, fmt.Errorf("read schema version: %w", err)
 	}
 
 	if d.Provider == "postgres" {
 		var info types.DatabaseInfo
-		if err = s.db.ConnPool.QueryRowContext(ctx, postgresInfoQuery).Scan(&d.Version, &info.Name, &info.SizeBytes, &d.CacheHitRatio, &d.ServerConnections, &d.MaxServerConnections); err != nil {
+		if err = s.db.QueryRowContext(ctx, postgresInfoQuery).Scan(&d.Version, &info.Name, &info.SizeBytes, &d.CacheHitRatio, &d.ServerConnections, &d.MaxServerConnections); err != nil {
 			return d, fmt.Errorf("read database size: %w", err)
 		}
-		info.Tables, err = databaseTables(ctx, s.db.ConnPool, postgresTablesQuery)
+		info.Tables, err = databaseTables(ctx, s.db, postgresTablesQuery)
 		d.Databases = append(d.Databases, info)
 		return d, err
 	}
 
-	stores := []database.DBTX{s.db.ConnPool}
+	stores := []database.DBTX{s.db}
 	select {
 	case <-s.actors.Ready():
 		store, storeErr := s.actors.Store()

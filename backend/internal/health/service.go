@@ -49,13 +49,9 @@ func (s *Service) Ready(ctx context.Context) types.ReadinessResponse {
 
 	checks := map[string]string{
 		"database": func() string {
-			sqlDB, err := s.db.DB.DB()
-			if err != nil {
-				return fmt.Sprintf("get database handle: %v", err)
-			}
 			pingCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 			defer cancel()
-			if pingErr := sqlDB.PingContext(pingCtx); pingErr != nil {
+			if pingErr := s.db.Writer.PingContext(pingCtx); pingErr != nil {
 				return pingErr.Error()
 			}
 			return checkOK

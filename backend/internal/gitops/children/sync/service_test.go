@@ -849,9 +849,7 @@ func TestGitOpsSyncService_GetDirectorySyncProject_RecoversUniqueDirectoryCandid
 		ProjectID:     &missingProjectID,
 		SyncDirectory: true,
 	}
-	sqlDB, err := db.DB.DB()
-	require.NoError(t, err)
-	conn, err := sqlDB.Conn(ctx)
+	conn, err := db.Writer.Conn(ctx)
 	require.NoError(t, err)
 	_, err = conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF")
 	require.NoError(t, err)

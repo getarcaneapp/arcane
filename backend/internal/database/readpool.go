@@ -12,11 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/libtnb/sqlite"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
-	"gorm.io/gorm"
-	"gorm.io/plugin/opentelemetry/metrics"
 )
 
 type (
@@ -47,7 +44,7 @@ func (r *sqliteReadRouter) QueryRowContext(ctx context.Context, query string, ar
 	return r.route(query).QueryRowContext(ctx, query, args...)
 }
 
-func (r *sqliteReadRouter) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+func (r *sqliteReadRouter) BeginTx(ctx context.Context, opts *sql.TxOptions) (*stmtCacheTx, error) {
 	if opts != nil && opts.ReadOnly {
 		return r.reader.BeginTx(ctx, opts)
 	}
@@ -98,36 +95,27 @@ func sqliteReadDSN(connString string) string {
 	}).String()
 }
 
-func attachSQLiteReadPool(ctx context.Context, gormDB *gorm.DB, writer *sql.DB, readDSN string) (*sql.DB, error) {
-	readerGorm, err := gorm.Open(sqlite.Open(readDSN), &gorm.Config{
-		Logger: customGormLogger,
-	})
+func (db *DB) attachSQLiteReadPool(ctx context.Context, writer *stmtCachePool, readDSN string) error {
+	reader, err := sql.Open("sqlite", readDSN)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open SQLite read pool: %w", err)
+		return fmt.Errorf("failed to open SQLite read pool: %w", err)
 	}
-	reader, err := readerGorm.DB()
+	pool, err := newStmtCachePool(ctx, db.Provider, reader)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get SQLite read pool: %w", err)
+		return errors.Join(err, reader.Close())
+	}
+	db.Reader = reader
+	db.connPool = &sqliteReadRouter{
+		stmtCachePool: writer,
+		reader:        pool,
+	}
+	if err = reader.PingContext(ctx); err != nil {
+		return fmt.Errorf("failed to open SQLite read pool: %w", err)
 	}
 	readConns := min(max(runtime.NumCPU(), 2), 4)
 	reader.SetMaxIdleConns(readConns)
 	reader.SetMaxOpenConns(readConns)
 	reader.SetConnMaxLifetime(sqliteReadConnMaxLifetime)
 	reader.SetConnMaxIdleTime(sqliteConnMaxIdleTime)
-	metrics.ReportDBStatsMetrics(reader, metric.WithAttributes(attribute.String("db.pool", "read")))
-	writerPool, err := newStmtCachePool(ctx, gormDB, writer)
-	if err != nil {
-		return nil, err
-	}
-	readerPool, err := newStmtCachePool(ctx, gormDB, reader)
-	if err != nil {
-		return nil, err
-	}
-	router := &sqliteReadRouter{
-		stmtCachePool: writerPool,
-		reader:        readerPool,
-	}
-	gormDB.ConnPool = router
-	gormDB.Statement.ConnPool = router
-	return reader, nil
+	return reportPoolMetrics(reader, metric.WithAttributes(attribute.String("db.pool", "read")))
 }

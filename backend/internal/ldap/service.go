@@ -430,13 +430,13 @@ func (s *LdapService) reconcile(ctx context.Context, tx *database.Queries, snaps
 			writeIDs = append(writeIDs, current.ID)
 		}
 	}
-	claiming := s.db.Name() == "postgres" && slices.Contains(changed, true)
+	claiming := s.db.Provider == "postgres" && slices.Contains(changed, true)
 	switch {
 	case claiming && lockFirst:
 		if err = tx.LockLdapUsers(ctx); err == nil {
 			err = tx.LockAllUserClaims(ctx)
 		}
-	case s.db.Name() == "postgres" && len(writeIDs) > 0:
+	case s.db.Provider == "postgres" && len(writeIDs) > 0:
 		_, err = tx.ListUsersForUpdate(ctx, writeIDs)
 	}
 	if err != nil {

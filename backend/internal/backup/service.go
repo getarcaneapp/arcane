@@ -1304,7 +1304,7 @@ func (p *Policies) List(ctx context.Context, kind, subjectID string) ([]database
 }
 
 func (p *Policies) listCurrent(ctx context.Context, kind, subjectID string) (policies []database.BackupPolicy, err error) {
-	if p.db.Name() != "sqlite" {
+	if p.db.Provider != "sqlite" {
 		return p.List(ctx, kind, subjectID)
 	}
 	if err = p.db.InTx(ctx, func(tx *database.Queries) (listErr error) {
@@ -1367,7 +1367,7 @@ func (p *Policies) Reconcile[U any](ctx context.Context, r PolicyReconciliation[
 	}
 
 	if persistErr := p.db.InTx(ctx, func(tx *database.Queries) error {
-		if len(existing) == 0 && p.db.Name() == "postgres" {
+		if len(existing) == 0 && p.db.Provider == "postgres" {
 			if lockErr := tx.LockBackupPolicySubject(ctx, r.Kind+":"+r.SubjectID); lockErr != nil {
 				return lockErr
 			}

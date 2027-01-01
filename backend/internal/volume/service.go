@@ -1140,7 +1140,7 @@ func RenameBackupMetadata(ctx context.Context, db *database.DB, tx *database.Que
 	}); err != nil {
 		return fmt.Errorf("rename volume backup history: %w", err)
 	}
-	if db.Name() == "postgres" {
+	if db.Provider == "postgres" {
 		if err := tx.LockBackupPolicySubject(ctx, backupInternal.PolicyVolume+":"+oldName); err != nil {
 			return fmt.Errorf("lock volume backup policies: %w", err)
 		}

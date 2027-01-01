@@ -81,8 +81,6 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 		Trigger:     types.SystemBackupTriggerManual,
 		Destination: string(types.SystemBackupDestinationLocal),
 	}))
-	sqlDB, err := db.DB.DB()
-	require.NoError(t, err)
 	require.NoError(t, db.CreateVolumeBackup(t.Context(), database.CreateVolumeBackupParams{
 		ID: "vb1", VolumeName: "app-data", CreatedAt: now.Add(-time.Minute), Status: types.VolumeBackupStatusSucceeded,
 		Trigger: types.VolumeBackupTriggerScheduled, Destination: string(types.VolumeBackupDestinationLocal),
@@ -93,14 +91,12 @@ func TestListBackupHistoryClassifiesAndFiltersOrigins(t *testing.T) {
 		Trigger: types.VolumeBackupTriggerManual, Destination: string(types.VolumeBackupDestinationLocal),
 		Format: string(types.VolumeBackupFormatRustic),
 	}))
-	_, err = sqlDB.ExecContext(t.Context(), `INSERT INTO project_backups (id, project_id, project_name, status, trigger, destination, local_snapshot_id,
+	databaseTesting.Exec(t, db, `INSERT INTO project_backups (id, project_id, project_name, status, trigger, destination, local_snapshot_id,
 		remote_snapshot_id, s3_destination_id, policy_id, error, size, created_at, remote_instance_id)
 		VALUES ('pb1', 'p1', 'web', 'succeeded', 'scheduled', 'local', 'snap', '', '', 'pp1', '', 10, ?, ''),
 		('pb2', 'p2', 'old', 'succeeded', 'manual', 'local', 'snap2', '', '', '', '', 20, ?, '')`,
 		now.Add(-3*time.Minute), now.Add(-4*time.Minute))
-	require.NoError(t, err)
-	_, err = sqlDB.ExecContext(t.Context(), "INSERT INTO projects (id, name, path, status) VALUES ('p1', 'web', '/web', 'running')")
-	require.NoError(t, err)
+	databaseTesting.Exec(t, db, "INSERT INTO projects (id, name, path, status) VALUES ('p1', 'web', '/web', 'running')")
 	settingsService, err := settingsInternal.NewSettingsService(settingsInternal.SettingsServiceParams{
 		Ctx:    t.Context(),
 		DB:     db,
