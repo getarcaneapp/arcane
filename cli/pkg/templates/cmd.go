@@ -650,12 +650,10 @@ func newCreateCmd() *cobra.Command {
 			}
 
 			req := types.Template{
-				BaseTemplate: types.BaseTemplate{
-					Name:        opts.name,
-					Description: opts.description,
-				},
-				Content:    string(content),
-				EnvContent: &envContent,
+				Name:        opts.name,
+				Description: opts.description,
+				Content:     string(content),
+				EnvContent:  &envContent,
 			}
 
 			c, err := client.NewFromConfig(cmd.Context())

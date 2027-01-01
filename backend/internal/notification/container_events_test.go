@@ -3,6 +3,7 @@ package notification
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 	"time"
 
@@ -22,9 +23,7 @@ type fakePodmanInspector struct {
 
 func containerEventMessage(id string, action mobyEvents.Action, attributes map[string]string) mobyEvents.Message {
 	attrs := map[string]string{"name": id + "-name"}
-	for key, value := range attributes {
-		attrs[key] = value
-	}
+	maps.Copy(attrs, attributes)
 	return mobyEvents.Message{Type: mobyEvents.ContainerEventType, Action: action, Actor: mobyEvents.Actor{ID: id, Attributes: attrs}}
 }
 

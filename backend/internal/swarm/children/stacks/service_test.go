@@ -297,7 +297,7 @@ func TestAggregateKeepsSourceOwningManagerPerCluster(t *testing.T) {
 		},
 	})
 
-	body, err := (&Service{}).Aggregate(ctx, pagination.QueryParams{Params: pagination.Params{Limit: 20}})
+	body, err := (&Service{}).Aggregate(ctx, pagination.QueryParams{Limit: 20})
 	require.NoError(t, err)
 
 	rows := make([]string, 0, len(body.Data))
@@ -311,8 +311,8 @@ func TestAggregateKeepsSourceOwningManagerPerCluster(t *testing.T) {
 func TestStackUpdateInfo_ComparesPinnedDigest(t *testing.T) {
 	const ref = "nginx:1.27"
 	services := []composeTypes.ServiceConfig{
-		{Name: "shop_web", ContainerSpec: composeTypes.ContainerSpec{Image: ref}},
-		{Name: "shop_worker", ContainerSpec: composeTypes.ContainerSpec{Image: ref}},
+		{Name: "shop_web", Image: ref},
+		{Name: "shop_worker", Image: ref},
 	}
 	pulled := &types.ImageUpdateInfo{UpdateType: "digest", CurrentDigest: "sha256:new", LatestDigest: "sha256:new"}
 	behind := &types.ImageUpdateInfo{UpdateType: "digest", CurrentDigest: "sha256:old", LatestDigest: "sha256:new", HasUpdate: true}

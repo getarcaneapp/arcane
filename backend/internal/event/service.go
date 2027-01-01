@@ -445,9 +445,11 @@ func (s *EventService) ListRecentEnvironmentEvents(ctx context.Context, environm
 	var recent []types.Event
 	for _, typeFilter := range kit.Ternary(len(typeFilters) > 0, typeFilters, []string{""}) {
 		matched, _, err := s.ListEventsPaginated(ctx, pagination.QueryParams{
-			Filters:    map[string]string{"environmentId": environmentID, "type": typeFilter},
-			SortParams: pagination.SortParams{Sort: "timestamp", Order: pagination.SortDesc},
-			Params:     pagination.Params{Limit: limit, SkipCount: true},
+			Filters:   map[string]string{"environmentId": environmentID, "type": typeFilter},
+			Sort:      "timestamp",
+			Order:     pagination.SortDesc,
+			Limit:     limit,
+			SkipCount: true,
 		})
 		if err != nil {
 			return nil, err

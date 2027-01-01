@@ -1705,12 +1705,14 @@ func (s *Service) StartRestore(ctx context.Context, opts StartRestoreOptions) (s
 		return "", err
 	}
 	p := restorePlan{
-		RestoreState: backupInternal.RestoreState{Redeploy: opts.Request.Redeploy, Create: create, MayStop: len(active) > 0},
-		ID:           uuid.New().String(),
-		BackupID:     entry.ID,
-		ProjectID:    project.ID,
-		Volumes:      targets,
-		Files:        files,
+		Redeploy:  opts.Request.Redeploy,
+		Create:    create,
+		MayStop:   len(active) > 0,
+		ID:        uuid.New().String(),
+		BackupID:  entry.ID,
+		ProjectID: project.ID,
+		Volumes:   targets,
+		Files:     files,
 	}
 	if permErr := common.Classify(common.ErrForbidden, middleware.RequireResourcePermissions(ctx, opts.EnvironmentID, authz.ResourceTypeProject, opts.ProjectID, p.extraPermissions())); permErr != nil {
 		return "", permErr
@@ -1933,14 +1935,17 @@ func (s *Service) prepareRestore(ctx context.Context, p restorePlan) (restorePla
 		return restorePlan{}, common.Classify(common.ErrConflict, fmt.Errorf("project %s started after the restore was requested; start the restore again", project.Name))
 	}
 	return restorePlan{
-		RestoreState: backupInternal.RestoreState{Redeploy: p.Redeploy, Create: create, MayStop: p.MayStop, Running: len(active) > 0},
-		ID:           p.ID,
-		BackupID:     p.BackupID,
-		ProjectID:    p.ProjectID,
-		ProjectPath:  kit.Ternary(p.Files, project.Path, ""),
-		ComposeName:  composeName,
-		Volumes:      targets,
-		Files:        p.Files,
+		Redeploy:    p.Redeploy,
+		Create:      create,
+		MayStop:     p.MayStop,
+		Running:     len(active) > 0,
+		ID:          p.ID,
+		BackupID:    p.BackupID,
+		ProjectID:   p.ProjectID,
+		ProjectPath: kit.Ternary(p.Files, project.Path, ""),
+		ComposeName: composeName,
+		Volumes:     targets,
+		Files:       p.Files,
 	}, nil
 }
 

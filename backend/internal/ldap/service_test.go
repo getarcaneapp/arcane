@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -123,9 +124,7 @@ func newTestEnv(t *testing.T, fake *fakeDirectory, overrides map[string]string) 
 		"ldapAttributeUserDisplayName":      "displayName",
 		"ldapAttributeGroupName":            "cn",
 	}
-	for key, value := range overrides {
-		values[key] = value
-	}
+	maps.Copy(values, overrides)
 	updates := make([]types.SettingUpdate, 0, len(values))
 	for key, value := range values {
 		updates = append(updates, types.SettingUpdate{Key: key, Value: value})

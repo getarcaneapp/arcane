@@ -88,12 +88,10 @@ func (s *ProjectService) GetProjectRevision(ctx context.Context, projectID, revi
 		restoreSelectionCompatible(ctx, proj, snapshot, selection) &&
 		file == filepath.Join(proj.Path, snapshot.ComposeFileName)
 	return types.ProjectRevisionDetail{ //exhaustruct:enforce
-		ProjectRevision: types.ProjectRevision{ //exhaustruct:enforce
-			ID:        row.ID,
-			CreatedBy: row.CreatedBy,
-			CreatedAt: row.CreatedAt,
-			Source:    row.Source,
-		},
+		ID:               row.ID,
+		CreatedBy:        row.CreatedBy,
+		CreatedAt:        row.CreatedAt,
+		Source:           row.Source,
 		ComposeSnapshot:  snapshot,
 		RestoreSupported: supported,
 	}, nil

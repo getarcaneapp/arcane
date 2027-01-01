@@ -166,11 +166,12 @@ func snapshotTags(entry *database.ProjectBackup) []string {
 
 func snapshotRun(entry *database.ProjectBackup, p plan) backupInternal.SnapshotRun {
 	return backupInternal.SnapshotRun{
-		Snapshots:          runSnapshots(entry),
-		RunID:              entry.ID,
-		Label:              entry.ProjectName,
-		Tags:               append(snapshotTags(entry), backupInternal.RunSnapshotTag(entry.ID)),
-		DestinationOptions: backupInternal.DestinationOptions{Local: p.LocalEnabled, Remote: p.S3Enabled},
+		Snapshots: runSnapshots(entry),
+		RunID:     entry.ID,
+		Label:     entry.ProjectName,
+		Tags:      append(snapshotTags(entry), backupInternal.RunSnapshotTag(entry.ID)),
+		Local:     p.LocalEnabled,
+		Remote:    p.S3Enabled,
 	}
 }
 

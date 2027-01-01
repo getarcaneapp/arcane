@@ -133,11 +133,12 @@ func runSnapshots(entry *types.VolumeBackup) backupInternal.RunSnapshots {
 
 func snapshotRun(entry *types.VolumeBackup, plan backupPlan) backupInternal.SnapshotRun {
 	return backupInternal.SnapshotRun{
-		Snapshots:          runSnapshots(entry),
-		RunID:              entry.ID,
-		Label:              entry.VolumeName,
-		Tags:               []string{backupInternal.RunSnapshotTag(entry.ID)},
-		DestinationOptions: backupInternal.DestinationOptions{Local: plan.LocalEnabled, Remote: plan.S3Enabled},
+		Snapshots: runSnapshots(entry),
+		RunID:     entry.ID,
+		Label:     entry.VolumeName,
+		Tags:      []string{backupInternal.RunSnapshotTag(entry.ID)},
+		Local:     plan.LocalEnabled,
+		Remote:    plan.S3Enabled,
 	}
 }
 

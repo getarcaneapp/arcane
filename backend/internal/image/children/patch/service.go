@@ -163,10 +163,11 @@ func (s *Service) PatchTarget(ctx context.Context, target Target, recordID strin
 	output := kit.FromPtr(target.Previous).PatchedRef
 	tag := output[strings.LastIndex(output, ":")+1:]
 	record, run, err := s.startPatch(ctx, types.LocalDockerEnvironmentID, target.ImageID, patchRequest{
-		PatchOptions: types.PatchOptions{ScanID: target.ImageID, PatchedTag: tag},
-		source:       target.ImageName,
-		stage:        target.Refresh || target.Deploy,
-		clean:        clean,
+		ScanID:     target.ImageID,
+		PatchedTag: tag,
+		source:     target.ImageName,
+		stage:      target.Refresh || target.Deploy,
+		clean:      clean,
 	}, scheduledPatchUser, recordID)
 	if err != nil {
 		return nil, err
