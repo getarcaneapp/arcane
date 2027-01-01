@@ -148,16 +148,6 @@ jobs:
           NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
           NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
 
-      # Depot's builder can't parse Windows version platforms.
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Add Windows to the agent image
-        env:
-          IMAGE_VERSION: ${{ needs.next-version.outputs.version }}
-          IMAGE_CHANNEL: next
-        run: bash scripts/ci/add-windows-agent.sh
-
       - name: Resolve canonical image digests
         id: digests
         env:

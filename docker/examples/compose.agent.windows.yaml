@@ -1,15 +1,12 @@
-# Windows Server 2022 or 2025, with Docker Engine running Windows containers.
 services:
   arcane-agent:
     image: getarcaneapp/agent:latest
     pull_policy: always
     container_name: arcane-agent
-    # Windows only mounts the Docker engine's named pipe under process isolation.
     isolation: process
     environment:
       - ARCANE_AGENT=true
       - ARCANE_AGENT_TOKEN=arc_etkn_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-      # auto (default) prefers gRPC and falls back to websocket; grpc or websocket forces one.
       - ARCANE_AGENT_TRANSPORT=auto
     volumes:
       - type: npipe

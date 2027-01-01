@@ -187,25 +187,6 @@ jobs:
       - name: Run check
         run: just ${{ matrix.check.recipe }}
 
-  windows-agent-image:
-    name: Windows Agent Image
-    runs-on: depot-ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Just
-        uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
-        with:
-          tool: just
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build image
-        run: just build image agent-windows
-
   frontend-linter:
     name: Frontend Linter
     runs-on: depot-ubuntu-latest

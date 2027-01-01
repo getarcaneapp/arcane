@@ -72,6 +72,7 @@ builds:
     goos:
       - linux
       - darwin
+      - windows
     goarch:
       - amd64
       - arm64
@@ -89,6 +90,10 @@ builds:
     ignore:
       - goos: darwin
         goarch: riscv64
+      - goos: windows
+        goarch: arm64
+      - goos: windows
+        goarch: '386'
     ldflags:
       - -w -s
       - -buildid={{ .Version }}
@@ -317,6 +322,7 @@ dockers_v2:
       - linux/arm64
       - linux/arm/v7
       - linux/riscv64
+      - windows/amd64
     labels:
       'org.opencontainers.image.authors': 'Arcane Organization'
       'org.opencontainers.image.url': 'https://github.com/getarcaneapp/arcane'

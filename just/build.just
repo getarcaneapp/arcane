@@ -8,5 +8,5 @@ list:
 # Application code: frontend, backend, windows, all
 mod single 'build/single.just'
 
-# Container images: manager, agent, agent-windows [tag] [--push]
+# Container images: manager, agent [tag] [--push]
 mod image 'build/image.just'
