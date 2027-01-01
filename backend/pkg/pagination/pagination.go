@@ -19,13 +19,6 @@ const (
 	UnknownTotal int64 = -1
 )
 
-func (p Params) FetchWindow() int {
-	if p.Limit == -1 {
-		return -1
-	}
-	return p.Start + p.Limit + kit.Ternary(p.SkipCount, 1, 0)
-}
-
 func (p Params) pageSize() int {
 	if p.Limit <= 0 {
 		return 20

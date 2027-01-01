@@ -378,7 +378,7 @@ type (
 	}
 
 	UpgradeJob struct {
-		CreatedAt             time.Time          `json:"createdAt" sortable:"true"`
+		CreatedAt             time.Time          `json:"createdAt"`
 		UpdatedAt             *time.Time         `json:"updatedAt,omitempty"`
 		Error                 *string            `json:"error,omitempty"`
 		CompletedAt           *time.Time         `json:"completedAt,omitempty"`
