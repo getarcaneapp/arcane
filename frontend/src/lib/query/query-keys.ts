@@ -183,6 +183,9 @@ export const queryKeys = {
 		all: ['oidc-mappings'] as const,
 		list: () => ['oidc-mappings', 'list'] as const
 	},
+	managers: {
+		all: ['managers'] as const
+	},
 	scim: {
 		config: () => ['scim', 'config'] as const
 	},

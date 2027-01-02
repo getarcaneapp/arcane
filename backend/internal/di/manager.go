@@ -37,6 +37,7 @@ var (
 			appimagesInternal.NewApplicationImagesService,
 			providePasskeyService,
 			enrollmentInternal.NewEnrollmentService,
+			enrollmentInternal.NewManagerService,
 			oidcInternal.NewOidcService,
 			scimInternal.NewScimService,
 			provideJWKSetManager,

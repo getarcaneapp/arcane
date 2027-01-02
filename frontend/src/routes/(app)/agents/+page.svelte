@@ -12,7 +12,7 @@
 	import NewEnvironmentSheet from '#lib/components/sheets/new-environment-sheet.svelte';
 	import { TabBar } from '#lib/components/tab-bar/index.js';
 	import { useUrlTab } from '#lib/hooks/use-url-tab.svelte.js';
-	import { ApiKeyIcon, DownloadIcon, EnvironmentsIcon, UpdateIcon } from '#lib/icons/index.js';
+	import { ApiKeyIcon, DownloadIcon, EnvironmentsIcon, MonitorIcon, UpdateIcon } from '#lib/icons/index.js';
 	import { ResourcePageLayout, type ActionButton } from '#lib/layouts/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentListQuery } from '#lib/query/environments.js';
@@ -20,6 +20,7 @@
 	import { environmentManagementService } from '#lib/services/env-mgmt-service.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
+	import userStore from '#lib/stores/user-store.svelte.js';
 	import { GLOBAL_SCOPE } from '#lib/types/ui/role.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { hasPermission } from '#lib/utils/auth.js';
@@ -30,6 +31,7 @@
 
 	import EnrollmentTokensTab from './components/enrollment-tokens-tab.svelte';
 	import EnvironmentTable from './components/environment-table.svelte';
+	import ManagersTab from './components/managers-tab.svelte';
 
 	let { data } = $props();
 	const queryClient = useQueryClient();
@@ -63,6 +65,7 @@
 
 	const canCreateEnvironment = $derived(hasPermission('environments:create', GLOBAL_SCOPE));
 	const canDeleteEnvironment = $derived(hasPermission('environments:delete', GLOBAL_SCOPE));
+	const canManageManagers = $derived(userStore.isGlobalAdmin());
 	const canUpdateEnvironments = $derived(hasShownPermission('system:upgrade'));
 
 	const urlTab = useUrlTab({
@@ -77,6 +80,12 @@
 				label: m.enrollment_tokens(),
 				icon: ApiKeyIcon,
 				visible: canCreateEnvironment
+			},
+			{
+				value: 'managers',
+				label: m.managers(),
+				icon: MonitorIcon,
+				visible: canManageManagers
 			}
 		],
 		defaultTab: () => 'environments'
@@ -224,6 +233,12 @@
 			{#if canCreateEnvironment}
 				<Tabs.Content value="enrollment-tokens">
 					<EnrollmentTokensTab />
+				</Tabs.Content>
+			{/if}
+
+			{#if canManageManagers}
+				<Tabs.Content value="managers">
+					<ManagersTab />
 				</Tabs.Content>
 			{/if}
 		</Tabs.Root>

@@ -87,6 +87,36 @@ func Agent(p AgentParams) (string, string) {
 		), "\n")
 }
 
+func Manager(token string) (dockerRun, dockerCompose string) {
+	return strings.Join([]string{
+			"docker run -d \\",
+			"  --pull always \\",
+			"  --name arcane \\",
+			"  --restart unless-stopped \\",
+			"  -p 3552:3552 \\",
+			"  -e ARCANE_JOIN_TOKEN=" + token + " \\",
+			"  -v arcane-data:" + DeploymentSnippetsDataPath + " \\",
+			"  ghcr.io/getarcaneapp/manager:latest",
+		}, "\n"),
+		strings.Join([]string{
+			"services:",
+			"  arcane:",
+			"    image: ghcr.io/getarcaneapp/manager:latest",
+			"    pull_policy: always",
+			"    container_name: arcane",
+			"    restart: unless-stopped",
+			"    ports:",
+			"      - 3552:3552",
+			"    environment:",
+			"      - ARCANE_JOIN_TOKEN=" + token,
+			"    volumes:",
+			"      - arcane-data:" + DeploymentSnippetsDataPath,
+			"",
+			"volumes:",
+			"  arcane-data:",
+		}, "\n")
+}
+
 func Install(p AgentParams) string {
 	command := "curl -fsSL '" + httpx.ManagerBaseURL(p.ManagerURL) + "/api/agents/install.sh' | sudo bash -s -- --token " + p.Token
 	if types.EnrollmentTokenManagerURL(p.Token) == "" {

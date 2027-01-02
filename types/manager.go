@@ -33,7 +33,7 @@ type (
 	}
 
 	ManagerDatabaseRequest struct {
-		DatabaseURL string `json:"databaseUrl" maxLength:"2048" doc:"Empty PostgreSQL database that every manager can reach"`
+		DatabaseURL string `json:"databaseUrl,omitempty" maxLength:"2048" doc:"Empty PostgreSQL database that every manager can reach; ignored when this manager already uses PostgreSQL"`
 		URL         string `json:"url" maxLength:"2048" doc:"Address where agents and other managers reach this manager"`
 	}
 
@@ -43,8 +43,9 @@ type (
 	}
 
 	ManagerAddress struct {
-		URL  string `json:"url,omitempty"`
-		Port string `json:"port"`
+		URL    string `json:"url,omitempty"`
+		Scheme string `json:"scheme"`
+		Port   string `json:"port"`
 	}
 
 	ManagerJoinResponse struct {

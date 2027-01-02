@@ -2631,6 +2631,29 @@ export type MFAStatus = {
 	recoveryCodesRemaining: number;
 	totpEnabled: boolean;
 };
+export type ManagerDatabaseRequest = {
+	databaseUrl?: string;
+	url: string;
+};
+export type ManagerInstance = {
+	active: boolean;
+	lastSeen: string;
+	localDocker: boolean;
+	online: boolean;
+	url: string;
+	version: string;
+};
+export type ManagerJoinRequest = {
+	address: string;
+	tokenId: string;
+};
+export type ManagerJoinResponse = {
+	setup: string;
+};
+export type ManagersOverview = {
+	database: 'sqlite' | 'postgres';
+	managers: ManagerInstance[];
+};
 export type MemoryInfo = {
 	alloc: number;
 	gcCpuFraction: number;

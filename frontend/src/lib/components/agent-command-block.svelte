@@ -10,8 +10,8 @@
 		dockerRun: string;
 		dockerComposeLabel: string;
 		dockerCompose: string;
-		installCommandLabel: string;
-		installCommand: string;
+		installCommandLabel?: string;
+		installCommand?: string;
 		preClass?: string;
 	}
 
@@ -20,8 +20,8 @@
 		dockerRun,
 		dockerComposeLabel,
 		dockerCompose,
-		installCommandLabel,
-		installCommand,
+		installCommandLabel = '',
+		installCommand = '',
 		preClass = ''
 	}: Props = $props();
 
@@ -57,4 +57,6 @@
 
 {@render commandBlock(dockerRunLabel, dockerRun, dockerRunLines.current)}
 {@render commandBlock(dockerComposeLabel, dockerCompose, dockerComposeLines.current)}
-{@render commandBlock(installCommandLabel, installCommand, installCommandLines.current)}
+{#if installCommand}
+	{@render commandBlock(installCommandLabel, installCommand, installCommandLines.current)}
+{/if}
