@@ -213,6 +213,7 @@ func (u ImageUpdate) UpdateInfo() *types.ImageUpdateInfo {
 	return &types.ImageUpdateInfo{ //exhaustruct:enforce
 		HasUpdate:      u.HasUpdate,
 		Blocked:        u.HasUpdate && kit.FromPtr(u.BlockedReason) != "",
+		Skipped:        u.Skipped,
 		UpdateType:     u.UpdateType,
 		CurrentVersion: u.CurrentVersion,
 		LatestVersion:  kit.FromPtr(u.LatestVersion),

@@ -2529,11 +2529,18 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 			carried := found && record.PolicyKey == previous.PolicyKey &&
 				(record.HasUpdate && sameTarget || !record.HasUpdate && kit.FromPtr(record.LastError) != "")
 			target := kit.Ternary(carried, previous, record)
+			skipped, skippedErr := tx.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
+				ImageRef: refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag),
+				Target:   kit.FromPtr(kit.Ternary(target.IsDigestUpdate(), target.LatestDigest, target.LatestVersion)),
+			})
+			if skippedErr != nil {
+				return skippedErr
+			}
 			records[i] = database.ImageUpdate{ //exhaustruct:enforce
 				ID:               record.ID,
 				Repository:       record.Repository,
 				Tag:              record.Tag,
-				HasUpdate:        target.HasUpdate,
+				HasUpdate:        target.HasUpdate && !skipped,
 				UpdateType:       target.UpdateType,
 				CurrentVersion:   record.CurrentVersion,
 				LatestVersion:    target.LatestVersion,
@@ -2559,6 +2566,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 				LatestCreated:    record.LatestCreated,
 				BlockedReason:    target.BlockedReason,
 				BlockedPolicy:    target.BlockedPolicy,
+				Skipped:          target.HasUpdate && skipped,
 			}
 			rows[i] = database.SaveImageUpdateParams(records[i])
 		}

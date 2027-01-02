@@ -490,6 +490,7 @@ type ImageUpdate struct {
 	LatestCreated    *time.Time
 	BlockedReason    *string
 	BlockedPolicy    *string
+	Skipped          bool
 }
 
 type KVEntry struct {

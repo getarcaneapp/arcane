@@ -2376,6 +2376,7 @@ export type ImageUpdateInfo = {
 	latestDigest: string;
 	latestVersion: string;
 	responseTimeMs: number;
+	skipped?: boolean;
 	updateType: string;
 	usedCredential?: boolean;
 };
@@ -2400,8 +2401,14 @@ export type ImageUpdateResponse = {
 	latestVersion?: string;
 	releaseUrl?: string;
 	responseTimeMs: number;
+	skipped?: boolean;
 	updateType: string;
 	usedCredential?: boolean;
+};
+export type ImageUpdateSkipRequest = {
+	imageRef: string;
+	skipped: boolean;
+	target: string;
 };
 export type ImageUpdateSummary = {
 	digestUpdates: number;

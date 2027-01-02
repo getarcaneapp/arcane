@@ -97,6 +97,15 @@ func RegisterImageUpdates(
 	}, h.CheckImages)
 
 	middleware.RegisterWithPermission(api, huma.Operation{
+		OperationID: "skip-image-update",
+		Method:      http.MethodPut,
+		Path:        "/agents/{id}/images/updates/skip",
+		Summary:     "Skip an image version until a newer one appears",
+		Tags:        []string{"Image Updates"},
+		Security:    handlerutil.DefaultOperationSecurity(),
+	}, authz.PermImageUpdatesApply, h.SkipImageUpdate)
+
+	middleware.RegisterWithPermission(api, huma.Operation{
 		OperationID: "get-update-info-by-refs",
 		Method:      http.MethodGet,
 		Path:        "/agents/{id}/images/updates/refs",

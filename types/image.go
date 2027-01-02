@@ -41,6 +41,7 @@ type (
 		ResponseTimeMs int  `json:"responseTimeMs"`
 		HasUpdate      bool `json:"hasUpdate"`
 		Blocked        bool `json:"blocked,omitempty"`
+		Skipped        bool `json:"skipped,omitempty" doc:"Whether the latest version was skipped until a newer one appears"`
 		UsedCredential bool `json:"usedCredential,omitempty"`
 	}
 

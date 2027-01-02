@@ -82,6 +82,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/updates/check/{imageId}", CommandName: "image_update.check_one"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/images/updates/check/{imageId}", CommandName: "image_update.check_one"},
 		{Method: http.MethodPost, PathPattern: "/api/agents/{id}/images/updates/check", CommandName: "image_update.check_images"},
+		{Method: http.MethodPut, PathPattern: "/api/agents/{id}/images/updates/skip", CommandName: "image_update.skip"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/updates/summary", CommandName: "image_update.summary"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/updates/refs", CommandName: "image_update.by_refs"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/images/updates/releasenotes", CommandName: "image_update.release_notes"},

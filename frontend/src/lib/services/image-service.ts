@@ -13,6 +13,7 @@ import type {
 	ImageSearchResult,
 	ImageTagRequest,
 	ImageUpdateResponse,
+	ImageUpdateSkipRequest,
 	ImageUsageCounts,
 	MessageResponse,
 	PaginatedImageBuildRecord,
@@ -280,6 +281,10 @@ class ImageService extends BaseAPIService {
 		return this.handleResponse(
 			this.api.post(`/agents/${environmentId}/images/updates/check`, { imageRefs }, { params: { action: 'batch' } })
 		);
+	}
+
+	async skipImageUpdate(request: ImageUpdateSkipRequest, environmentId: string): Promise<void> {
+		await this.api.put(`/agents/${environmentId}/images/updates/skip`, request);
 	}
 
 	async runAutoUpdate(

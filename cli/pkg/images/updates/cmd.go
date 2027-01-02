@@ -130,7 +130,7 @@ func newGetCmd() *cobra.Command {
 					rows := make([][]string, len(args))
 					for i, ref := range args {
 						info := kit.FromPtr(data[ref])
-						state := kit.Ternary(info.HasUpdate, "Yes", "No")
+						state := kit.Ternary(info.HasUpdate, "Yes", kit.Ternary(info.Skipped, "Skipped", "No"))
 						switch {
 						case data[ref] == nil:
 							state = "Not checked yet"

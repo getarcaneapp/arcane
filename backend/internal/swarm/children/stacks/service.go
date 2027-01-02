@@ -243,9 +243,11 @@ func stackUpdateInfo(services []composeTypes.ServiceConfig, pinnedDigests map[st
 		info, pinned := service.UpdateInfo, pinnedDigests[name]
 		if info != nil && info.LatestDigest != "" && pinned != "" && pinned != info.CurrentDigest {
 			info = new(*info)
-			info.UpdateType, info.CurrentDigest, info.HasUpdate = imageupdateInternal.UpdateTypeDigest, pinned, pinned != info.LatestDigest
-			info.CurrentVersion = kit.Ternary(info.HasUpdate, "", info.LatestVersion)
-			info.CurrentCreated = kit.Ternary(info.HasUpdate, nil, info.LatestCreated)
+			outdated := pinned != info.LatestDigest
+			info.UpdateType, info.CurrentDigest, info.HasUpdate = imageupdateInternal.UpdateTypeDigest, pinned, outdated && !info.Skipped
+			info.Skipped = info.Skipped && outdated
+			info.CurrentVersion = kit.Ternary(outdated, "", info.LatestVersion)
+			info.CurrentCreated = kit.Ternary(outdated, nil, info.LatestCreated)
 			info.Blocked = info.Blocked && info.HasUpdate
 		}
 		updates[name] = info

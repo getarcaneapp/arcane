@@ -333,6 +333,7 @@ func MergeProjectContainerUpdateInfo(base map[string]*types.ImageUpdateInfo, ser
 			ResponseTimeMs: info.ResponseTimeMs,
 			HasUpdate:      info.HasUpdate || previous.HasUpdate,
 			Blocked:        info.Blocked || previous.Blocked,
+			Skipped:        info.Skipped || previous.Skipped,
 			UsedCredential: info.UsedCredential,
 		}
 		seen[imageRef] = true
