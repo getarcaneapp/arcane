@@ -30,6 +30,7 @@ type (
 		ResponseTimeMs int  `json:"responseTimeMs"`
 		HasUpdate      bool `json:"hasUpdate"`
 		Blocked        bool `json:"blocked,omitempty"`
+		Skipped        bool `json:"skipped,omitempty" doc:"Whether the latest version was skipped until a newer one appears"`
 		UsedCredential bool `json:"usedCredential,omitempty"`
 	}
 
@@ -48,6 +49,12 @@ type (
 	ImageUpdateCheckRequest struct {
 		ImageRefs []string `json:"imageRefs,omitempty"`
 		All       bool     `json:"all,omitempty"`
+	}
+
+	ImageUpdateSkipRequest struct {
+		ImageRef string `json:"imageRef" minLength:"1" doc:"Image reference the update belongs to"`
+		Target   string `json:"target" minLength:"1" doc:"Latest digest of a digest update, or latest version of any other update"`
+		Skipped  bool   `json:"skipped" doc:"Skip the target until a newer one appears, or offer it again"`
 	}
 
 	ImageUpdateBatchResponse map[string]*ImageUpdateResponse

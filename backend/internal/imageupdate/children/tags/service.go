@@ -442,7 +442,7 @@ func AttachContainerUpdates(results, containerUpdates map[string]*types.ImageUpd
 				if update.HasUpdate {
 					return update
 				}
-				if selected.Error == "" && update.Error != "" {
+				if selected.Error == "" && (update.Error != "" || update.Skipped) {
 					selected = update
 				}
 			}
@@ -470,6 +470,7 @@ func AttachContainerUpdates(results, containerUpdates map[string]*types.ImageUpd
 				ResponseTimeMs:   result.ResponseTimeMs,
 				HasUpdate:        result.HasUpdate,
 				Blocked:          result.Blocked,
+				Skipped:          result.Skipped,
 				UsedCredential:   result.UsedCredential,
 				ReleaseURL:       result.ReleaseURL,
 			}),
@@ -492,6 +493,7 @@ func AttachContainerUpdates(results, containerUpdates map[string]*types.ImageUpd
 			ResponseTimeMs:   result.ResponseTimeMs,
 			HasUpdate:        promoted.HasUpdate,
 			Blocked:          promoted.Blocked,
+			Skipped:          promoted.Skipped,
 			UsedCredential:   result.UsedCredential,
 			ReleaseURL:       result.ReleaseURL,
 		}

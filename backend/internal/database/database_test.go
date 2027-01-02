@@ -1984,6 +1984,19 @@ func TestMigration00155_TOTPCredentialsUpDown(t *testing.T) {
 	assert.Zero(t, count)
 }
 
+func TestMigration00177_SkippedImageUpdatesUpDown(t *testing.T) {
+	ctx := t.Context()
+	rawDB := migratedSQLiteDB(t, 177)
+	rawDB.SetMaxOpenConns(1)
+	const schema = `SELECT (SELECT COUNT(*) FROM pragma_table_info('image_updates') WHERE name = 'skipped') + (SELECT COUNT(*) FROM sqlite_master WHERE name = 'skipped_image_updates')`
+	var count int
+	require.NoError(t, rawDB.QueryRowContext(ctx, schema).Scan(&count))
+	assert.Equal(t, 2, count)
+	require.NoError(t, migrateDatabase(ctx, rawDB, dbProviderSQLite, MigrationOptions{AllowDowngrade: true}, 176))
+	require.NoError(t, rawDB.QueryRowContext(ctx, schema).Scan(&count))
+	assert.Zero(t, count)
+}
+
 func TestMigration00154_ProviderRefreshIntervalUpDown(t *testing.T) {
 	ctx := t.Context()
 	rawDB := migratedSQLiteDB(t, 154)

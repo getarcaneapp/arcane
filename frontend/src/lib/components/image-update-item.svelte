@@ -22,6 +22,7 @@
 		ClockIcon,
 		DownloadIcon,
 		FileTextIcon,
+		ForbiddenIcon,
 		ShieldAlertIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -141,7 +142,7 @@
 		if (!checkInfo) return propInfo ?? errorFromCheck;
 		if (!propInfo) return checkInfo;
 
-		return getCheckTimeValue(propInfo) > getCheckTimeValue(checkInfo) ? propInfo : checkInfo;
+		return getCheckTimeValue(propInfo) >= getCheckTimeValue(checkInfo) ? propInfo : checkInfo;
 	});
 
 	const effectiveUpdateInfo = $derived.by((): ImageUpdateResponse | undefined => {
@@ -164,6 +165,7 @@
 	);
 	const hasError = $derived(!!effectiveUpdateInfo?.error && effectiveUpdateInfo.error.trim() !== '');
 	const isBlocked = $derived(!hasError && !!effectiveUpdateInfo?.hasUpdate && !!effectiveUpdateInfo.blocked);
+	const isSkipped = $derived(!hasError && !effectiveUpdateInfo?.hasUpdate && !!effectiveUpdateInfo?.skipped);
 
 	const releaseNotesRef = $derived(imageRef || (repo && tag ? `${repo}:${tag}` : ''));
 	const canShowReleaseNotes = $derived(
@@ -175,6 +177,32 @@
 			!!environmentId &&
 			hasPermission('image-updates:read', environmentId)
 	);
+
+	const skipTarget = $derived(
+		effectiveUpdateInfo?.updateType === 'digest' ? effectiveUpdateInfo.latestDigest : effectiveUpdateInfo?.latestVersion
+	);
+	const canSkip = $derived(
+		!hasError &&
+			(isSkipped || !!effectiveUpdateInfo?.hasUpdate) &&
+			!!skipTarget &&
+			!!environmentId &&
+			hasPermission('image-updates:apply', environmentId)
+	);
+
+	const skipMutation = createMutation(() => ({
+		mutationFn: (skipped: boolean) =>
+			imageService.skipImageUpdate(
+				{ imageRef: effectiveUpdateInfo?.imageRef || releaseNotesRef, target: skipTarget ?? '', skipped },
+				environmentId
+			),
+		onSuccess: () => {
+			isOpen = false;
+			updateCheckMutation.reset();
+		},
+		onError: (error) => {
+			toast.error(extractApiErrorMessage(error));
+		}
+	}));
 
 	const authLabel = $derived.by((): string | null => {
 		const mth = effectiveUpdateInfo?.authMethod;
@@ -198,6 +226,7 @@
 		}
 		if (hasError) return m.image_update_check_failed_title();
 		if (effectiveUpdateInfo.updateType === 'not_pulled') return m.image_update_not_pulled_title();
+		if (isSkipped) return m.jobs_status_skipped();
 		if (!effectiveUpdateInfo.hasUpdate) return m.image_update_up_to_date_title();
 		if (isBlocked) return m.blocked();
 		if (effectiveUpdateInfo.updateType === 'source') return m.source_update();
@@ -232,7 +261,7 @@
 
 	function openReleaseNotes() {
 		isOpen = false;
-		const hasUpdate = !!effectiveUpdateInfo?.hasUpdate;
+		const hasUpdate = isSkipped || !!effectiveUpdateInfo?.hasUpdate;
 		releaseNotesTarget = {
 			imageRef: releaseNotesRef,
 			version: hasUpdate && effectiveUpdateInfo?.updateType === 'tag' ? effectiveUpdateInfo.latestVersion : undefined,
@@ -343,6 +372,17 @@
 						<RefreshIcon class="size-3.5 transition-transform group-hover:rotate-45" />
 						{m.image_update_recheck_button()}
 					{/if}
+				</button>
+			{/if}
+			{#if canSkip}
+				<button
+					type="button"
+					onclick={() => skipMutation.mutate(!isSkipped)}
+					disabled={skipMutation.isPending}
+					class="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-sidebar-accent text-xs font-medium text-sidebar-accent-foreground transition-colors hover:bg-sidebar-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
+				>
+					<ForbiddenIcon class="size-3.5" />
+					{isSkipped ? m.stop_skipping_this_version() : m.skip_this_version()}
 				</button>
 			{/if}
 		</div>
@@ -486,6 +526,8 @@
 					<AlertIcon class="size-4 shrink-0 text-destructive" aria-hidden="true" />
 				{:else if effectiveUpdateInfo?.updateType === 'not_pulled'}
 					<DownloadIcon class="size-4 shrink-0 text-info" aria-hidden="true" />
+				{:else if isSkipped}
+					<ForbiddenIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 				{:else if !effectiveUpdateInfo?.hasUpdate}
 					<VerifiedCheckIcon class="size-4 shrink-0 text-success" aria-hidden="true" />
 				{:else if isBlocked}
@@ -510,6 +552,14 @@
 						m.image_update_not_pulled_desc(),
 						'text-info',
 						'bg-info/15 text-info'
+					)}
+				{:else if isSkipped}
+					{@render updateState(
+						ForbiddenIcon,
+						m.jobs_status_skipped(),
+						m.image_update_skipped_desc(),
+						'text-muted-foreground',
+						''
 					)}
 				{:else if !effectiveUpdateInfo?.hasUpdate}
 					{@render successState()}

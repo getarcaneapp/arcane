@@ -289,7 +289,7 @@ func renderUpdateInfo(name string, info types.ProjectUpdateInfo) error {
 		status, current, latest, checked := "not checked", "", "", ""
 		if image := update.UpdateInfo; image != nil {
 			current, latest, checked = image.CurrentVersion, image.LatestVersion, image.CheckTime.Format(time.RFC3339)
-			status = kit.Ternary(image.HasUpdate, "update available", "up to date")
+			status = kit.Ternary(image.HasUpdate, "update available", kit.Ternary(image.Skipped, "skipped", "up to date"))
 			if reason := cmp.Or(image.Error, image.BlockedReason); reason != "" {
 				status = reason
 			}

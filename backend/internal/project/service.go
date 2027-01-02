@@ -199,6 +199,7 @@ type (
 	ServiceUpdateOptions struct {
 		PatchTargets map[string]string // Approved container ID to project/service; nil for normal updates.
 		PinnedImages map[string]string
+		KeptImages   map[string]bool
 		User         types.Actor
 		Services     []string
 		DiscoverTags bool
@@ -1343,6 +1344,10 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		return tagsSaved, err
 	}
 	for name, svc := range compProj.Services {
+		if options.KeptImages[refs.NormalizeImageUpdateRef(svc.Image)] {
+			svc.PullPolicy = composeTypes.PullPolicyMissing
+			compProj.Services[name] = svc
+		}
 		if options.PatchTargets != nil && !slices.Contains(options.Services, name) {
 			// Compose must not pull a different image when recreating a dependent.
 			svc.PullPolicy = composeTypes.PullPolicyNever
@@ -1374,7 +1379,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	// Build and pull_policy never services are skipped by the image pull, so Git-built ones are rebuilt here.
-	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, progressWriter, &options.User); rebuildErr != nil {
+	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, options.KeptImages, progressWriter, &options.User); rebuildErr != nil {
 		restoreStatus(context.WithoutCancel(ctx))
 		return tagsSaved, rebuildErr
 	}
@@ -1388,7 +1393,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 	if updateServicesErr := s.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
-		Images: s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), Progress: progressWriter,
+		Images: keepLocalImages(s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), options.KeptImages), Progress: progressWriter,
 		AuthConfigs: authConfigs, WaitTimeout: timeouts.GetDuration(s.settingsService.GetSettingsConfig().DeployWaitTimeout.AsInt(), timeouts.DefaultDeployWait),
 		RestoreBeforeMutation: restoreStatus, KeepLocalImages: options.KeepLocalImages,
 		Recover: func(ctx context.Context) {
@@ -1501,6 +1506,40 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 	return nil
 }
 
+func keepLocalImages(operations types.ComposeImageOperations, kept map[string]bool) types.ComposeImageOperations {
+	return types.ComposeImageOperations{
+		Inspect: operations.Inspect,
+		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
+			if !kept[refs.NormalizeImageUpdateRef(ref)] {
+				return operations.Pull(ctx, ref, progress)
+			}
+			if exists, _, err := operations.Inspect(ctx, ref); err != nil || !exists {
+				return common.Classify(common.ErrConflict, fmt.Errorf("the new version of %s is skipped and it has no local image", ref))
+			}
+			return nil
+		},
+		Build:         operations.Build,
+		BuildProvider: operations.BuildProvider,
+	}
+}
+
+func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions, containers []mobyContainer.Summary) (map[string]bool, error) {
+	if !kit.FromPtr(options).KeepSkipped {
+		return nil, nil
+	}
+	skipped, err := imageupdateInternal.SkippedImageRefs(ctx, s.db.Queries, false)
+	if err != nil {
+		return nil, err
+	}
+	for name, svc := range model.Services {
+		if skipped[refs.NormalizeImageUpdateRef(svc.Image)] {
+			svc.PullPolicy = composeTypes.PullPolicyMissing
+			model.Services[name] = svc
+		}
+	}
+	return skipped, s.checkKeptImages(ctx, model, skipped, containers)
+}
+
 func (s *ProjectService) DeployProject(ctx context.Context, projectID string, user types.Actor, options *types.ProjectDeployOptions) error {
 	unlock, err := s.LockProject(ctx, "deploy project", projectID)
 	if err != nil {
@@ -1562,6 +1601,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 	}
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	previous := s.imagesBeforeUpdate(ctx, before, nil)
+	var kept map[string]bool
 	projectModel, err := s.composeCoordinator.Deploy(ctx, types.ComposeDeployment{
 		ProjectID: projectID, ProjectPath: projectFromDb.Path, DockerHost: dockerHost, Options: options,
 		DefaultPullPolicy: s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"),
@@ -1586,18 +1626,21 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 			if orphanErr := s.refuseOrphanRemoval(ctx, projectFromDb, model, options); orphanErr != nil {
 				return nil, orphanErr
 			}
+			if kept, err = s.keepSkippedImages(ctx, model, options, before); err != nil {
+				return nil, err
+			}
 			closeSuppression = s.eventService.Correlation.BeginComposeWindow(model.Name)
 			return model, nil
 		},
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
 			operations := s.deployment.ImageOperations(&user, nil, nil)
-			return types.ComposeImageOperations{
+			return keepLocalImages(types.ComposeImageOperations{
 				Inspect: operations.Inspect,
 				// Deployment pulls are recorded as system actions; builds retain the requesting actor.
 				Pull:          s.deployment.ImageOperations(nil, nil, nil).Pull,
 				Build:         operations.Build,
 				BuildProvider: operations.BuildProvider,
-			}, nil
+			}, kept), nil
 		},
 		Recover: func(ctx context.Context) {
 			s.restoreRuntimeProjectStatus(ctx, projectID)
@@ -4862,6 +4905,7 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	_, err = s.updateProjectServices(ctx, projectID, ServiceUpdateOptions{
 		PatchTargets: options.PatchTargets,
 		PinnedImages: options.PinnedImages,
+		KeptImages:   options.KeptImages,
 		DeferPrune:   options.DeferPrune,
 		User:         options.User,
 		Services:     services,
@@ -4890,6 +4934,30 @@ func (o ServiceUpdateOptions) servicesAfterTagSave(changed []string) []string {
 		return nil
 	}
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(o.Services, changed))))
+}
+
+func (s *ProjectService) refuseSkippedFollowers(ctx context.Context, previous, updated *composeTypes.Project, services []string, changes map[string]updater.ServiceImageChange) error {
+	for _, name := range services {
+		image := updated.Services[name].Image
+		if refs.NormalizeImageUpdateRef(changes[name].TargetRef) == refs.NormalizeImageUpdateRef(image) {
+			continue
+		}
+		target, err := refs.NormalizeReference(image)
+		if err != nil {
+			return err
+		}
+		skipped, err := s.db.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
+			ImageRef: refs.NormalizeImageUpdateRef(previous.AllServices()[name].Image),
+			Target:   target.Tag,
+		})
+		if err != nil {
+			return fmt.Errorf("query skipped image updates: %w", err)
+		}
+		if skipped {
+			return common.Classify(common.ErrConflict, fmt.Errorf("the update would also install the skipped version %s of %s through a shared variable", target.Tag, name))
+		}
+	}
+	return nil
 }
 
 func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange, deploy *ServiceUpdateOptions) ([]string, error) {
@@ -4922,6 +4990,9 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		Changes:      changes,
 		PinnedImages: options.PinnedImages,
 		BeforeWrite: func(model *composeTypes.Project, services []string, content []byte) error {
+			if skipErr := s.refuseSkippedFollowers(ctx, effective, model, services, changes); skipErr != nil {
+				return skipErr
+			}
 			// Save-only system upgrades do not recreate services here.
 			if deploy != nil {
 				services = options.servicesAfterTagSave(services)
@@ -4929,6 +5000,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 				if _, scopeErr := s.checkUpdateScope(ctx, projectID, model, ServiceUpdateOptions{
 					Services:     services,
 					PatchTargets: options.PatchTargets,
+					KeptImages:   options.KeptImages,
 				}, slices.Concat(running, stopped)); scopeErr != nil {
 					return scopeErr
 				}
@@ -4967,10 +5039,34 @@ func (s *ProjectService) checkUpdateScope(ctx context.Context, projectID string,
 		return nil, err
 	}
 	containers, err := s.deploymentContainers(ctx, types.ProjectRecord{Name: model.Name}, scope.Services)
-	if err != nil || options.PatchTargets == nil {
+	if err != nil {
 		return containers, err
 	}
+	if keptErr := s.checkKeptImages(ctx, scope, options.KeptImages, containers); keptErr != nil {
+		return nil, keptErr
+	}
+	if options.PatchTargets == nil {
+		return containers, nil
+	}
 	return containers, s.checkPatchScope(ctx, projectID, scope, options, containers)
+}
+
+func (s *ProjectService) checkKeptImages(ctx context.Context, model *composeTypes.Project, kept map[string]bool, containers []mobyContainer.Summary) error {
+	for _, container := range containers {
+		name := docker.ComposeServiceLabel(container.Labels)
+		service, included := model.Services[name]
+		if !included || !kept[refs.NormalizeImageUpdateRef(service.Image)] {
+			continue
+		}
+		skipped, err := s.imageService.LocalImageSkipped(ctx, service.Image, container.ImageID)
+		if err != nil {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s on its current image: %w", name, err))
+		}
+		if skipped {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s without installing its skipped version: the local %s is that version", name, service.Image))
+		}
+	}
+	return nil
 }
 
 func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, scope *composeTypes.Project, options ServiceUpdateOptions, containers []mobyContainer.Summary) error {

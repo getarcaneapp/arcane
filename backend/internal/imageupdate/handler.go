@@ -38,6 +38,11 @@ type (
 		Action        string                         `query:"action" required:"true" enum:"all,batch" doc:"Check every local image or only the listed image references"`
 	}
 
+	SkipImageUpdateInput struct {
+		EnvironmentID string `path:"id" doc:"Environment ID"`
+		Body          types.ImageUpdateSkipRequest
+	}
+
 	GetUpdateInfoByRefsInput struct {
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ImageRefs     string `query:"imageRefs" doc:"Comma-separated image references"`
@@ -109,6 +114,13 @@ func (h *ImageUpdateHandler) CheckImages(ctx context.Context, input *CheckImages
 			Data:    results,
 		},
 	}, nil
+}
+
+func (h *ImageUpdateHandler) SkipImageUpdate(ctx context.Context, input *SkipImageUpdateInput) (*handlerutil.Out[types.MessageResponse], error) {
+	if err := h.imageUpdateService.SkipImageUpdate(ctx, input.Body); err != nil {
+		return nil, huma.NewError(common.ToAPIError(err).HTTPStatus(), "Failed to change skipped version: "+err.Error())
+	}
+	return handlerutil.MessageOutput("Skipped version changed", ""), nil
 }
 
 func (h *ImageUpdateHandler) GetUpdateInfoByRefs(ctx context.Context, input *GetUpdateInfoByRefsInput) (*handlerutil.Out[map[string]*types.ImageUpdateInfo], error) {

@@ -130,7 +130,7 @@ func newGetCmd() *cobra.Command {
 					rows := make([][]string, len(args))
 					for i, ref := range args {
 						info := kit.FromPtr(data[ref])
-						state := kit.Ternary(info.HasUpdate, "Yes", "No")
+						state := kit.Ternary(info.HasUpdate, "Yes", kit.Ternary(info.Skipped, "Skipped", "No"))
 						switch {
 						case data[ref] == nil:
 							state = "Not checked yet"
@@ -311,7 +311,7 @@ func printBatchResults(cmd *cobra.Command, raw jsontext.Value) error {
 			})
 			continue
 		}
-		rows = append(rows, []string{imageRef, "No", update.CurrentVersion, "", ""})
+		rows = append(rows, []string{imageRef, kit.Ternary(update.Skipped, "Skipped", "No"), update.CurrentVersion, "", ""})
 	}
 
 	if tableErr := cmdutil.PrintTable(cmd, headers, rows); tableErr != nil {
@@ -324,7 +324,7 @@ func printBatchResults(cmd *cobra.Command, raw jsontext.Value) error {
 func printUpdateStatus(data types.ImageUpdateResponse, imageRef string) error {
 	output.Header("Image Update Status")
 	output.KeyValue("Image", imageRef)
-	output.KeyValue("Has Update", data.HasUpdate)
+	output.KeyValue("Has Update", kit.Ternary(data.Skipped, "skipped", strconv.FormatBool(data.HasUpdate)))
 	if data.HasUpdate {
 		output.KeyValue("Update Type", data.UpdateType)
 		output.KeyValue("Current Version", data.CurrentVersion)

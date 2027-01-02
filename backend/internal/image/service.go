@@ -970,6 +970,24 @@ func (s *ImageService) LocalImageID(ctx context.Context, imageName string) (stri
 	return inspect.ID, nil
 }
 
+func (s *ImageService) LocalImageSkipped(ctx context.Context, imageRef, runningID string) (bool, error) {
+	inspect, err := s.inspectImage(ctx, imageRef)
+	if err != nil || inspect.ID == runningID {
+		return false, err
+	}
+	revision := kit.FromPtr(inspect.Config).Labels[imageref.SourceRevisionLabel]
+	for _, target := range append(imageref.RepositoryDigests(inspect.RepoDigests, imageRef), revision[:min(12, len(revision))]) {
+		skipped, skippedErr := s.db.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
+			ImageRef: refs.NormalizeImageUpdateRef(imageRef),
+			Target:   target,
+		})
+		if skippedErr != nil || skipped {
+			return skipped, skippedErr
+		}
+	}
+	return false, nil
+}
+
 func (s *ImageService) InspectLocalImage(ctx context.Context, imageName string) (bool, time.Time, error) {
 	inspect, err := s.inspectImage(ctx, imageName)
 	if errdefs.IsNotFound(err) {
@@ -1594,7 +1612,7 @@ func buildUpdateMap(records []database.ImageUpdate) map[string]database.ImageUpd
 		}
 		if !existing.HasUpdate {
 			// A clean digest check must not hide a tag candidate or a failed tag lookup.
-			if record.IsTagUpdate() && (record.HasUpdate || kit.FromPtr(record.LastError) != "") {
+			if record.HasUpdate || record.Skipped || record.IsTagUpdate() && kit.FromPtr(record.LastError) != "" {
 				updateMap[record.ImageID] = record
 				continue
 			}

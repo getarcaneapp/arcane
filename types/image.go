@@ -28,6 +28,7 @@ type (
 		LatestVersion  string    `json:"latestVersion"`
 		CurrentDigest  string    `json:"currentDigest"`
 		LatestDigest   string    `json:"latestDigest"`
+		ImageRef       string    `json:"imageRef,omitempty" doc:"Image reference the update belongs to"`
 
 		CurrentCreated *time.Time `json:"currentCreated,omitempty"`
 
@@ -41,6 +42,7 @@ type (
 		ResponseTimeMs int  `json:"responseTimeMs"`
 		HasUpdate      bool `json:"hasUpdate"`
 		Blocked        bool `json:"blocked,omitempty"`
+		Skipped        bool `json:"skipped,omitempty" doc:"Whether the latest version was skipped until a newer one appears"`
 		UsedCredential bool `json:"usedCredential,omitempty"`
 	}
 

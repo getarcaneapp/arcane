@@ -121,6 +121,7 @@ type (
 	updateProgressKey              struct{}
 	approvedImagesKey              struct{}
 	patchTargetsKey                struct{}
+	selectedContainerKey           struct{}
 	scopedPendingKey               struct{}
 	ignoreSettingsExclusionsKey    struct{}
 	updateProgress                 struct {
@@ -174,6 +175,7 @@ const (
 	// engineExcludedReason is the skip reason the updater engine reports for ExcludedContainers.
 	// It mirrors containerEligibility in kit.getarcane.app/updater; recheck it on kit upgrades.
 	engineExcludedReason = "container excluded by settings"
+	skippedVersionReason = "this version is skipped"
 )
 
 var (
@@ -516,6 +518,29 @@ func (s *UpdaterService) recordContainerIDs(ctx context.Context, records []updat
 	return kit.Unique(kit.TrimNonEmpty(slices.Concat(containerIDs, imageContainerIDs))), nil
 }
 
+func (s *UpdaterService) keptImageRefs(ctx context.Context) (map[string]bool, error) {
+	kept, err := imageupdateInternal.SkippedImageRefs(ctx, s.deps.DB.Queries, false)
+	if err != nil {
+		return nil, err
+	}
+	selected, explicit := ctx.Value(selectedContainerKey{}).(string)
+	if !explicit {
+		return kept, nil
+	}
+	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, selected, mobyClient.ContainerInspectOptions{})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("inspect updated container: %w", err)
+	}
+	delete(kept, refs.NormalizeImageUpdateRef(kit.FromPtr(inspected.Container.Config).Image))
+	return kept, nil
+}
+
+func (s *UpdaterService) updateContainer(ctx context.Context, containerID string, options updater.Options) (*updater.Result, error) {
+	return s.engine.UpdateContainer(context.WithValue(ctx, selectedContainerKey{}, containerID), containerID, options)
+}
+
 func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.UpdaterOptions) ([]string, map[string]string, map[string]string, map[string]bool, error) {
 	requested := kit.TrimNonEmpty(options.ResourceIds)
 	scope := strings.ToLower(strings.TrimSpace(options.Type))
@@ -573,15 +598,22 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	if listErr != nil {
 		return nil, nil, nil, nil, fmt.Errorf("list containers: %w", listErr)
 	}
+	skippedRefs, skippedErr := imageupdateInternal.SkippedImageRefs(ctx, s.deps.DB.Queries, true)
+	if skippedErr != nil {
+		return nil, nil, nil, nil, skippedErr
+	}
+	configuredRef := func(summary mobyContainer.Summary) string {
+		configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
+			return imageref.ConfiguredImage(ctx, dockerClient, summary), nil
+		})
+		return refs.NormalizeImageUpdateRef(configured)
+	}
 	matches := func(summary mobyContainer.Summary) bool {
 		return docker.ComposeServiceLabel(summary.Labels) != "" && wanted[strings.ToLower(strings.TrimSpace(docker.ComposeProjectLabel(summary.Labels)))]
 	}
 	if scope == "image" {
 		matches = func(summary mobyContainer.Summary) bool {
-			configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
-				return imageref.ConfiguredImage(ctx, dockerClient, summary), nil
-			})
-			return wanted[summary.ImageID] || wanted[refs.NormalizeImageUpdateRef(configured)]
+			return wanted[summary.ImageID] || wanted[configuredRef(summary)]
 		}
 	}
 	var matched []string
@@ -599,6 +631,9 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 			localServices[projectKey+"/"+docker.ComposeServiceLabel(summary.Labels)],
 		)
 		running[summary.ID] = summary.State == mobyContainer.StateRunning
+		if !running[summary.ID] && !options.ForceUpdate && skippedRefs[configuredRef(summary)] {
+			skips[summary.ID] = cmp.Or(skips[summary.ID], skippedVersionReason)
+		}
 	}
 	return matched, skips, checkRecords, running, nil
 }
@@ -807,7 +842,7 @@ func (s *UpdaterService) composeServiceKeys(ctx context.Context, containerIDs []
 }
 
 func (s *UpdaterService) updatePendingContainer(ctx context.Context, containerID, serviceKey string, options updater.Options) (*updater.Result, error) {
-	moduleResult, err := s.engine.UpdateContainer(ctx, containerID, options)
+	moduleResult, err := s.updateContainer(ctx, containerID, options)
 	if serviceKey == "" || !errors.Is(err, updater.ErrContainerNotFound) {
 		return moduleResult, err
 	}
@@ -821,7 +856,7 @@ func (s *UpdaterService) updatePendingContainer(ctx context.Context, containerID
 	if current < 0 {
 		return moduleResult, err
 	}
-	return s.engine.UpdateContainer(ctx, containers[current].ID, options)
+	return s.updateContainer(ctx, containers[current].ID, options)
 }
 
 func (s *UpdaterService) UpdateSingleContainer(ctx context.Context, containerID string) (out *types.UpdaterResult, err error) {
@@ -877,7 +912,7 @@ func (s *UpdaterService) runSingleContainerUpdate(ctx context.Context, container
 	previous := s.imagesBeforeUpdate(ctx)
 	// The caller picked this container, so the autoUpdateExcludedContainers setting and the
 	// updater opt-out label do not apply here; immutable references still do.
-	moduleResult, err := s.engine.UpdateContainer(ctx, containerID, updater.Options{IgnoreSettingsExclusions: true})
+	moduleResult, err := s.updateContainer(ctx, containerID, updater.Options{IgnoreSettingsExclusions: true})
 	if moduleResult != nil {
 		out = resultFromModule(moduleResult)
 		s.logResultItems(ctx, out)
@@ -1407,6 +1442,31 @@ func (s *UpdaterService) PendingImageUpdates(ctx context.Context) ([]updater.Ima
 	return admitted, nil
 }
 
+func (s *UpdaterService) withoutSkippedUpdates(ctx context.Context, records []updater.ImageUpdateRecord) ([]updater.ImageUpdateRecord, error) {
+	wanted := make([]updater.ImageUpdateRecord, 0, len(records))
+	for _, record := range records {
+		hasUpdate, _, err := imageupdateInternal.ApplySkip(ctx, s.deps.DB.Queries, database.ImageUpdate{
+			Repository:    record.Repository,
+			Tag:           record.Tag,
+			HasUpdate:     true,
+			UpdateType:    string(record.UpdateType),
+			LatestVersion: record.LatestVersion,
+			LatestDigest:  record.LatestDigest,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if hasUpdate {
+			wanted = append(wanted, record)
+			continue
+		}
+		if skipErr := s.recovery.SkipTarget(ctx, record.ContainerID, skippedVersionReason); skipErr != nil {
+			return nil, skipErr
+		}
+	}
+	return wanted, nil
+}
+
 func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater.ImageUpdateRecord, error) {
 	scoped, isScoped := ctx.Value(scopedPendingKey{}).(map[string]string)
 	outOfScope := func(record updater.ImageUpdateRecord) bool {
@@ -1414,7 +1474,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		return isScoped && !inScope
 	}
 	if records, ok := s.recovery.FrozenRecords(ctx); ok {
-		return slices.DeleteFunc(records, outOfScope), nil
+		return s.withoutSkippedUpdates(ctx, slices.DeleteFunc(records, outOfScope))
 	}
 	records, err := s.deps.DB.ListPendingImageUpdates(ctx)
 	if err != nil {
@@ -1659,9 +1719,14 @@ func (s *UpdaterService) ProjectByComposeName(ctx context.Context, composeName s
 
 func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, services []string) error {
 	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
+	kept, err := s.keptImageRefs(ctx)
+	if err != nil {
+		return err
+	}
 	return s.deps.Projects.UpdateProjectServices(ctx, projectID, projectInternal.ServiceUpdateOptions{
 		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
+		KeptImages:   kept,
 		User:         s.deps.SystemUser,
 		DeferPrune:   true,
 		Services:     services,
@@ -2414,9 +2479,14 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updater.TagCan
 func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange) error {
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
 	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
+	kept, err := s.keptImageRefs(ctx)
+	if err != nil {
+		return err
+	}
 	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectInternal.ServiceUpdateOptions{
 		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
+		KeptImages:   kept,
 		User:         s.deps.SystemUser,
 		DeferPrune:   true,
 	})
@@ -2510,6 +2580,9 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 		if lockErr != nil {
 			return fmt.Errorf("failed to get project %s: %w", projectID, lockErr)
 		}
+		if skipLockErr := s.deps.ImageUpdates.ShareSkips(ctx, tx); skipLockErr != nil {
+			return skipLockErr
+		}
 		pending, findPendingErr := tx.ListPendingProjectUpdates(ctx, projectID)
 		if findPendingErr != nil {
 			return findPendingErr
@@ -2529,11 +2602,15 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 			carried := found && record.PolicyKey == previous.PolicyKey &&
 				(record.HasUpdate && sameTarget || !record.HasUpdate && kit.FromPtr(record.LastError) != "")
 			target := kit.Ternary(carried, previous, record)
+			hasUpdate, skipped, skippedErr := imageupdateInternal.ApplySkip(ctx, tx, target)
+			if skippedErr != nil {
+				return skippedErr
+			}
 			records[i] = database.ImageUpdate{ //exhaustruct:enforce
 				ID:               record.ID,
 				Repository:       record.Repository,
 				Tag:              record.Tag,
-				HasUpdate:        target.HasUpdate,
+				HasUpdate:        hasUpdate,
 				UpdateType:       target.UpdateType,
 				CurrentVersion:   record.CurrentVersion,
 				LatestVersion:    target.LatestVersion,
@@ -2559,6 +2636,7 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 				LatestCreated:    record.LatestCreated,
 				BlockedReason:    target.BlockedReason,
 				BlockedPolicy:    target.BlockedPolicy,
+				Skipped:          skipped,
 			}
 			rows[i] = database.SaveImageUpdateParams(records[i])
 		}

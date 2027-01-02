@@ -200,6 +200,8 @@ func updateColumns(info *types.ImageUpdateInfo) []string {
 		status = "blocked"
 	case info.HasUpdate:
 		status = "update available"
+	case info.Skipped:
+		status = "skipped"
 	}
 	latest := kit.FromPtr(info)
 	return []string{status, cmp.Or(strings.TrimSpace(latest.LatestVersion), strings.TrimSpace(latest.LatestDigest))}

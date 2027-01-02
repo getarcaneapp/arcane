@@ -39,7 +39,7 @@ func (q *Queries) BlockImageUpdates(ctx context.Context, arg BlockImageUpdatesPa
 }
 
 const clearImageUpdate = `-- name: ClearImageUpdate :exec
-UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
+UPDATE image_updates SET has_update = FALSE, skipped = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
 WHERE id = $2 AND container_id = $3
   AND COALESCE(latest_digest, '') = CAST($4 AS TEXT) AND COALESCE(latest_version, '') = CAST($5 AS TEXT)
 `
@@ -64,7 +64,7 @@ func (q *Queries) ClearImageUpdate(ctx context.Context, arg ClearImageUpdatePara
 }
 
 const clearImageUpdatesByRef = `-- name: ClearImageUpdatesByRef :exec
-UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
+UPDATE image_updates SET has_update = FALSE, skipped = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
 WHERE repository = $2 AND tag = $3 AND container_id = ''
   AND COALESCE(latest_digest, '') = CAST($4 AS TEXT) AND COALESCE(latest_version, '') = CAST($5 AS TEXT)
 `
@@ -89,7 +89,7 @@ func (q *Queries) ClearImageUpdatesByRef(ctx context.Context, arg ClearImageUpda
 }
 
 const clearPulledImageUpdates = `-- name: ClearPulledImageUpdates :exec
-UPDATE image_updates SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
+UPDATE image_updates SET has_update = FALSE, skipped = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $1
 WHERE id LIKE 'ref::%' AND tag = $2 AND repository IN (SELECT key FROM json_each($3))
 `
 
@@ -105,8 +105,8 @@ func (q *Queries) ClearPulledImageUpdates(ctx context.Context, arg ClearPulledIm
 }
 
 const createImageUpdate = `-- name: CreateImageUpdate :execrows
-INSERT INTO image_updates (id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+INSERT INTO image_updates (id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
 ON CONFLICT DO NOTHING
 `
 
@@ -140,6 +140,7 @@ type CreateImageUpdateParams struct {
 	LatestCreated    *time.Time
 	BlockedReason    *string
 	BlockedPolicy    *string
+	Skipped          bool
 }
 
 func (q *Queries) CreateImageUpdate(ctx context.Context, arg CreateImageUpdateParams) (int64, error) {
@@ -173,6 +174,7 @@ func (q *Queries) CreateImageUpdate(ctx context.Context, arg CreateImageUpdatePa
 		arg.LatestCreated,
 		arg.BlockedReason,
 		arg.BlockedPolicy,
+		arg.Skipped,
 	)
 	if err != nil {
 		return 0, err
@@ -249,7 +251,7 @@ func (q *Queries) DeleteProjectImageUpdates(ctx context.Context, projectID strin
 }
 
 const getImageUpdate = `-- name: GetImageUpdate :one
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE id = $1
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE id = $1
 `
 
 func (q *Queries) GetImageUpdate(ctx context.Context, id string) (ImageUpdate, error) {
@@ -285,12 +287,13 @@ func (q *Queries) GetImageUpdate(ctx context.Context, id string) (ImageUpdate, e
 		&i.LatestCreated,
 		&i.BlockedReason,
 		&i.BlockedPolicy,
+		&i.Skipped,
 	)
 	return i, err
 }
 
 const getNewerSourceCheck = `-- name: GetNewerSourceCheck :one
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates
 WHERE (id = $1 OR image_id = $1) AND project_id = '' AND container_id = ''
   AND update_type = 'source' AND tag = $2 AND repository IN (SELECT key FROM json_each($3)) AND check_time > $4
 ORDER BY check_time DESC
@@ -342,6 +345,7 @@ func (q *Queries) GetNewerSourceCheck(ctx context.Context, arg GetNewerSourceChe
 		&i.LatestCreated,
 		&i.BlockedReason,
 		&i.BlockedPolicy,
+		&i.Skipped,
 	)
 	return i, err
 }
@@ -363,6 +367,22 @@ SELECT EXISTS (SELECT 1 FROM image_updates WHERE has_update = TRUE AND update_ty
 
 func (q *Queries) HasPendingSourceUpdates(ctx context.Context) (bool, error) {
 	row := q.db.QueryRowContext(ctx, hasPendingSourceUpdates)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const isImageUpdateSkipped = `-- name: IsImageUpdateSkipped :one
+SELECT EXISTS (SELECT 1 FROM skipped_image_updates WHERE image_ref = $1 AND target = $2)
+`
+
+type IsImageUpdateSkippedParams struct {
+	ImageRef string
+	Target   string
+}
+
+func (q *Queries) IsImageUpdateSkipped(ctx context.Context, arg IsImageUpdateSkippedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isImageUpdateSkipped, arg.ImageRef, arg.Target)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -412,7 +432,7 @@ func (q *Queries) ListCheckedImageNames(ctx context.Context) ([]ListCheckedImage
 }
 
 const listImageUpdatesByContainer = `-- name: ListImageUpdatesByContainer :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE container_id IN (SELECT key FROM json_each($1))
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE container_id IN (SELECT key FROM json_each($1))
 `
 
 func (q *Queries) ListImageUpdatesByContainer(ctx context.Context, containerIds IDs) ([]ImageUpdate, error) {
@@ -454,6 +474,7 @@ func (q *Queries) ListImageUpdatesByContainer(ctx context.Context, containerIds 
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -469,7 +490,7 @@ func (q *Queries) ListImageUpdatesByContainer(ctx context.Context, containerIds 
 }
 
 const listImageUpdatesByImage = `-- name: ListImageUpdatesByImage :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates
 WHERE (CAST($1 AS TEXT) IS NULL OR id NOT LIKE $1)
   AND (id IN (SELECT key FROM json_each($2)) OR image_id IN (SELECT key FROM json_each($2)))
 ORDER BY id
@@ -519,6 +540,7 @@ func (q *Queries) ListImageUpdatesByImage(ctx context.Context, arg ListImageUpda
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -534,7 +556,7 @@ func (q *Queries) ListImageUpdatesByImage(ctx context.Context, arg ListImageUpda
 }
 
 const listImageUpdatesByRef = `-- name: ListImageUpdatesByRef :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates
 WHERE container_id = '' AND project_id = '' AND tag IN (SELECT key FROM json_each($1)) AND repository IN (SELECT key FROM json_each($2))
 ORDER BY check_time DESC
 `
@@ -583,6 +605,7 @@ func (q *Queries) ListImageUpdatesByRef(ctx context.Context, arg ListImageUpdate
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -665,6 +688,45 @@ func (q *Queries) ListPatchedImageRefs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listPendingAndSkippedImages = `-- name: ListPendingAndSkippedImages :many
+SELECT DISTINCT repository, tag, update_type, skipped FROM image_updates WHERE has_update = TRUE OR skipped = TRUE
+`
+
+type ListPendingAndSkippedImagesRow struct {
+	Repository string
+	Tag        string
+	UpdateType string
+	Skipped    bool
+}
+
+func (q *Queries) ListPendingAndSkippedImages(ctx context.Context) ([]ListPendingAndSkippedImagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAndSkippedImages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingAndSkippedImagesRow
+	for rows.Next() {
+		var i ListPendingAndSkippedImagesRow
+		if err := rows.Scan(
+			&i.Repository,
+			&i.Tag,
+			&i.UpdateType,
+			&i.Skipped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingImageRefs = `-- name: ListPendingImageRefs :many
 SELECT container_id, repository, tag FROM image_updates WHERE has_update = TRUE AND project_id = ''
 `
@@ -699,7 +761,7 @@ func (q *Queries) ListPendingImageRefs(ctx context.Context) ([]ListPendingImageR
 }
 
 const listPendingImageUpdates = `-- name: ListPendingImageUpdates :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE AND project_id = ''
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE has_update = TRUE AND project_id = ''
 `
 
 func (q *Queries) ListPendingImageUpdates(ctx context.Context) ([]ImageUpdate, error) {
@@ -741,6 +803,7 @@ func (q *Queries) ListPendingImageUpdates(ctx context.Context) ([]ImageUpdate, e
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -756,7 +819,7 @@ func (q *Queries) ListPendingImageUpdates(ctx context.Context) ([]ImageUpdate, e
 }
 
 const listPendingImageUpdatesByID = `-- name: ListPendingImageUpdatesByID :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE AND id IN (SELECT key FROM json_each($1))
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE has_update = TRUE AND id IN (SELECT key FROM json_each($1))
 `
 
 func (q *Queries) ListPendingImageUpdatesByID(ctx context.Context, ids IDs) ([]ImageUpdate, error) {
@@ -798,6 +861,7 @@ func (q *Queries) ListPendingImageUpdatesByID(ctx context.Context, ids IDs) ([]I
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -813,7 +877,7 @@ func (q *Queries) ListPendingImageUpdatesByID(ctx context.Context, ids IDs) ([]I
 }
 
 const listPendingProjectUpdates = `-- name: ListPendingProjectUpdates :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE project_id = $1 AND has_update = TRUE
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE project_id = $1 AND (has_update = TRUE OR skipped = TRUE)
 `
 
 func (q *Queries) ListPendingProjectUpdates(ctx context.Context, projectID string) ([]ImageUpdate, error) {
@@ -855,6 +919,7 @@ func (q *Queries) ListPendingProjectUpdates(ctx context.Context, projectID strin
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -870,7 +935,7 @@ func (q *Queries) ListPendingProjectUpdates(ctx context.Context, projectID strin
 }
 
 const listPendingSourceImages = `-- name: ListPendingSourceImages :many
-SELECT id, image_id FROM image_updates WHERE has_update = TRUE AND update_type = 'source'
+SELECT id, image_id FROM image_updates WHERE (has_update = TRUE OR skipped = TRUE) AND update_type = 'source'
 `
 
 type ListPendingSourceImagesRow struct {
@@ -945,7 +1010,7 @@ func (q *Queries) ListPendingUpdateBlocks(ctx context.Context) ([]ListPendingUpd
 }
 
 const listProjectDigestChecks = `-- name: ListProjectDigestChecks :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates
 WHERE project_id <> '' AND update_type = 'digest' AND tag = $1 AND repository IN (SELECT key FROM json_each($2))
   AND COALESCE(last_error, '') = ''
 `
@@ -994,6 +1059,7 @@ func (q *Queries) ListProjectDigestChecks(ctx context.Context, arg ListProjectDi
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -1009,7 +1075,7 @@ func (q *Queries) ListProjectDigestChecks(ctx context.Context, arg ListProjectDi
 }
 
 const listProjectImageUpdates = `-- name: ListProjectImageUpdates :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE project_id <> '' AND project_id IN (SELECT key FROM json_each($1))
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE project_id <> '' AND project_id IN (SELECT key FROM json_each($1))
 `
 
 func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) ([]ImageUpdate, error) {
@@ -1051,6 +1117,7 @@ func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) (
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -1066,7 +1133,7 @@ func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) (
 }
 
 const listUnnotifiedImageUpdates = `-- name: ListUnnotifiedImageUpdates :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE AND notification_sent = FALSE AND project_id = ''
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE has_update = TRUE AND notification_sent = FALSE AND project_id = ''
 `
 
 func (q *Queries) ListUnnotifiedImageUpdates(ctx context.Context) ([]ImageUpdate, error) {
@@ -1108,6 +1175,7 @@ func (q *Queries) ListUnnotifiedImageUpdates(ctx context.Context) ([]ImageUpdate
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -1122,8 +1190,17 @@ func (q *Queries) ListUnnotifiedImageUpdates(ctx context.Context) ([]ImageUpdate
 	return items, nil
 }
 
+const lockImageUpdateSkips = `-- name: LockImageUpdateSkips :exec
+SELECT pg_advisory_xact_lock(hashtext('image_updates.skipped'))
+`
+
+func (q *Queries) LockImageUpdateSkips(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, lockImageUpdateSkips)
+	return err
+}
+
 const lockImageUpdates = `-- name: LockImageUpdates :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy FROM image_updates WHERE id IN (SELECT key FROM json_each($1)) ORDER BY id FOR UPDATE
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE id IN (SELECT key FROM json_each($1)) ORDER BY id FOR UPDATE
 `
 
 func (q *Queries) LockImageUpdates(ctx context.Context, ids IDs) ([]ImageUpdate, error) {
@@ -1165,6 +1242,7 @@ func (q *Queries) LockImageUpdates(ctx context.Context, ids IDs) ([]ImageUpdate,
 			&i.LatestCreated,
 			&i.BlockedReason,
 			&i.BlockedPolicy,
+			&i.Skipped,
 		); err != nil {
 			return nil, err
 		}
@@ -1179,10 +1257,31 @@ func (q *Queries) LockImageUpdates(ctx context.Context, ids IDs) ([]ImageUpdate,
 	return items, nil
 }
 
+const moveOlderImageUpdates = `-- name: MoveOlderImageUpdates :exec
+UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN $1 END, latest_version = CASE WHEN update_type <> 'digest' THEN $1 END,
+  latest_created = NULL, latest_seen_at = NULL, notification_sent = FALSE, blocked_reason = NULL, blocked_policy = NULL
+WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source', 'tag') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> $1
+  AND image_updates.tag = $2 AND image_updates.repository IN (SELECT key FROM json_each($3))
+  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type AND (newer.update_type <> 'tag' OR newer.policy_key = image_updates.policy_key)
+    AND CASE WHEN newer.update_type = 'digest' THEN newer.latest_digest ELSE newer.latest_version END = $1
+    AND newer.tag = $2 AND newer.repository IN (SELECT key FROM json_each($3)) AND newer.check_time > image_updates.check_time)
+`
+
+type MoveOlderImageUpdatesParams struct {
+	Target       *string
+	Tag          string
+	Repositories IDs
+}
+
+func (q *Queries) MoveOlderImageUpdates(ctx context.Context, arg MoveOlderImageUpdatesParams) error {
+	_, err := q.db.ExecContext(ctx, moveOlderImageUpdates, arg.Target, arg.Tag, arg.Repositories)
+	return err
+}
+
 const saveImageUpdate = `-- name: SaveImageUpdate :exec
-INSERT INTO image_updates (id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
-ON CONFLICT (id) DO UPDATE SET repository = excluded.repository, tag = excluded.tag, has_update = excluded.has_update, update_type = excluded.update_type, current_version = excluded.current_version, latest_version = excluded.latest_version, current_digest = excluded.current_digest, latest_digest = excluded.latest_digest, check_time = excluded.check_time, response_time_ms = excluded.response_time_ms, last_error = excluded.last_error, updated_at = excluded.updated_at, auth_method = excluded.auth_method, auth_username = excluded.auth_username, auth_registry = excluded.auth_registry, used_credential = excluded.used_credential, notification_sent = excluded.notification_sent, container_id = excluded.container_id, image_id = excluded.image_id, project_id = excluded.project_id, service_name = excluded.service_name, policy_key = excluded.policy_key, latest_seen_at = excluded.latest_seen_at, current_created = excluded.current_created, latest_created = excluded.latest_created, blocked_reason = excluded.blocked_reason, blocked_policy = excluded.blocked_policy
+INSERT INTO image_updates (id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+ON CONFLICT (id) DO UPDATE SET repository = excluded.repository, tag = excluded.tag, has_update = excluded.has_update, update_type = excluded.update_type, current_version = excluded.current_version, latest_version = excluded.latest_version, current_digest = excluded.current_digest, latest_digest = excluded.latest_digest, check_time = excluded.check_time, response_time_ms = excluded.response_time_ms, last_error = excluded.last_error, updated_at = excluded.updated_at, auth_method = excluded.auth_method, auth_username = excluded.auth_username, auth_registry = excluded.auth_registry, used_credential = excluded.used_credential, notification_sent = excluded.notification_sent, container_id = excluded.container_id, image_id = excluded.image_id, project_id = excluded.project_id, service_name = excluded.service_name, policy_key = excluded.policy_key, latest_seen_at = excluded.latest_seen_at, current_created = excluded.current_created, latest_created = excluded.latest_created, blocked_reason = excluded.blocked_reason, blocked_policy = excluded.blocked_policy, skipped = excluded.skipped
 `
 
 type SaveImageUpdateParams struct {
@@ -1215,6 +1314,7 @@ type SaveImageUpdateParams struct {
 	LatestCreated    *time.Time
 	BlockedReason    *string
 	BlockedPolicy    *string
+	Skipped          bool
 }
 
 func (q *Queries) SaveImageUpdate(ctx context.Context, arg SaveImageUpdateParams) error {
@@ -1248,6 +1348,7 @@ func (q *Queries) SaveImageUpdate(ctx context.Context, arg SaveImageUpdateParams
 		arg.LatestCreated,
 		arg.BlockedReason,
 		arg.BlockedPolicy,
+		arg.Skipped,
 	)
 	return err
 }
@@ -1269,9 +1370,37 @@ func (q *Queries) SetImageUpdatesNotified(ctx context.Context, arg SetImageUpdat
 	return err
 }
 
+const setImageUpdatesSkipped = `-- name: SetImageUpdatesSkipped :execrows
+UPDATE image_updates SET has_update = NOT CAST($1 AS BOOLEAN), skipped = CAST($1 AS BOOLEAN), updated_at = $2
+WHERE (has_update = TRUE OR skipped = TRUE) AND tag = $3 AND repository IN (SELECT key FROM json_each($4))
+  AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = $5
+`
+
+type SetImageUpdatesSkippedParams struct {
+	Skipped      bool
+	UpdatedAt    *time.Time
+	Tag          string
+	Repositories IDs
+	Target       string
+}
+
+func (q *Queries) SetImageUpdatesSkipped(ctx context.Context, arg SetImageUpdatesSkippedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setImageUpdatesSkipped,
+		arg.Skipped,
+		arg.UpdatedAt,
+		arg.Tag,
+		arg.Repositories,
+		arg.Target,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setProjectCheckPulled = `-- name: SetProjectCheckPulled :exec
 UPDATE image_updates
-SET has_update = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, current_version = $1, latest_version = $1,
+SET has_update = FALSE, skipped = FALSE, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, current_version = $1, latest_version = $1,
   current_digest = $2, latest_digest = $2, current_created = $3, latest_created = $3, check_time = $4, updated_at = $5
 WHERE id = $6 AND check_time = $7
 `
@@ -1301,7 +1430,7 @@ func (q *Queries) SetProjectCheckPulled(ctx context.Context, arg SetProjectCheck
 
 const setProjectSourceCheck = `-- name: SetProjectSourceCheck :exec
 UPDATE image_updates
-SET has_update = FALSE, current_version = $1, latest_version = $2, check_time = $3,
+SET has_update = FALSE, skipped = FALSE, current_version = $1, latest_version = $2, check_time = $3,
   last_error = NULL, latest_seen_at = NULL, blocked_reason = NULL, blocked_policy = NULL, updated_at = $4
 WHERE id = $5 AND policy_key = $6 AND check_time = $7
 `
@@ -1326,5 +1455,42 @@ func (q *Queries) SetProjectSourceCheck(ctx context.Context, arg SetProjectSourc
 		arg.PolicyKey,
 		arg.CheckedTime,
 	)
+	return err
+}
+
+const shareImageUpdateSkips = `-- name: ShareImageUpdateSkips :exec
+SELECT pg_advisory_xact_lock_shared(hashtext('image_updates.skipped'))
+`
+
+func (q *Queries) ShareImageUpdateSkips(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, shareImageUpdateSkips)
+	return err
+}
+
+const skipImageUpdate = `-- name: SkipImageUpdate :exec
+INSERT INTO skipped_image_updates (image_ref, target) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type SkipImageUpdateParams struct {
+	ImageRef string
+	Target   string
+}
+
+func (q *Queries) SkipImageUpdate(ctx context.Context, arg SkipImageUpdateParams) error {
+	_, err := q.db.ExecContext(ctx, skipImageUpdate, arg.ImageRef, arg.Target)
+	return err
+}
+
+const unskipImageUpdate = `-- name: UnskipImageUpdate :exec
+DELETE FROM skipped_image_updates WHERE image_ref = $1 AND target = $2
+`
+
+type UnskipImageUpdateParams struct {
+	ImageRef string
+	Target   string
+}
+
+func (q *Queries) UnskipImageUpdate(ctx context.Context, arg UnskipImageUpdateParams) error {
+	_, err := q.db.ExecContext(ctx, unskipImageUpdate, arg.ImageRef, arg.Target)
 	return err
 }
