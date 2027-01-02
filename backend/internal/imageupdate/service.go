@@ -1259,7 +1259,7 @@ func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[str
 	}
 	*result = types.ImageUpdateResponse{ //exhaustruct:enforce
 		ImageUpdate:      result.ImageUpdate,
-		ImageRef:         result.ImageRef,
+		ImageRef:         cmp.Or(result.ImageRef, target.Repository+":"+target.Tag),
 		ContainerUpdates: result.ContainerUpdates,
 		CheckTime:        result.CheckTime,
 		ActivityID:       result.ActivityID,
@@ -1433,6 +1433,9 @@ func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.
 		return common.Classify(common.ErrValidation, fmt.Errorf("invalid image reference %q", request.ImageRef))
 	}
 	imageRef := refs.NormalizeImageUpdateRef(request.ImageRef)
+	repositories := slices.DeleteFunc(slices.Collect(maps.Keys(repositoryCandidates)), func(repository string) bool {
+		return refs.NormalizeImageUpdateRef(repository+":"+tag) != imageRef
+	})
 	return s.inSaveTx(ctx, func(tx *database.Queries) error {
 		if request.Skipped {
 			if err := tx.SkipImageUpdate(ctx, database.SkipImageUpdateParams{ImageRef: imageRef, Target: request.Target}); err != nil {
@@ -1443,7 +1446,7 @@ func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.
 		}
 		changed, err := tx.SetImageUpdatesSkipped(ctx, database.SetImageUpdatesSkippedParams{
 			Skipped:      request.Skipped,
-			Repositories: slices.Collect(maps.Keys(repositoryCandidates)),
+			Repositories: repositories,
 			Tag:          tag,
 			Target:       request.Target,
 			UpdatedAt:    new(time.Now().UTC()),

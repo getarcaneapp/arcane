@@ -2372,6 +2372,7 @@ export type ImageUpdateInfo = {
 	currentVersion: string;
 	error: string;
 	hasUpdate: boolean;
+	imageRef?: string;
 	latestCreated?: string;
 	latestDigest: string;
 	latestVersion: string;

@@ -28,6 +28,7 @@ type (
 		LatestVersion  string    `json:"latestVersion"`
 		CurrentDigest  string    `json:"currentDigest"`
 		LatestDigest   string    `json:"latestDigest"`
+		ImageRef       string    `json:"imageRef,omitempty" doc:"Image reference the update belongs to"`
 
 		CurrentCreated *time.Time `json:"currentCreated,omitempty"`
 

@@ -1677,6 +1677,7 @@ func TestImageUpdateService_MarkImageRefBlocked(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "critical=0;high=-1;medium=-1;low=-1", kit.FromPtr(tagRecord.BlockedPolicy))
 	assert.Equal(t, &types.ImageUpdateInfo{
+		ImageRef:       "ghcr.io/team/app:1.0",
 		HasUpdate:      true,
 		Blocked:        true,
 		BlockedReason:  "1 critical (limit 0)",

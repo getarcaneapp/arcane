@@ -191,7 +191,10 @@
 
 	const skipMutation = createMutation(() => ({
 		mutationFn: (skipped: boolean) =>
-			imageService.skipImageUpdate({ imageRef: releaseNotesRef, target: skipTarget ?? '', skipped }, environmentId),
+			imageService.skipImageUpdate(
+				{ imageRef: effectiveUpdateInfo?.imageRef || releaseNotesRef, target: skipTarget ?? '', skipped },
+				environmentId
+			),
 		onSuccess: () => {
 			isOpen = false;
 			updateCheckMutation.reset();

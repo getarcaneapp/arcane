@@ -211,6 +211,7 @@ func (u ImageUpdate) IsTagUpdate() bool {
 
 func (u ImageUpdate) UpdateInfo() *types.ImageUpdateInfo {
 	return &types.ImageUpdateInfo{ //exhaustruct:enforce
+		ImageRef:       kit.Ternary(u.Repository == "", "", u.Repository+":"+u.Tag),
 		HasUpdate:      u.HasUpdate,
 		Blocked:        u.HasUpdate && kit.FromPtr(u.BlockedReason) != "",
 		Skipped:        u.Skipped,
