@@ -6,6 +6,7 @@ import type {
 	EnrollmentTokenSecret,
 	Environment,
 	EnvironmentBody,
+	FailoverWorkload,
 	PaginatedEnvironment,
 	VersionInfo
 } from '@getarcaneapp/types';
@@ -35,6 +36,10 @@ class EnvironmentManagementService extends BaseAPIService {
 	async update(environmentId: string, dto: EnvironmentBody): Promise<Environment> {
 		const res = await this.api.patch<{ data: Environment }>(`/agents/${environmentId}`, dto);
 		return res.data.data;
+	}
+
+	async getFailoverWorkloads(environmentId: string): Promise<FailoverWorkload[]> {
+		return this.handleResponse(this.api.get(`/agents/${environmentId}/failover`));
 	}
 
 	async delete(environmentId: string): Promise<void> {

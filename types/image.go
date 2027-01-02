@@ -204,6 +204,7 @@ type (
 		PinnedReferences []string           `json:"pinnedReferences,omitempty"`
 		Hardened         *HardenedImageInfo `json:"hardened,omitempty"`
 		UpdateInfo       *ImageUpdateInfo   `json:"updateInfo,omitempty"`
+		LocalOnly        *bool              `json:"localOnly,omitempty" doc:"True when the image exists only on this host, so no registry can provide it; omitted by older agents"`
 		Config           struct {
 			ExposedPorts map[string]struct{} `json:"exposedPorts,omitempty"`
 			Volumes      map[string]struct{} `json:"volumes,omitempty"`

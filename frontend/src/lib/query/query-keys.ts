@@ -146,7 +146,8 @@ export const queryKeys = {
 		settingsAll: ['environment-settings'] as const,
 		settings: (environmentId: string) => ['environment-settings', environmentId] as const,
 		settingsAcross: (scope: string) => ['environment-settings', scope, 'across'] as const,
-		enrollmentTokens: ['enrollment-tokens'] as const
+		enrollmentTokens: ['enrollment-tokens'] as const,
+		failover: (environmentId: string) => ['failover', environmentId] as const
 	},
 	gitRepositories: {
 		all: ['git-repositories'] as const,

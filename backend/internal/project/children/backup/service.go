@@ -83,6 +83,7 @@ type (
 		ProjectRoot        func(ctx context.Context, projectPath string) (string, error)
 		Projects           func(ctx context.Context) ([]types.ProjectRecord, error)
 		DeleteVolume       func(ctx context.Context, name string, user types.Actor) error
+		Changed            func()
 		Activities         activity.MessageAppender
 		Config             *config.Config
 		Environments       *environmentInternal.EnvironmentService
@@ -884,6 +885,7 @@ func (s *Service) complete(ctx context.Context, entry *database.ProjectBackup, e
 	if saveErr != nil {
 		return errors.Join(err, fmt.Errorf("failed to save project backup result: %w", saveErr))
 	}
+	s.deps.Changed()
 	if err == nil {
 		err = jobcontext.Progress(ctx, types.TargetOutcome{ResourceType: backupInternal.ProjectTargetType, ID: entry.ProjectID, Status: types.RunStatusSucceeded})
 	}
@@ -996,6 +998,7 @@ func (s *Service) Delete(ctx context.Context, projectID, backupID string) error 
 	if entry.ProjectID != projectID {
 		return common.Classify(common.ErrNotFound, errors.New("project backup not found"))
 	}
+	defer s.deps.Changed()
 	return s.removeAll(ctx, []database.ProjectBackup{*entry}, true)
 }
 

@@ -510,6 +510,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, update datab
 			ID:        id,
 			Name:      name,
 			Enabled:   update.Enabled,
+			Failover:  update.Failover,
 			Status:    update.Status,
 			UpdatedAt: new(time.Now().UTC()),
 		})
@@ -518,6 +519,11 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, update datab
 		}
 		if updateErr != nil {
 			return stored, fmt.Errorf("failed to update environment: %w", updateErr)
+		}
+		if !stored.Failover {
+			if deleteErr := s.db.DeleteFailoverWorkloads(ctx, id); deleteErr != nil {
+				return stored, fmt.Errorf("failed to delete the stored workloads: %w", deleteErr)
+			}
 		}
 		switch {
 		case update.Enabled == nil:

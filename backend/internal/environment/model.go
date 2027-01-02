@@ -21,6 +21,7 @@ func toDTO(e *database.Environment) types.Environment {
 		ApiUrl:               e.ApiURL,
 		Status:               e.Status,
 		Enabled:              e.Enabled,
+		Failover:             e.Failover,
 		LastSeen:             e.LastSeen,
 		LastAgentTransport:   e.LastAgentTransport,
 		AgentTransport:       nil,

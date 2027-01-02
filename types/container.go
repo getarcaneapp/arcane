@@ -2,6 +2,7 @@ package types
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -436,6 +437,7 @@ type (
 		Command        []string                      `json:"command,omitempty"`
 		Entrypoint     []string                      `json:"entrypoint,omitempty"`
 		Environment    []string                      `json:"environment,omitempty"`
+		Unsupported    []string                      `json:"unsupported,omitempty" doc:"Settings the container uses that this form does not know, so a copy of it would lose them"`
 		HostConfig     ContainerEditConfigHostConfig `json:"hostConfig"`
 		IsCompose      bool                          `json:"isCompose,omitempty"`
 		EditDisabled   bool                          `json:"editDisabled,omitempty"`
@@ -842,6 +844,7 @@ func NewContainerEditConfigFromInspect(c *mobyContainer.InspectResponse, isCompo
 	}
 
 	cfg.HostConfig = mapEditHostConfig(c.HostConfig)
+	cfg.Unsupported = unsupportedHostSettings(c.HostConfig)
 	cfg.Networks = mapEditNetworks(c)
 
 	return cfg
@@ -913,6 +916,32 @@ func mapEditHostConfig(hc *mobyContainer.HostConfig) ContainerEditConfigHostConf
 	}
 
 	return out
+}
+
+func unsupportedHostSettings(hc *mobyContainer.HostConfig) []string {
+	if hc == nil {
+		return nil
+	}
+	security := slices.DeleteFunc(slices.Clone(hc.SecurityOpt), func(option string) bool { return hc.Privileged && option == "label=disable" })
+	used := map[string]bool{
+		"cgroup_parent": hc.CgroupParent != "",
+		"devices":       len(hc.Devices)+len(hc.DeviceRequests)+len(hc.DeviceCgroupRules) > 0,
+		"dns":           len(hc.DNS)+len(hc.DNSOptions)+len(hc.DNSSearch) > 0,
+		"extra_hosts":   len(hc.ExtraHosts) > 0,
+		"group_add":     len(hc.GroupAdd) > 0,
+		"ipc":           hc.IpcMode != "" && !hc.IpcMode.IsPrivate() && !hc.IpcMode.IsShareable(),
+		"pid":           hc.PidMode != "",
+		"pids_limit":    hc.PidsLimit != nil && *hc.PidsLimit > 0,
+		"security_opt":  len(security) > 0,
+		"sysctls":       len(hc.Sysctls) > 0,
+		"tmpfs":         len(hc.Tmpfs) > 0,
+		"ulimits":       len(hc.Ulimits) > 0,
+		"userns_mode":   hc.UsernsMode != "",
+		"uts":           hc.UTSMode != "",
+		"volumes_from":  len(hc.VolumesFrom) > 0,
+	}
+	maps.DeleteFunc(used, func(_ string, set bool) bool { return !set })
+	return slices.Sorted(maps.Keys(used))
 }
 
 func mapEditNetworks(c *mobyContainer.InspectResponse) map[string]ContainerEditConfigNetwork {

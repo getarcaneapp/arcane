@@ -14,7 +14,7 @@ const bindSwarmNode = `-- name: BindSwarmNode :one
 UPDATE environments
 SET parent_environment_id = $1, swarm_node_id = $2, swarm_manager_node_id = NULL, updated_at = $3
 WHERE id = $4
-RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id
+RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover
 `
 
 type BindSwarmNodeParams struct {
@@ -50,6 +50,7 @@ func (q *Queries) BindSwarmNode(ctx context.Context, arg BindSwarmNodeParams) (E
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
@@ -129,7 +130,7 @@ const createEnvironment = `-- name: CreateEnvironment :one
 INSERT INTO environments (id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id)
 VALUES ($1, CASE WHEN EXISTS (SELECT 1 FROM environments AS taken WHERE taken.id <> '0' AND LOWER(taken.api_url) = LOWER(CAST($2 AS TEXT))) THEN CAST($2 AS TEXT) || '-' || $1 ELSE CAST($2 AS TEXT) END, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 ON CONFLICT DO NOTHING
-RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id
+RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover
 `
 
 type CreateEnvironmentParams struct {
@@ -191,6 +192,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
@@ -349,7 +351,7 @@ func (q *Queries) DetachSwarmNode(ctx context.Context, arg DetachSwarmNodeParams
 }
 
 const getEnvironment = `-- name: GetEnvironment :one
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE id = $1
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE id = $1
 `
 
 func (q *Queries) GetEnvironment(ctx context.Context, id string) (Environment, error) {
@@ -373,12 +375,13 @@ func (q *Queries) GetEnvironment(ctx context.Context, id string) (Environment, e
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
 
 const getEnvironmentByAccessToken = `-- name: GetEnvironmentByAccessToken :one
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE access_token = $1 ORDER BY id LIMIT 1
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE access_token = $1 ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetEnvironmentByAccessToken(ctx context.Context, accessToken *string) (Environment, error) {
@@ -402,12 +405,13 @@ func (q *Queries) GetEnvironmentByAccessToken(ctx context.Context, accessToken *
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
 
 const getEnvironmentByEnrollmentRequest = `-- name: GetEnvironmentByEnrollmentRequest :one
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE enrollment_request_hash = $1
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE enrollment_request_hash = $1
 `
 
 func (q *Queries) GetEnvironmentByEnrollmentRequest(ctx context.Context, enrollmentRequestHash *string) (Environment, error) {
@@ -431,12 +435,13 @@ func (q *Queries) GetEnvironmentByEnrollmentRequest(ctx context.Context, enrollm
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
 
 const getEnvironmentForUpdate = `-- name: GetEnvironmentForUpdate :one
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE id = $1 FOR UPDATE
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetEnvironmentForUpdate(ctx context.Context, id string) (Environment, error) {
@@ -460,6 +465,7 @@ func (q *Queries) GetEnvironmentForUpdate(ctx context.Context, id string) (Envir
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
@@ -528,7 +534,7 @@ func (q *Queries) GetSwarmNodeBinding(ctx context.Context, arg GetSwarmNodeBindi
 }
 
 const getSwarmNodeEnvironment = `-- name: GetSwarmNodeEnvironment :one
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments
 WHERE parent_environment_id = $1 AND swarm_node_id = $2
 ORDER BY hidden, id
 LIMIT 1
@@ -560,6 +566,7 @@ func (q *Queries) GetSwarmNodeEnvironment(ctx context.Context, arg GetSwarmNodeE
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
@@ -568,7 +575,7 @@ const linkEnvironmentApiKey = `-- name: LinkEnvironmentApiKey :one
 UPDATE environments
 SET api_key_id = $1, access_token = $2, enrollment_request_hash = $3, paired_swarm_manager_id = $4, status = 'pending', last_seen = NULL, updated_at = $5
 WHERE id = $6 AND api_key_id IS NOT DISTINCT FROM $7
-RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id
+RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover
 `
 
 type LinkEnvironmentApiKeyParams struct {
@@ -610,6 +617,7 @@ func (q *Queries) LinkEnvironmentApiKey(ctx context.Context, arg LinkEnvironment
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
@@ -644,7 +652,7 @@ func (q *Queries) ListAgentsAwaitingEnrollment(ctx context.Context) ([]string, e
 }
 
 const listChildEnvironments = `-- name: ListChildEnvironments :many
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE parent_environment_id = $1
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE parent_environment_id = $1
 `
 
 func (q *Queries) ListChildEnvironments(ctx context.Context, parentEnvironmentID *string) ([]Environment, error) {
@@ -674,6 +682,7 @@ func (q *Queries) ListChildEnvironments(ctx context.Context, parentEnvironmentID
 			&i.EnrollmentRequestHash,
 			&i.SwarmManagerNodeID,
 			&i.PairedSwarmManagerID,
+			&i.Failover,
 		); err != nil {
 			return nil, err
 		}
@@ -838,7 +847,7 @@ func (q *Queries) ListEnvironmentRoleUsers(ctx context.Context, environmentID *s
 }
 
 const listEnvironments = `-- name: ListEnvironments :many
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments
 WHERE hidden = FALSE
   AND (CAST($1 AS JSON) IS NULL OR id IN (SELECT key FROM json_each($1)))
   AND (CAST($2 AS TEXT) IS NULL OR name LIKE $2 OR api_url LIKE $2)
@@ -898,6 +907,7 @@ func (q *Queries) ListEnvironments(ctx context.Context, arg ListEnvironmentsPara
 			&i.EnrollmentRequestHash,
 			&i.SwarmManagerNodeID,
 			&i.PairedSwarmManagerID,
+			&i.Failover,
 		); err != nil {
 			return nil, err
 		}
@@ -940,7 +950,7 @@ func (q *Queries) ListOnlineAgentIDs(ctx context.Context) ([]string, error) {
 }
 
 const listRemoteEnvironments = `-- name: ListRemoteEnvironments :many
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE id <> '0' AND enabled = TRUE AND hidden = FALSE ORDER BY name, id
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE id <> '0' AND enabled = TRUE AND hidden = FALSE ORDER BY name, id
 `
 
 func (q *Queries) ListRemoteEnvironments(ctx context.Context) ([]Environment, error) {
@@ -970,6 +980,7 @@ func (q *Queries) ListRemoteEnvironments(ctx context.Context) ([]Environment, er
 			&i.EnrollmentRequestHash,
 			&i.SwarmManagerNodeID,
 			&i.PairedSwarmManagerID,
+			&i.Failover,
 		); err != nil {
 			return nil, err
 		}
@@ -985,7 +996,7 @@ func (q *Queries) ListRemoteEnvironments(ctx context.Context) ([]Environment, er
 }
 
 const listRetirableSwarmAgents = `-- name: ListRetirableSwarmAgents :many
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments
 WHERE parent_environment_id = $1 AND swarm_manager_node_id IS NOT NULL AND swarm_node_id IS NOT NULL
   AND enabled = TRUE AND hidden = FALSE AND status = 'offline'
   AND (CAST($2 AS TEXT) IS NULL OR swarm_manager_node_id = $2)
@@ -1023,6 +1034,7 @@ func (q *Queries) ListRetirableSwarmAgents(ctx context.Context, arg ListRetirabl
 			&i.EnrollmentRequestHash,
 			&i.SwarmManagerNodeID,
 			&i.PairedSwarmManagerID,
+			&i.Failover,
 		); err != nil {
 			return nil, err
 		}
@@ -1038,7 +1050,7 @@ func (q *Queries) ListRetirableSwarmAgents(ctx context.Context, arg ListRetirabl
 }
 
 const listSwarmBindingForUpdate = `-- name: ListSwarmBindingForUpdate :many
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE id IN ($1, $2) ORDER BY id FOR UPDATE
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE id IN ($1, $2) ORDER BY id FOR UPDATE
 `
 
 type ListSwarmBindingForUpdateParams struct {
@@ -1073,6 +1085,7 @@ func (q *Queries) ListSwarmBindingForUpdate(ctx context.Context, arg ListSwarmBi
 			&i.EnrollmentRequestHash,
 			&i.SwarmManagerNodeID,
 			&i.PairedSwarmManagerID,
+			&i.Failover,
 		); err != nil {
 			return nil, err
 		}
@@ -1088,7 +1101,7 @@ func (q *Queries) ListSwarmBindingForUpdate(ctx context.Context, arg ListSwarmBi
 }
 
 const listVisibleEnvironments = `-- name: ListVisibleEnvironments :many
-SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id FROM environments WHERE hidden = FALSE ORDER BY created_at, id
+SELECT id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover FROM environments WHERE hidden = FALSE ORDER BY created_at, id
 `
 
 func (q *Queries) ListVisibleEnvironments(ctx context.Context) ([]Environment, error) {
@@ -1118,6 +1131,7 @@ func (q *Queries) ListVisibleEnvironments(ctx context.Context) ([]Environment, e
 			&i.EnrollmentRequestHash,
 			&i.SwarmManagerNodeID,
 			&i.PairedSwarmManagerID,
+			&i.Failover,
 		); err != nil {
 			return nil, err
 		}
@@ -1214,7 +1228,7 @@ UPDATE environments
 SET enabled = FALSE, hidden = TRUE, parent_environment_id = NULL, swarm_node_id = NULL, swarm_manager_node_id = NULL, updated_at = $1
 WHERE id = $2 AND parent_environment_id = $3 AND swarm_node_id = $4 AND swarm_manager_node_id = $5
   AND enabled = TRUE AND hidden = FALSE AND status = 'offline'
-RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id
+RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover
 `
 
 type RetireSwarmAgentParams struct {
@@ -1252,6 +1266,7 @@ func (q *Queries) RetireSwarmAgent(ctx context.Context, arg RetireSwarmAgentPara
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
@@ -1315,7 +1330,7 @@ func (q *Queries) SetEnvironmentStatus(ctx context.Context, arg SetEnvironmentSt
 const setPairedSwarmManager = `-- name: SetPairedSwarmManager :one
 UPDATE environments SET paired_swarm_manager_id = $1, updated_at = $2
 WHERE id = $3 AND api_key_id = $4 AND enabled = TRUE
-RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id
+RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover
 `
 
 type SetPairedSwarmManagerParams struct {
@@ -1351,20 +1366,22 @@ func (q *Queries) SetPairedSwarmManager(ctx context.Context, arg SetPairedSwarmM
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }
 
 const updateEnvironment = `-- name: UpdateEnvironment :one
 UPDATE environments
-SET name = COALESCE($1, name), enabled = COALESCE($2, enabled), status = COALESCE($3, status), updated_at = $4
-WHERE id = $5
-RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id
+SET name = COALESCE($1, name), enabled = COALESCE($2, enabled), failover = COALESCE($3, failover), status = COALESCE($4, status), updated_at = $5
+WHERE id = $6
+RETURNING id, api_url, status, enabled, last_seen, created_at, updated_at, access_token, name, api_key_id, hidden, parent_environment_id, swarm_node_id, last_agent_transport, enrollment_request_hash, swarm_manager_node_id, paired_swarm_manager_id, failover
 `
 
 type UpdateEnvironmentParams struct {
 	Name      *string
 	Enabled   *bool
+	Failover  *bool
 	Status    *string
 	UpdatedAt *time.Time
 	ID        string
@@ -1374,6 +1391,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 	row := q.db.QueryRowContext(ctx, updateEnvironment,
 		arg.Name,
 		arg.Enabled,
+		arg.Failover,
 		arg.Status,
 		arg.UpdatedAt,
 		arg.ID,
@@ -1397,6 +1415,7 @@ func (q *Queries) UpdateEnvironment(ctx context.Context, arg UpdateEnvironmentPa
 		&i.EnrollmentRequestHash,
 		&i.SwarmManagerNodeID,
 		&i.PairedSwarmManagerID,
+		&i.Failover,
 	)
 	return i, err
 }

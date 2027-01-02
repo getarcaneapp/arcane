@@ -394,6 +394,7 @@ func (s *ImageService) GetImageDetail(ctx context.Context, id string) (*types.Im
 	if inspect.Config != nil {
 		out.Hardened = dhi.Info(inspect.Config.Labels, time.Now()) // keep: DetailSummary is mapped from the inspect response by imagetypes.NewDetailSummary
 	}
+	out.LocalOnly = new(imageref.IsLocalImage(inspect))
 	return &out, nil
 }
 

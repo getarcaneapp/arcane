@@ -199,6 +199,7 @@ func (l *Lister) ApplyRuntimeState(env types.Environment) types.Environment {
 			ApiUrl:               env.ApiUrl,
 			Status:               env.Status,
 			Enabled:              env.Enabled,
+			Failover:             env.Failover,
 			LastSeen:             env.LastSeen,
 			AgentTransport:       env.AgentTransport,
 			LastAgentTransport:   env.LastAgentTransport,
@@ -236,6 +237,7 @@ func (l *Lister) ApplyRuntimeState(env types.Environment) types.Environment {
 			}
 		}(),
 		Enabled:            env.Enabled,
+		Failover:           env.Failover,
 		LastSeen:           env.LastSeen,
 		AgentTransport:     kit.Ternary(kit.FromPtr(runtimeState).Transport != "", new(kit.FromPtr(runtimeState).Transport), nil),
 		LastAgentTransport: env.LastAgentTransport,

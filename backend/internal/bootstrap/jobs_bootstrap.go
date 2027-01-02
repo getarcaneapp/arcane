@@ -78,6 +78,7 @@ type (
 		Activities   *activityInternal.Module
 		Environments *environmentInternal.Module
 		Variables    *variableInternal.VariableService
+		Projects     *projectInternal.Module
 
 		ExpiredSessionsCleanup *scheduler.ExpiredSessionsCleanupJob
 		ApnsOutbox             *scheduler.ApnsOutboxJob
@@ -352,6 +353,7 @@ func registerManagerJobs(params registerManagerJobsParams) error {
 	params.Lifecycle.Append(fx.Hook{
 		OnStart: func(context.Context) error {
 			go params.Apns.RunLiveActivities(liveCtx, params.Activities, params.Environments)
+			go params.Projects.Failover().Watch(liveCtx, params.Environments.Handler().RunRemoteChangePollers)
 			return nil
 		},
 		OnStop: func(context.Context) error {

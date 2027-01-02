@@ -8,6 +8,7 @@ export const environmentFormSchema = z.object({
 		.trim()
 		.min(1, { error: () => m.environments_name_required() }),
 	enabled: z.boolean(),
+	failover: z.boolean(),
 	featureVulnerabilityManagementEnabled: z.boolean(),
 	metricsEnabled: z.boolean(),
 	dockerDiskUsageEnabled: z.boolean(),

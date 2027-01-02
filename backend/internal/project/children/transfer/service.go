@@ -327,7 +327,11 @@ func createNetwork(ctx context.Context, project types.Project, source, target En
 	if found.ConfigFrom.Network != "" {
 		return common.Classify(common.ErrBadRequest, fmt.Errorf("network %s takes its configuration from network %s; create both on the target agent manually", name, found.ConfigFrom.Network))
 	}
-	return target.CreateNetwork(ctx, types.Network{
+	return target.CreateNetwork(ctx, NetworkDefinition(found), user)
+}
+
+func NetworkDefinition(found types.NetworkInspect) types.Network {
+	return types.Network{
 		Name: found.Name,
 		Options: types.NetworkCreateOptions{
 			IPAM:       &found.IPAM,
@@ -343,7 +347,7 @@ func createNetwork(ctx context.Context, project types.Project, source, target En
 				return parseErr == nil && prefix.Addr().Is4()
 			})),
 		},
-	}, user)
+	}
 }
 
 func (s *Service) authorize(ctx context.Context, required []types.BackupRequester) error {

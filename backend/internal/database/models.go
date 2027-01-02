@@ -222,6 +222,7 @@ type Environment struct {
 	EnrollmentRequestHash *string `json:"-"`
 	SwarmManagerNodeID    *string
 	PairedSwarmManagerID  *string
+	Failover              bool
 }
 
 type Event struct {
@@ -241,6 +242,19 @@ type Event struct {
 	CreatedAt        time.Time
 	UpdatedAt        *time.Time
 	DeduplicationKey *string
+}
+
+type FailoverWorkload struct {
+	EnvironmentID       string
+	ResourceID          string
+	Kind                string
+	Name                string
+	Status              string
+	Reason              string
+	Detail              string
+	Definition          string
+	BackupAt            *time.Time
+	TargetEnvironmentID string
 }
 
 type FederatedCredential struct {
