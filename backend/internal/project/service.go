@@ -1502,13 +1502,13 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 	return nil
 }
 
-func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions, containers []mobyContainer.Summary) error {
+func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions, containers []mobyContainer.Summary) (map[string]bool, error) {
 	if !kit.FromPtr(options).KeepSkipped {
-		return nil
+		return nil, nil
 	}
 	skipped, err := imageupdateInternal.SkippedImageRefs(ctx, s.db.Queries, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for name, svc := range model.Services {
 		if skipped[refs.NormalizeImageUpdateRef(svc.Image)] {
@@ -1516,7 +1516,7 @@ func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTy
 			model.Services[name] = svc
 		}
 	}
-	return s.checkKeptImages(ctx, model, skipped, containers)
+	return skipped, s.checkKeptImages(ctx, model, skipped, containers)
 }
 
 func (s *ProjectService) DeployProject(ctx context.Context, projectID string, user types.Actor, options *types.ProjectDeployOptions) error {
@@ -1580,6 +1580,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 	}
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	previous := s.imagesBeforeUpdate(ctx, before, nil)
+	var kept map[string]bool
 	projectModel, err := s.composeCoordinator.Deploy(ctx, types.ComposeDeployment{
 		ProjectID: projectID, ProjectPath: projectFromDb.Path, DockerHost: dockerHost, Options: options,
 		DefaultPullPolicy: s.settingsService.GetStringSetting(ctx, "defaultDeployPullPolicy"),
@@ -1604,18 +1605,24 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 			if orphanErr := s.refuseOrphanRemoval(ctx, projectFromDb, model, options); orphanErr != nil {
 				return nil, orphanErr
 			}
-			if keepErr := s.keepSkippedImages(ctx, model, options, before); keepErr != nil {
-				return nil, keepErr
+			if kept, err = s.keepSkippedImages(ctx, model, options, before); err != nil {
+				return nil, err
 			}
 			closeSuppression = s.eventService.Correlation.BeginComposeWindow(model.Name)
 			return model, nil
 		},
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
 			operations := s.deployment.ImageOperations(&user, nil, nil)
+			// Deployment pulls are recorded as system actions; builds retain the requesting actor.
+			pull := s.deployment.ImageOperations(nil, nil, nil).Pull
 			return types.ComposeImageOperations{
 				Inspect: operations.Inspect,
-				// Deployment pulls are recorded as system actions; builds retain the requesting actor.
-				Pull:          s.deployment.ImageOperations(nil, nil, nil).Pull,
+				Pull: func(ctx context.Context, ref string, progress io.Writer) error {
+					if kept[refs.NormalizeImageUpdateRef(ref)] {
+						return nil
+					}
+					return pull(ctx, ref, progress)
+				},
 				Build:         operations.Build,
 				BuildProvider: operations.BuildProvider,
 			}, nil
@@ -4978,6 +4985,7 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 				if _, scopeErr := s.checkUpdateScope(ctx, projectID, model, ServiceUpdateOptions{
 					Services:     services,
 					PatchTargets: options.PatchTargets,
+					KeptImages:   options.KeptImages,
 				}, slices.Concat(running, stopped)); scopeErr != nil {
 					return scopeErr
 				}

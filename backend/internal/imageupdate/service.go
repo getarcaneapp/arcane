@@ -1183,7 +1183,10 @@ func SkippedImageRefs(ctx context.Context, queries *database.Queries, includeTag
 	}
 	for _, record := range records {
 		ref := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
-		if record.Skipped && !pending[record.UpdateType+" "+ref] && (includeTags || record.UpdateType != UpdateTypeTag) {
+		if includeTags && pending[UpdateTypeTag+" "+ref] || !includeTags && record.UpdateType == UpdateTypeTag {
+			continue
+		}
+		if record.Skipped && !pending[record.UpdateType+" "+ref] {
 			skipped[ref] = true
 		}
 	}
