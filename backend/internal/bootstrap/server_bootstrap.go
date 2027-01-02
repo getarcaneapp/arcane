@@ -22,6 +22,7 @@ import (
 
 	"getarcane.dev/arcane/v3/internal/config"
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -37,6 +38,7 @@ type (
 		Router          *echo.Echo
 		TunnelServer    *agent.TunnelServer
 		SettingsService *settingsInternal.SettingsService
+		KV              *kvInternal.KVService
 	}
 )
 
@@ -58,7 +60,7 @@ func NewHTTPServer(lc fx.Lifecycle, p HTTPServerParams) (*http.Server, error) {
 		return newAgentHealthServer(lc, p), nil
 	}
 	listenAddr := p.Config.ListenAddr()
-	useTLS, tlsCertFile, tlsKeyFile, agentTLSConfig, err := prepareServerTLS(p.AppCtx, p.Config, p.TunnelServer.MTLS)
+	useTLS, tlsCertFile, tlsKeyFile, agentTLSConfig, err := prepareServerTLS(p.AppCtx, p.Config, p.TunnelServer.MTLS, p.KV)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +256,7 @@ func newAgentHealthServer(lc fx.Lifecycle, p HTTPServerParams) *http.Server {
 	return srv
 }
 
-func prepareServerTLS(ctx context.Context, cfg *config.Config, mtls *agent.MTLS) (bool, string, string, *tls.Config, error) {
+func prepareServerTLS(ctx context.Context, cfg *config.Config, mtls *agent.MTLS, store agent.Store) (bool, string, string, *tls.Config, error) {
 	useTLS := cfg.TLSEnabled
 	tlsCertFile := strings.TrimSpace(cfg.TLSCertFile)
 	tlsKeyFile := strings.TrimSpace(cfg.TLSKeyFile)
@@ -262,6 +264,11 @@ func prepareServerTLS(ctx context.Context, cfg *config.Config, mtls *agent.MTLS)
 		return false, "", "", nil, errors.New("ARCANE_TLS_ENABLED requires both ARCANE_TLS_CERT_FILE and ARCANE_TLS_KEY_FILE")
 	}
 
+	if strings.HasPrefix(cfg.DatabaseURL, "postgres") {
+		if err := mtls.ShareCA(ctx, store); err != nil {
+			return false, "", "", nil, err
+		}
+	}
 	agentTLSConfig, err := mtls.Server(ctx)
 	if err != nil {
 		return false, "", "", nil, err

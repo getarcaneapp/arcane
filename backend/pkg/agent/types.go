@@ -145,6 +145,16 @@ type (
 		ctx context.Context
 	}
 
+	Store interface {
+		Get(ctx context.Context, key string) (string, bool, error)
+		Set(ctx context.Context, key, value string) error
+	}
+
+	sharedCA struct {
+		Certificate string `json:"certificate"`
+		Key         string `json:"key"`
+	}
+
 	GeneratedMTLSFile struct {
 		Name          string `json:"name"`
 		Content       string `json:"content"`

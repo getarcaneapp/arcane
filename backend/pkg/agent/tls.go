@@ -50,6 +50,7 @@ const (
 	generatedMTLSClientKeyName  = "agent.key"
 	generatedMTLSPendingKeyName = "agent.key.pending"
 	generatedMTLSEnrolledName   = ".enrolled"
+	sharedCAKey                 = "agent/mtls-ca"
 	managerMTLSReenrollCooldown = 15 * time.Minute
 	agentMTLSRenewBefore        = 30 * 24 * time.Hour
 	maxEnrollResponseBytes      = 1 << 20
@@ -186,6 +187,55 @@ func (m *MTLS) refreshLegacyCA(ctx context.Context, assetsDir string) (*x509.Cer
 	}
 	slog.InfoContext(ctx, "Removed the legacy agent mTLS CA; all agents use ML-DSA-87 certificates")
 	return nil, nil
+}
+
+func (m *MTLS) ShareCA(ctx context.Context, store Store) error {
+	if !m.UsesGeneratedCA(ctx) {
+		return nil
+	}
+	assetsDir, err := m.assetsDir(ctx, managerMTLSDirName)
+	if err != nil {
+		return err
+	}
+	stored, found, err := store.Get(ctx, sharedCAKey)
+	if err != nil {
+		return fmt.Errorf("failed to load the shared agent mTLS CA: %w", err)
+	}
+	if found {
+		var ca sharedCA
+		if unmarshalErr := json.Unmarshal([]byte(stored), &ca); unmarshalErr != nil {
+			return fmt.Errorf("failed to decode the shared agent mTLS CA: %w", unmarshalErr)
+		}
+		if mkdirErr := (acfs.Host{}).MkdirAll(ctx, assetsDir, fs.DirPerm); mkdirErr != nil {
+			return fmt.Errorf("failed to create agent mTLS assets dir: %w", mkdirErr)
+		}
+		if writeErr := errors.Join(
+			atomic.WriteFile(filepath.Join(assetsDir, generatedMTLSCACertFileName), []byte(ca.Certificate), fs.FilePerm),
+			atomic.WriteFile(filepath.Join(assetsDir, generatedMTLSCAKeyFileName), []byte(ca.Key), 0o600),
+		); writeErr != nil {
+			return fmt.Errorf("failed to write the shared agent mTLS CA: %w", writeErr)
+		}
+	}
+	if _, _, caErr := ensureManagerCA(ctx, assetsDir); caErr != nil {
+		return caErr
+	}
+	root := acfs.Root{Path: assetsDir}
+	certificate, certErr := root.ReadFile(ctx, "/"+generatedMTLSCACertFileName)
+	key, keyErr := root.ReadFile(ctx, "/"+generatedMTLSCAKeyFileName)
+	if readErr := errors.Join(certErr, keyErr); readErr != nil {
+		return fmt.Errorf("failed to read the agent mTLS CA: %w", readErr)
+	}
+	encoded, err := json.Marshal(sharedCA{
+		Certificate: string(certificate),
+		Key:         string(key),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to encode the agent mTLS CA: %w", err)
+	}
+	if string(encoded) == stored {
+		return nil
+	}
+	return store.Set(ctx, sharedCAKey, string(encoded))
 }
 
 func (m *MTLS) CAPath(ctx context.Context) (string, error) {

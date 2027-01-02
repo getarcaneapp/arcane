@@ -24,14 +24,9 @@ import (
 )
 
 type (
-	AgentTokenStore interface {
-		Get(ctx context.Context, key string) (string, bool, error)
-		Set(ctx context.Context, key, value string) error
-	}
-
 	EnrollAgentOptions struct {
 		Config       *agent.Config
-		Store        AgentTokenStore
+		Store        agent.Store
 		DescribeHost func(context.Context) (types.AgentEnrollRequest, error)
 	}
 
@@ -176,7 +171,7 @@ func PairAgent(ctx context.Context, cfg *agent.Config) error {
 	return fmt.Errorf("pairing failed: %w", &agent.StatusError{StatusCode: resp.StatusCode, Body: body})
 }
 
-func loadEnrolledAgentToken(ctx context.Context, store AgentTokenStore) string {
+func loadEnrolledAgentToken(ctx context.Context, store agent.Store) string {
 	encrypted, found, err := store.Get(ctx, enrolledAgentTokenKey)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load the stored agent token; enrolling again", "error", err)
@@ -193,7 +188,7 @@ func loadEnrolledAgentToken(ctx context.Context, store AgentTokenStore) string {
 	return token
 }
 
-func loadEnrollmentRequestID(ctx context.Context, store AgentTokenStore) string {
+func loadEnrollmentRequestID(ctx context.Context, store agent.Store) string {
 	stored, found, err := store.Get(ctx, enrollmentRequestIDKey)
 	if err != nil {
 		slog.WarnContext(ctx, "Failed to load the stored enrollment request ID; starting a new enrollment request", "error", err)
