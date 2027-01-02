@@ -357,7 +357,7 @@ func (h *GitOpsSyncHandler) DeleteSync(ctx context.Context, input *DeleteGitOpsS
 
 	if err := h.syncService.DeleteSync(ctx, input.EnvironmentID, input.SyncID, SyncDelete{Actor: actor, RemoveStack: input.RemoveStack}); err != nil {
 		apiErr := common.ToAPIError(err)
-		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete GitOps sync")
+		return nil, huma.NewError(apiErr.HTTPStatus(), "Failed to delete GitOps sync: "+err.Error())
 	}
 
 	return handlerutil.MessageOutput("Sync deleted successfully", ""), nil
