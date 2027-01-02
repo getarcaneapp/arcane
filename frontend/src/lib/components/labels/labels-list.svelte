@@ -3,8 +3,10 @@
 
 	import { DetailSection } from '#lib/components/resource-detail/index.js';
 	import {
+		ConnectionIcon,
 		DockerBrandIcon,
 		ExternalLinkIcon,
+		GlobeIcon,
 		JobsIcon,
 		LayersIcon,
 		NetworksIcon,
@@ -36,6 +38,8 @@
 
 	const GROUP_META: Record<LabelGroupId, { title: () => string; icon: IconType }> = {
 		traefik: { title: m.traefik, icon: NetworksIcon },
+		caddy: { title: m.caddy, icon: GlobeIcon },
+		pangolin: { title: m.pangolin, icon: ConnectionIcon },
 		arcane: { title: m.layout_title, icon: ZapIcon },
 		oci: { title: m.oci_image_metadata, icon: LayersIcon },
 		ofelia: { title: m.ofelia, icon: JobsIcon },
@@ -103,10 +107,10 @@
 											href={link.href}
 											target="_blank"
 											rel="external noopener noreferrer"
-											class="inline-flex items-center gap-1 font-mono text-xs text-primary-text hover:underline"
+											class="inline-flex items-center gap-1 font-mono text-sm break-all text-primary-text hover:underline"
 										>
 											<span>{link.label}</span>
-											<ExternalLinkIcon class="size-3 shrink-0" />
+											<ExternalLinkIcon class="size-3.5 shrink-0" />
 										</a>
 									{:else}
 										<span class="font-mono text-xs text-muted-foreground">{link.label}</span>

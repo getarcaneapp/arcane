@@ -12,6 +12,7 @@ export type LabelValue =
 	| { kind: 'code'; code: string }
 	| { kind: 'boolean'; value: boolean }
 	| { kind: 'url'; href: string; display: string }
+	| { kind: 'urls'; items: Array<{ href: string; display: string }> }
 	| { kind: 'datetime'; iso: string }
 	| { kind: 'icon'; rawValue: string; previewUrl: string | null }
 	| { kind: 'hours'; hours: number };
@@ -33,12 +34,18 @@ export type LabelResource = {
 		kind: 'rule' | 'command';
 		value: string;
 		rawKey: string;
-		links?: Array<{ label: string; href: string | null }>;
+		links?: Array<{
+			label: string;
+			href: string | null;
+			port?: string;
+			containerPort?: string;
+			service?: string;
+		}>;
 	};
 	fields: LabelField[];
 };
 
-export type LabelGroupId = 'traefik' | 'arcane' | 'oci' | 'ofelia' | 'watchtower' | 'compose';
+export type LabelGroupId = 'traefik' | 'caddy' | 'pangolin' | 'arcane' | 'oci' | 'ofelia' | 'watchtower' | 'compose';
 
 export type LabelGroup = {
 	id: LabelGroupId;
@@ -98,10 +105,19 @@ const TRAEFIK_RESOURCE_REGEX = /^traefik\.(http|tcp|udp)\.(routers|services|midd
 const TRAEFIK_HOST_CLAUSE_REGEX = /\b(Host|HostSNI)\(([^)]+)\)/g;
 const TRAEFIK_QUOTED_ARG_REGEX = /[`'"]([^`'"]+)[`'"]/g;
 const HOSTNAME_REGEX = /^(?:localhost|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,})$/;
+const CADDY_KEY_RE = /^(caddy(?:_\d+)?)(?:\.(.*))?$/i;
+const PANGOLIN_RESOURCE_REGEX =
+	/^pangolin\.(public-resources|private-resources|proxy-resources|client-resources)\.([^.]+)\.(.+)$/i;
+const PANGOLIN_PREFIX_TYPES: Record<string, 'public' | 'private'> = {
+	'public-resources': 'public',
+	'proxy-resources': 'public',
+	'private-resources': 'private',
+	'client-resources': 'private'
+};
 const OFELIA_JOB_REGEX = /^ofelia\.(job-exec|job-run|job-local|job-service-run)\.(.+)\.([^.]+)$/i;
 
 type StructuredRule = {
-	id: Exclude<LabelGroupId, 'traefik' | 'ofelia'>;
+	id: Exclude<LabelGroupId, 'traefik' | 'caddy' | 'pangolin' | 'ofelia'>;
 	matches: (lowerKey: string) => boolean;
 	prefixes: string[];
 };
@@ -155,7 +171,7 @@ function splitCsv(raw: string): string[] {
 		.filter(Boolean);
 }
 
-function parseSafeHttpUrl(raw: string): string | null {
+export function toSafeHttpUrl(raw: string): string | null {
 	const trimmed = raw.trim();
 	if (!trimmed || /\s/.test(trimmed)) return null;
 	try {
@@ -173,7 +189,7 @@ export function resolveIconPreviewUrl(
 ): string | null {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed.toLowerCase().startsWith('data:')) return null;
-	const direct = parseSafeHttpUrl(trimmed);
+	const direct = toSafeHttpUrl(trimmed);
 	if (direct) return direct;
 	const slug = encodeURIComponent(trimmed);
 	if (catalog === 'dashboard-icons') {
@@ -240,12 +256,24 @@ const KNOWN_FIELD_LABELS: Record<string, () => string> = {
 	'project.environment_file': m.environment_file,
 	'container-number': m.container_number,
 	oneoff: m.one_off,
-	'config-hash': m.config_hash
+	'config-hash': m.config_hash,
+	// Caddy
+	encode: m.caddy_compression,
+	'tls.dns': m.caddy_tls_dns,
+	header_up: m.caddy_request_header,
+	// Pangolin
+	'full-domain': m.pangolin_domain,
+	protocol: m.pangolin_protocol,
+	'proxy-port': m.pangolin_proxy_port,
+	port: m.pangolin_port
 };
 
 function resolveFieldLabel(suffix: string, rawKey: string): string {
 	const key = suffix.toLowerCase();
 	if (Object.hasOwn(KNOWN_FIELD_LABELS, key)) return KNOWN_FIELD_LABELS[key]!();
+	let lastSegment = key.split('.').at(-1) ?? key;
+	lastSegment = lastSegment.replace(/_\d+$/, '');
+	if (Object.hasOwn(KNOWN_FIELD_LABELS, lastSegment)) return KNOWN_FIELD_LABELS[lastSegment]!();
 	return suffix || rawKey;
 }
 
@@ -276,7 +304,7 @@ function formatFieldValue(
 	);
 	if (boolVal !== null) return { kind: 'boolean', value: boolVal };
 
-	const href = parseSafeHttpUrl(rawValue);
+	const href = toSafeHttpUrl(rawValue);
 	if (href) return { kind: 'url', href, display: rawValue.trim() };
 
 	if (ISO_DATETIME_REGEX.test(rawValue.trim()) && !Number.isNaN(Date.parse(rawValue.trim()))) {
@@ -324,10 +352,15 @@ function parseStructuredGroup(
 function extractTraefikHosts(
 	rule: string,
 	protocol: string,
-	useHttps: boolean
-): Array<{ label: string; href: string | null }> {
+	useHttps: boolean,
+	serverPort?: string | null
+): Array<{ label: string; href: string | null; containerPort?: string }> {
 	const seen = new Set<string>();
-	const links: Array<{ label: string; href: string | null }> = [];
+	const links: Array<{
+		label: string;
+		href: string | null;
+		containerPort?: string;
+	}> = [];
 	for (const match of rule.matchAll(TRAEFIK_HOST_CLAUSE_REGEX)) {
 		for (const arg of (match[2] ?? '').matchAll(TRAEFIK_QUOTED_ARG_REGEX)) {
 			const host = (arg[1] ?? '').trim();
@@ -335,7 +368,11 @@ function extractTraefikHosts(
 			seen.add(host.toLowerCase());
 			if (protocol === 'http' && match[1] === 'Host') {
 				const href = `${useHttps ? 'https' : 'http'}://${host}`;
-				links.push({ label: href, href });
+				links.push({
+					label: href,
+					href,
+					...(serverPort ? { containerPort: serverPort } : {})
+				});
 			} else {
 				links.push({ label: host, href: null });
 			}
@@ -357,7 +394,14 @@ function parseTraefikGroup(
 	const fields: LabelField[] = [];
 	const buckets: Record<
 		'routers' | 'services' | 'middlewares',
-		Map<string, { protocol: string; name: string; props: Array<{ prop: string; entry: LabelEntry }> }>
+		Map<
+			string,
+			{
+				protocol: string;
+				name: string;
+				props: Array<{ prop: string; entry: LabelEntry }>;
+			}
+		>
 	> = {
 		routers: new Map(),
 		services: new Map(),
@@ -387,6 +431,25 @@ function parseTraefikGroup(
 		item.props.push({ prop: match[4] ?? '', entry });
 	}
 
+	// Resolve the port each service exposes so router links can be matched to
+	// published container ports. A service may declare a port directly or via a
+	// loadbalancer.server.url.
+	const servicePorts = new Map<string, string | null>();
+	for (const { protocol, name, props } of buckets.services.values()) {
+		let port: string | null = null;
+		let url: string | null = null;
+		for (const { prop, entry } of props) {
+			const lower = prop.toLowerCase();
+			if (lower === 'loadbalancer.server.port') port = entry.value;
+			else if (lower === 'loadbalancer.server.url') url = entry.value;
+		}
+		if (!port && url) {
+			const parsed = toSafeHttpUrl(url);
+			port = parsed ? new URL(parsed).port || null : null;
+		}
+		servicePorts.set(`${protocol}:${name}`, port);
+	}
+
 	const buildResources = (kind: 'routers' | 'services' | 'middlewares'): LabelResource[] =>
 		Array.from(buckets[kind].values())
 			.sort((a, b) => a.protocol.localeCompare(b.protocol) || a.name.localeCompare(b.name))
@@ -400,9 +463,13 @@ function parseTraefikGroup(
 				let certResolverRawKey: string | undefined;
 				let hasSecureEntrypoint = false;
 				const mwTypes = new Set<string>();
+				let linkedService: string | undefined;
 
 				for (const { prop, entry } of props) {
 					const lowerProp = prop.toLowerCase();
+					if (kind === 'routers' && lowerProp === 'service') {
+						linkedService = entry.value;
+					}
 					if (kind === 'routers' && lowerProp === 'rule') {
 						codeBlock = { kind: 'rule', value: entry.value, rawKey: entry.key };
 						continue;
@@ -467,8 +534,15 @@ function parseTraefikGroup(
 				for (const mwType of mwTypes) {
 					meta.push(mwType);
 				}
+				const serverPort =
+					kind === 'routers' && linkedService ? servicePorts.get(`${protocol}:${linkedService}`) : undefined;
 				if (codeBlock) {
-					codeBlock.links = extractTraefikHosts(codeBlock.value, protocol, Boolean(tlsEnabled || hasSecureEntrypoint));
+					codeBlock.links = extractTraefikHosts(
+						codeBlock.value,
+						protocol,
+						Boolean(tlsEnabled || hasSecureEntrypoint),
+						serverPort
+					);
 				}
 
 				return {
@@ -492,7 +566,14 @@ function parseTraefikGroup(
 
 function parseOfeliaGroup(entries: LabelEntry[], iconCatalog: NonNullable<UserPreferences['iconCatalog']>): LabelGroup {
 	const fields: LabelField[] = [];
-	const jobMap = new Map<string, { type: string; name: string; props: Array<{ prop: string; entry: LabelEntry }> }>();
+	const jobMap = new Map<
+		string,
+		{
+			type: string;
+			name: string;
+			props: Array<{ prop: string; entry: LabelEntry }>;
+		}
+	>();
 
 	for (const entry of entries) {
 		const match = OFELIA_JOB_REGEX.exec(entry.key);
@@ -526,7 +607,11 @@ function parseOfeliaGroup(entries: LabelEntry[], iconCatalog: NonNullable<UserPr
 			for (const { prop, entry } of props) {
 				const lowerProp = prop.toLowerCase();
 				if (lowerProp === 'command') {
-					codeBlock = { kind: 'command', value: entry.value, rawKey: entry.key };
+					codeBlock = {
+						kind: 'command',
+						value: entry.value,
+						rawKey: entry.key
+					};
 					continue;
 				}
 				if (lowerProp === 'schedule') {
@@ -540,10 +625,448 @@ function parseOfeliaGroup(entries: LabelEntry[], iconCatalog: NonNullable<UserPr
 				});
 			}
 
-			return { id: `${type}:${name}`, kind: 'job', name, meta, codeBlock, fields: jobFields };
+			return {
+				id: `${type}:${name}`,
+				kind: 'job',
+				name,
+				meta,
+				codeBlock,
+				fields: jobFields
+			};
 		});
 
 	return { id: 'ofelia', fields, resources };
+}
+
+function caddyAddressToUrl(address: string): string | null {
+	const value = address.trim();
+	if (!value || value.includes('@')) return null;
+
+	let rest = value;
+	let scheme: 'http' | 'https' = 'http';
+
+	if (/^https?:\/\//i.test(rest)) {
+		scheme = /^http:\/\//i.test(rest) ? 'http' : 'https';
+		rest = rest.replace(/^https?:\/\//i, '');
+	} else if (/^[a-z][a-z0-9+.-]*:/i.test(rest)) {
+		return null;
+	}
+
+	if (rest.split(/[/?#]/, 1)[0]!.includes('*')) return null;
+
+	let url: URL;
+	try {
+		url = new URL(`${scheme}://${rest}`);
+	} catch {
+		return null;
+	}
+	if (!url.hostname) return null;
+
+	if (!/^https?:\/\//i.test(value)) {
+		const portMatch = rest.match(/:(\d+)\/?$/);
+		if (portMatch?.[1] === '80') {
+			try {
+				url = new URL(`http://${rest}`);
+			} catch {
+				return null;
+			}
+		}
+	}
+
+	return url.href;
+}
+
+function caddyAddressEntries(raw: string): Array<{ address: string; url: string | null }> {
+	return raw
+		.trim()
+		.split(/\s+/)
+		.filter(Boolean)
+		.map((address) => ({ address, url: caddyAddressToUrl(address) }));
+}
+
+function caddyUpstreamLinks(value: string): Array<{ label: string; href: string }> {
+	const links: Array<{ label: string; href: string }> = [];
+	const seen = new Set<string>();
+
+	for (const token of value.trim().split(/\s+/).filter(Boolean)) {
+		if (token.startsWith('{{')) continue;
+
+		const direct = toSafeHttpUrl(token);
+		if (direct) {
+			if (!seen.has(direct)) {
+				seen.add(direct);
+				links.push({ label: direct, href: direct });
+			}
+			continue;
+		}
+
+		const isHostPort = /^[a-z0-9.-]+(:\d+)?$/i.test(token) || /^\[[0-9a-f:]+\](:\d+)?$/i.test(token);
+		if (!isHostPort) continue;
+
+		const normalized = toSafeHttpUrl(`http://${token}`);
+		if (normalized && !seen.has(normalized)) {
+			seen.add(normalized);
+			links.push({ label: normalized, href: normalized });
+		}
+	}
+
+	return links;
+}
+
+type CaddySite = {
+	siteKey: string;
+	addresses: LabelEntry[];
+	props: Array<{ prop: string; entry: LabelEntry }>;
+};
+
+function parseCaddyKey(key: string): { siteKey: string; segments: string[] } | null {
+	const match = CADDY_KEY_RE.exec(key);
+	if (!match) return null;
+	return {
+		siteKey: match[1]!.toLowerCase(),
+		segments: match[2] ? match[2].split('.') : []
+	};
+}
+
+function parseCaddyGroup(entries: LabelEntry[], iconCatalog: NonNullable<UserPreferences['iconCatalog']>): LabelGroup {
+	const fields: LabelField[] = [];
+	const sites = new Map<string, CaddySite>();
+
+	const getSite = (siteKey: string): CaddySite => {
+		let site = sites.get(siteKey);
+		if (!site) {
+			site = { siteKey, addresses: [], props: [] };
+			sites.set(siteKey, site);
+		}
+		return site;
+	};
+
+	for (const entry of entries) {
+		const parsed = parseCaddyKey(entry.key);
+		if (!parsed) {
+			const suffix = entry.key.slice('caddy'.length);
+			fields.push({
+				label: resolveFieldLabel(suffix, entry.key),
+				rawKey: entry.key,
+				value: formatFieldValue(entry.key, suffix, entry.value, iconCatalog)
+			});
+			continue;
+		}
+
+		const site = getSite(parsed.siteKey);
+		if (parsed.segments.length === 0) {
+			site.addresses.push(entry);
+			continue;
+		}
+		site.props.push({ prop: parsed.segments.join('.'), entry });
+	}
+
+	// Pre-process each site: extract usable addresses and resolve the reverse proxy.
+	const siteResources = new Map<
+		string,
+		{
+			siteKey: string;
+			name: string;
+			addresses: Array<{
+				address: string;
+				url: string | null;
+				rawKey: string;
+				entryKey: string;
+			}>;
+			reverseProxy?: LabelEntry;
+			reverseProxyProps: Array<{ prop: string; entry: LabelEntry }>;
+			directives: Array<{ prop: string; entry: LabelEntry }>;
+		}
+	>();
+
+	for (const site of sites.values()) {
+		const addresses: Array<{
+			address: string;
+			url: string | null;
+			rawKey: string;
+			entryKey: string;
+		}> = [];
+		let name = site.siteKey;
+
+		for (const entry of site.addresses) {
+			const entryAddresses = caddyAddressEntries(entry.value);
+			const usable = entryAddresses.filter((a) => a.url !== null);
+			if (usable.length > 0) {
+				name = usable[0]!.address;
+			}
+			for (const [index, addr] of entryAddresses.entries()) {
+				const rawKey = entryAddresses.length === 1 ? entry.key : `${entry.key}#${index}`;
+				addresses.push({
+					address: addr.address,
+					url: addr.url,
+					rawKey,
+					entryKey: entry.key
+				});
+			}
+		}
+
+		let reverseProxy: LabelEntry | undefined;
+		const reverseProxyProps: Array<{ prop: string; entry: LabelEntry }> = [];
+		const directives: Array<{ prop: string; entry: LabelEntry }> = [];
+
+		for (const { prop, entry } of site.props) {
+			const lower = prop.toLowerCase();
+			if (lower === 'reverse_proxy') {
+				reverseProxy = entry;
+			} else if (lower === 'upstream' || lower.endsWith('.upstream')) {
+				reverseProxyProps.push({ prop, entry });
+			} else {
+				directives.push({ prop, entry });
+			}
+		}
+
+		siteResources.set(site.siteKey, {
+			siteKey: site.siteKey,
+			name,
+			addresses,
+			reverseProxy,
+			reverseProxyProps,
+			directives
+		});
+	}
+
+	const resources: LabelResource[] = Array.from(siteResources.values())
+		.sort((a, b) => a.siteKey.localeCompare(b.siteKey))
+		.map(({ siteKey, name, addresses, reverseProxy, reverseProxyProps, directives }) => {
+			const resourceFields: LabelField[] = [];
+
+			const urlAddresses = addresses.filter((a) => a.url);
+			const otherAddresses = addresses.filter((a) => !a.url);
+
+			if (urlAddresses.length > 0) {
+				resourceFields.push({
+					label: m.caddy_urls(),
+					rawKey: urlAddresses.map((a) => a.rawKey).join(', '),
+					value: {
+						kind: 'urls',
+						items: urlAddresses.map((a) => ({
+							href: a.url!,
+							display: a.url!
+						}))
+					}
+				});
+			}
+
+			for (const { address, rawKey, entryKey } of otherAddresses) {
+				resourceFields.push({
+					label: resolveFieldLabel('', entryKey),
+					rawKey,
+					value: formatFieldValue(entryKey, '', address, iconCatalog)
+				});
+			}
+
+			let codeBlock: LabelResource['codeBlock'];
+			let codeBlockRawKey: string | undefined;
+
+			if (reverseProxy) {
+				codeBlock = {
+					kind: 'rule',
+					value: reverseProxy.value,
+					rawKey: reverseProxy.key
+				};
+				codeBlock.links = caddyUpstreamLinks(reverseProxy.value);
+				codeBlockRawKey = reverseProxy.key;
+			} else {
+				const upstreamProp = reverseProxyProps.find(({ prop }) => {
+					const lower = prop.toLowerCase();
+					return lower === 'upstream' || lower.endsWith('.upstream');
+				});
+				if (upstreamProp) {
+					codeBlock = {
+						kind: 'rule',
+						value: upstreamProp.entry.value,
+						rawKey: upstreamProp.entry.key
+					};
+					codeBlock.links = caddyUpstreamLinks(upstreamProp.entry.value);
+					codeBlockRawKey = upstreamProp.entry.key;
+				}
+			}
+
+			for (const { prop, entry } of reverseProxyProps) {
+				if (entry.key === codeBlockRawKey) continue;
+				resourceFields.push({
+					label: resolveFieldLabel(prop, entry.key),
+					rawKey: entry.key,
+					value: formatFieldValue(entry.key, prop, entry.value, iconCatalog)
+				});
+			}
+
+			const headerUpDirectives = directives.filter(({ prop }) =>
+				/^(?:reverse_proxy\.)?header_up(?:_\d+)?$/i.test(prop)
+			);
+			const otherDirectives = directives.filter(({ prop }) => !/^(?:reverse_proxy\.)?header_up(?:_\d+)?$/i.test(prop));
+
+			if (headerUpDirectives.length > 0) {
+				resourceFields.push({
+					label: m.caddy_request_headers(),
+					rawKey: headerUpDirectives.map(({ entry }) => entry.key).join(', '),
+					value: {
+						kind: 'code',
+						code: headerUpDirectives.map(({ entry }) => entry.value).join(', ')
+					}
+				});
+			}
+
+			for (const { prop, entry } of otherDirectives) {
+				resourceFields.push({
+					label: resolveFieldLabel(prop, entry.key),
+					rawKey: entry.key,
+					value: formatFieldValue(entry.key, prop, entry.value, iconCatalog)
+				});
+			}
+
+			const meta: string[] = [];
+			if (reverseProxy || reverseProxyProps.length > 0) {
+				meta.push(m.reverse_proxy());
+			}
+
+			return {
+				id: `caddy:${siteKey}`,
+				kind: 'router',
+				name,
+				meta,
+				codeBlock,
+				fields: resourceFields
+			};
+		});
+
+	return { id: 'caddy', fields, resources };
+}
+
+function buildPangolinLink(
+	fullDomain: string,
+	protocol: string | undefined,
+	containerPort?: string
+): { label: string; href: string; containerPort?: string } | null {
+	const domain = fullDomain
+		.trim()
+		.replace(/^https?:\/\//i, '')
+		.replace(/\/+$/, '');
+	if (!domain || domain.includes('@')) return null;
+	if (protocol === 'tcp' || protocol === 'udp') return null;
+
+	const proto = protocol === 'http' || protocol === 'https' ? protocol : null;
+	if (!proto) return null;
+	const href = toSafeHttpUrl(`${proto}://${domain}`);
+	if (!href) return null;
+
+	return {
+		label: href,
+		href,
+		...(containerPort ? { containerPort } : {})
+	};
+}
+
+function parsePangolinGroup(
+	entries: LabelEntry[],
+	iconCatalog: NonNullable<UserPreferences['iconCatalog']>
+): LabelGroup {
+	const fields: LabelField[] = [];
+	type Bucket = {
+		type: 'public' | 'private';
+		name: string;
+		props: Array<{ prop: string; entry: LabelEntry }>;
+	};
+	const buckets = new Map<string, Bucket>();
+
+	for (const entry of entries) {
+		const match = PANGOLIN_RESOURCE_REGEX.exec(entry.key);
+		if (!match) {
+			const suffix = entry.key.slice('pangolin'.length);
+			fields.push({
+				label: resolveFieldLabel(suffix, entry.key),
+				rawKey: entry.key,
+				value: formatFieldValue(entry.key, suffix, entry.value, iconCatalog)
+			});
+			continue;
+		}
+
+		const type = PANGOLIN_PREFIX_TYPES[match[1]!.toLowerCase()] ?? 'public';
+		const name = match[2]!;
+		const prop = match[3]!;
+		const bucketKey = `${type}\u0000${name.toLowerCase()}`;
+
+		let bucket = buckets.get(bucketKey);
+		if (!bucket) {
+			bucket = { type, name, props: [] };
+			buckets.set(bucketKey, bucket);
+		}
+		bucket.props.push({ prop, entry });
+	}
+
+	const resources: LabelResource[] = Array.from(buckets.values())
+		.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
+		.map((bucket) => {
+			const resourceFields: LabelField[] = [];
+			let fullDomain: string | undefined;
+			let fullDomainKey: string | undefined;
+			let protocol: string | undefined;
+			let displayName: string | undefined;
+			let targetPort: string | undefined;
+
+			for (const { prop, entry } of bucket.props) {
+				const lowerProp = prop.toLowerCase();
+
+				if (lowerProp === 'name') {
+					const trimmed = entry.value.trim();
+					if (trimmed) displayName = trimmed;
+					continue;
+				}
+				if (lowerProp === 'full-domain') {
+					fullDomain = entry.value;
+					fullDomainKey = entry.key;
+					continue;
+				}
+				if (lowerProp === 'protocol') {
+					const trimmed = entry.value.trim().toLowerCase();
+					protocol = trimmed || undefined;
+					continue;
+				}
+				if (targetPort === undefined && /^targets\[\d+\]\.port$/i.test(prop) && /^\d+$/.test(entry.value.trim())) {
+					targetPort = entry.value.trim();
+				}
+
+				resourceFields.push({
+					label: resolveFieldLabel(prop, entry.key),
+					rawKey: entry.key,
+					value: formatFieldValue(entry.key, prop, entry.value, iconCatalog)
+				});
+			}
+
+			const meta: string[] = [bucket.type === 'private' ? 'Private' : 'Public'];
+			if (protocol) meta.push(protocol.toUpperCase());
+
+			let codeBlock: LabelResource['codeBlock'];
+			const normalizedDomain = fullDomain
+				?.trim()
+				.replace(/^https?:\/\//i, '')
+				.replace(/\/+$/, '');
+			if (normalizedDomain) {
+				codeBlock = {
+					kind: 'rule',
+					value: normalizedDomain,
+					rawKey: fullDomainKey!
+				};
+				const link = buildPangolinLink(normalizedDomain, protocol, targetPort);
+				if (link) codeBlock.links = [link];
+			}
+
+			return {
+				id: `pangolin:${bucket.type}:${bucket.name.toLowerCase()}`,
+				kind: 'router',
+				name: displayName ?? bucket.name,
+				meta,
+				codeBlock,
+				fields: resourceFields
+			};
+		});
+
+	return { id: 'pangolin', fields, resources };
 }
 
 export function parseWellKnownLabels(
@@ -562,6 +1085,10 @@ export function parseWellKnownLabels(
 		let groupId: LabelGroupId | null = null;
 		if (lower.startsWith('traefik.')) {
 			groupId = 'traefik';
+		} else if (/^caddy(?:_\d+)?(\.|$)/.test(lower)) {
+			groupId = 'caddy';
+		} else if (lower.startsWith('pangolin.')) {
+			groupId = 'pangolin';
 		} else if (lower.startsWith('ofelia.')) {
 			groupId = 'ofelia';
 		} else {
@@ -579,6 +1106,12 @@ export function parseWellKnownLabels(
 	const groups: LabelGroup[] = [];
 	const traefikEntries = grouped.get('traefik');
 	if (traefikEntries) groups.push(parseTraefikGroup(traefikEntries, iconCatalog));
+
+	const caddyEntries = grouped.get('caddy');
+	if (caddyEntries) groups.push(parseCaddyGroup(caddyEntries, iconCatalog));
+
+	const pangolinEntries = grouped.get('pangolin');
+	if (pangolinEntries) groups.push(parsePangolinGroup(pangolinEntries, iconCatalog));
 
 	for (const rule of STRUCTURED_RULES) {
 		const list = grouped.get(rule.id);
