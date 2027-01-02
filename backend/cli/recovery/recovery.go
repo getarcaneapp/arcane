@@ -35,6 +35,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/francis"
 	"getarcane.dev/arcane/v3/pkg/imageref"
 	"getarcane.dev/arcane/v3/pkg/rustic"
+	"getarcane.dev/arcane/v3/pkg/standby"
 	"getarcane.dev/arcane/v3/pkg/volumes"
 	"getarcane.dev/types/v3"
 )
@@ -95,10 +96,27 @@ func runRestore(cmd *cobra.Command, _ []string) error {
 			return fmt.Errorf("pull the Rustic image: %w", pullErr)
 		}
 	}
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	arcane := arcaneContainer{
 		stop: func(ctx context.Context) error {
-			_, stopErr := dockerClient.ContainerStop(ctx, request.ContainerID, mobyClient.ContainerStopOptions{Timeout: new(30)})
-			return stopErr
+			if _, stopErr := dockerClient.ContainerStop(ctx, request.ContainerID, mobyClient.ContainerStopOptions{Timeout: new(30)}); stopErr != nil {
+				return stopErr
+			}
+			if release != nil {
+				return nil
+			}
+			unlock, lockErr := standby.LockAll(ctx, request.DatabaseURLs)
+			if lockErr != nil {
+				unlock()
+				return lockErr
+			}
+			release = unlock
+			return nil
 		},
 		start: func(ctx context.Context) error {
 			_, startErr := dockerClient.ContainerStart(ctx, request.ContainerID, mobyClient.ContainerStartOptions{})
@@ -312,7 +330,7 @@ func finalizeRestoredBackup(ctx context.Context, environment map[string]string, 
 	if commitErr := tx.Commit(); commitErr != nil {
 		return fmt.Errorf("save the changes to the restored Arcane database: %w", commitErr)
 	}
-	return francis.ClearRestoredHosts(ctx, databaseURL)
+	return francis.ClearHosts(ctx, databaseURL)
 }
 
 func finalizeRestoredRun(ctx context.Context, db *database.DB, manifestBackupID string, request types.RecoveryRestoreRequest) error {
@@ -448,7 +466,7 @@ func restoreData(
 			}
 			databaseURL := rollback.Environment["ARCANE_DATABASE_URL"]
 			if err == nil {
-				err = francis.ClearRestoredHosts(ctx, databaseURL)
+				err = francis.ClearHosts(ctx, databaseURL)
 			}
 			if err != nil {
 				return fmt.Errorf("restore safety backup database state: %w", err)
