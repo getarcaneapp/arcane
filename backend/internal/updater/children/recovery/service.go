@@ -80,6 +80,18 @@ func (s *Service) FrozenRecords(ctx context.Context) ([]updater.ImageUpdateRecor
 	return slices.Clone(plan.Records), true
 }
 
+func (s *Service) SkipTarget(ctx context.Context, containerID, reason string) error {
+	if plan, ok := ctx.Value(frozenPendingKey{}).(*frozenUpdatePlan); ok {
+		plan.Targets = slices.DeleteFunc(plan.Targets, func(target types.FrozenUpdateTarget) bool { return target.ContainerID == containerID })
+	}
+	return jobcontext.Progress(ctx, types.TargetOutcome{
+		ID:           containerID,
+		ResourceType: "container",
+		Status:       types.RunStatusSkipped,
+		Message:      reason,
+	})
+}
+
 func (s *Service) WithSingleTarget(ctx context.Context, target *types.FrozenUpdateTarget, persist func() error) context.Context {
 	return context.WithValue(ctx, frozenSingleKey{}, &frozenSingle{Target: target, Persist: persist})
 }

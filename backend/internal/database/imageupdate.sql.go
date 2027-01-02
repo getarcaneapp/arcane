@@ -838,7 +838,7 @@ func (q *Queries) ListPendingImageUpdatesByID(ctx context.Context, ids IDs) ([]I
 }
 
 const listPendingProjectUpdates = `-- name: ListPendingProjectUpdates :many
-SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE project_id = $1 AND has_update = TRUE
+SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE project_id = $1 AND (has_update = TRUE OR skipped = TRUE)
 `
 
 func (q *Queries) ListPendingProjectUpdates(ctx context.Context, projectID string) ([]ImageUpdate, error) {
@@ -896,7 +896,7 @@ func (q *Queries) ListPendingProjectUpdates(ctx context.Context, projectID strin
 }
 
 const listPendingSourceImages = `-- name: ListPendingSourceImages :many
-SELECT id, image_id FROM image_updates WHERE has_update = TRUE AND update_type = 'source'
+SELECT id, image_id FROM image_updates WHERE (has_update = TRUE OR skipped = TRUE) AND update_type = 'source'
 `
 
 type ListPendingSourceImagesRow struct {
@@ -1093,23 +1093,28 @@ func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) (
 	return items, nil
 }
 
-const listSkippedProjectUpdates = `-- name: ListSkippedProjectUpdates :many
-SELECT id FROM image_updates WHERE skipped = TRUE AND project_id <> ''
+const listSkippedImageRefs = `-- name: ListSkippedImageRefs :many
+SELECT DISTINCT repository, tag FROM image_updates WHERE skipped = TRUE
 `
 
-func (q *Queries) ListSkippedProjectUpdates(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listSkippedProjectUpdates)
+type ListSkippedImageRefsRow struct {
+	Repository string
+	Tag        string
+}
+
+func (q *Queries) ListSkippedImageRefs(ctx context.Context) ([]ListSkippedImageRefsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSkippedImageRefs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListSkippedImageRefsRow
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var i ListSkippedImageRefsRow
+		if err := rows.Scan(&i.Repository, &i.Tag); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1245,6 +1250,27 @@ func (q *Queries) LockImageUpdates(ctx context.Context, ids IDs) ([]ImageUpdate,
 	return items, nil
 }
 
+const moveOlderImageUpdates = `-- name: MoveOlderImageUpdates :exec
+UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN $1 END, latest_version = CASE WHEN update_type = 'source' THEN $1 END,
+  latest_created = NULL, latest_seen_at = NULL, notification_sent = FALSE, blocked_reason = NULL, blocked_policy = NULL
+WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> $1
+  AND image_updates.tag = $2 AND image_updates.repository IN (SELECT key FROM json_each($3))
+  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type
+    AND CASE WHEN newer.update_type = 'digest' THEN newer.latest_digest ELSE newer.latest_version END = $1
+    AND newer.tag = $2 AND newer.repository IN (SELECT key FROM json_each($3)) AND newer.check_time > image_updates.check_time)
+`
+
+type MoveOlderImageUpdatesParams struct {
+	Target       *string
+	Tag          string
+	Repositories IDs
+}
+
+func (q *Queries) MoveOlderImageUpdates(ctx context.Context, arg MoveOlderImageUpdatesParams) error {
+	_, err := q.db.ExecContext(ctx, moveOlderImageUpdates, arg.Target, arg.Tag, arg.Repositories)
+	return err
+}
+
 const saveImageUpdate = `-- name: SaveImageUpdate :exec
 INSERT INTO image_updates (id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
@@ -1338,29 +1364,26 @@ func (q *Queries) SetImageUpdatesNotified(ctx context.Context, arg SetImageUpdat
 }
 
 const setImageUpdatesSkipped = `-- name: SetImageUpdatesSkipped :execrows
-UPDATE image_updates SET has_update = NOT CAST($1 AS BOOLEAN), skipped = CAST($1 AS BOOLEAN), updated_at = $2,
-  latest_digest = CASE WHEN update_type = 'digest' THEN $3 ELSE latest_digest END
-WHERE (has_update = TRUE OR skipped = TRUE) AND image_updates.tag = $4 AND image_updates.repository IN (SELECT key FROM json_each($5))
-  AND (CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = $3
-    OR update_type = 'digest' AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = 'digest' AND newer.latest_digest = $3
-      AND newer.tag = $4 AND newer.repository IN (SELECT key FROM json_each($5)) AND newer.check_time > image_updates.check_time))
+UPDATE image_updates SET has_update = NOT CAST($1 AS BOOLEAN), skipped = CAST($1 AS BOOLEAN), updated_at = $2
+WHERE (has_update = TRUE OR skipped = TRUE) AND tag = $3 AND repository IN (SELECT key FROM json_each($4))
+  AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = $5
 `
 
 type SetImageUpdatesSkippedParams struct {
 	Skipped      bool
 	UpdatedAt    *time.Time
-	Target       *string
 	Tag          string
 	Repositories IDs
+	Target       string
 }
 
 func (q *Queries) SetImageUpdatesSkipped(ctx context.Context, arg SetImageUpdatesSkippedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setImageUpdatesSkipped,
 		arg.Skipped,
 		arg.UpdatedAt,
-		arg.Target,
 		arg.Tag,
 		arg.Repositories,
+		arg.Target,
 	)
 	if err != nil {
 		return 0, err

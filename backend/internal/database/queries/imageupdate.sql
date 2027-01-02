@@ -58,10 +58,10 @@ SET has_update = FALSE, skipped = FALSE, current_version = @current_version, lat
 WHERE id = @id AND policy_key = @policy_key AND check_time = @checked_time;
 
 -- name: ListPendingProjectUpdates :many
-SELECT * FROM image_updates WHERE project_id = @project_id AND has_update = TRUE;
+SELECT * FROM image_updates WHERE project_id = @project_id AND (has_update = TRUE OR skipped = TRUE);
 
 -- name: ListPendingSourceImages :many
-SELECT id, image_id FROM image_updates WHERE has_update = TRUE AND update_type = 'source';
+SELECT id, image_id FROM image_updates WHERE (has_update = TRUE OR skipped = TRUE) AND update_type = 'source';
 
 -- name: ListPendingUpdateBlocks :many
 SELECT id, latest_digest, latest_version, latest_seen_at, blocked_reason, blocked_policy FROM image_updates WHERE has_update = TRUE;
@@ -93,8 +93,8 @@ SELECT pg_advisory_xact_lock(hashtext('image_updates.skipped'));
 -- name: ShareImageUpdateSkips :exec
 SELECT pg_advisory_xact_lock_shared(hashtext('image_updates.skipped'));
 
--- name: ListSkippedProjectUpdates :many
-SELECT id FROM image_updates WHERE skipped = TRUE AND project_id <> '';
+-- name: ListSkippedImageRefs :many
+SELECT DISTINCT repository, tag FROM image_updates WHERE skipped = TRUE;
 
 -- name: IsImageUpdateSkipped :one
 SELECT EXISTS (SELECT 1 FROM skipped_image_updates WHERE image_ref = @image_ref AND target = @target);
@@ -105,13 +105,19 @@ INSERT INTO skipped_image_updates (image_ref, target) VALUES (@image_ref, @targe
 -- name: UnskipImageUpdate :exec
 DELETE FROM skipped_image_updates WHERE image_ref = @image_ref AND target = @target;
 
+-- name: MoveOlderImageUpdates :exec
+UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN @target END, latest_version = CASE WHEN update_type = 'source' THEN @target END,
+  latest_created = NULL, latest_seen_at = NULL, notification_sent = FALSE, blocked_reason = NULL, blocked_policy = NULL
+WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> @target
+  AND image_updates.tag = @tag AND image_updates.repository IN (SELECT key FROM json_each(sqlc.narg('repositories')))
+  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type
+    AND CASE WHEN newer.update_type = 'digest' THEN newer.latest_digest ELSE newer.latest_version END = @target
+    AND newer.tag = @tag AND newer.repository IN (SELECT key FROM json_each(sqlc.narg('repositories'))) AND newer.check_time > image_updates.check_time);
+
 -- name: SetImageUpdatesSkipped :execrows
-UPDATE image_updates SET has_update = NOT CAST(@skipped AS BOOLEAN), skipped = CAST(@skipped AS BOOLEAN), updated_at = @updated_at,
-  latest_digest = CASE WHEN update_type = 'digest' THEN @target ELSE latest_digest END
-WHERE (has_update = TRUE OR skipped = TRUE) AND image_updates.tag = @tag AND image_updates.repository IN (SELECT key FROM json_each(sqlc.narg('repositories')))
-  AND (CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = @target
-    OR update_type = 'digest' AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = 'digest' AND newer.latest_digest = @target
-      AND newer.tag = @tag AND newer.repository IN (SELECT key FROM json_each(sqlc.narg('repositories'))) AND newer.check_time > image_updates.check_time));
+UPDATE image_updates SET has_update = NOT CAST(@skipped AS BOOLEAN), skipped = CAST(@skipped AS BOOLEAN), updated_at = @updated_at
+WHERE (has_update = TRUE OR skipped = TRUE) AND tag = @tag AND repository IN (SELECT key FROM json_each(sqlc.narg('repositories')))
+  AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = @target;
 
 -- name: BlockImageUpdates :exec
 UPDATE image_updates SET blocked_reason = @blocked_reason, blocked_policy = @blocked_policy, updated_at = @updated_at

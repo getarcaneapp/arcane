@@ -1156,6 +1156,20 @@ func (s *ImageUpdateService) inSaveTx(ctx context.Context, save func(*database.Q
 	}
 }
 
+func ApplySkip(ctx context.Context, tx *database.Queries, record database.ImageUpdate) (hasUpdate, skipped bool, err error) {
+	if !record.HasUpdate && !record.Skipped {
+		return false, false, nil
+	}
+	skipped, err = tx.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
+		ImageRef: refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag),
+		Target:   kit.FromPtr(kit.Ternary(record.IsDigestUpdate(), record.LatestDigest, record.LatestVersion)),
+	})
+	if err != nil {
+		return false, false, fmt.Errorf("query skipped image updates: %w", err)
+	}
+	return !skipped, skipped, nil
+}
+
 func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[string]database.ImageUpdate, target database.ImageUpdate, result *types.ImageUpdateResponse) error {
 	existing := stored[target.ID]
 	name := refs.NormalizeImageUpdateRef(target.Repository + ":" + target.Tag)
@@ -1178,21 +1192,25 @@ func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[str
 		return nil
 	}
 
-	skipped, skippedErr := tx.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
-		ImageRef: name,
-		Target:   kit.Ternary(result.UpdateType == UpdateTypeDigest, result.LatestDigest, result.LatestVersion),
+	hasUpdate, skipped, skippedErr := ApplySkip(ctx, tx, database.ImageUpdate{
+		Repository:    target.Repository,
+		Tag:           target.Tag,
+		HasUpdate:     result.HasUpdate,
+		UpdateType:    result.UpdateType,
+		LatestVersion: &result.LatestVersion,
+		LatestDigest:  &result.LatestDigest,
+		Skipped:       result.Skipped,
 	})
 	if skippedErr != nil {
 		return skippedErr
 	}
-	available := result.HasUpdate || result.Skipped
-	result.HasUpdate, result.Skipped = available && !skipped, available && skipped
+	result.HasUpdate, result.Skipped = hasUpdate, skipped
 
 	sameDigest := hasExisting && result.LatestDigest != "" && kit.FromPtr(existing.LatestDigest) == result.LatestDigest
 	sameLatest := kit.FromPtr(existing.LatestDigest) == result.LatestDigest &&
 		(result.UpdateType == UpdateTypeDigest || kit.FromPtr(existing.LatestVersion) == result.LatestVersion)
 	// A failed check keeps its pending target so transient errors do not restart the auto-update delay.
-	failed := !result.HasUpdate && strings.TrimSpace(result.Error) != "" && existing.LatestSeenAt != nil
+	failed := !result.HasUpdate && strings.TrimSpace(result.Error) != "" && (existing.LatestSeenAt != nil || existing.Skipped)
 	carried := kit.Ternary(failed || sameDigest, existing, database.ImageUpdate{})
 	blocked := kit.Ternary(hasExisting && (failed || result.HasUpdate && sameLatest), existing, database.ImageUpdate{})
 	sameCarriedDigest := carried.ID != "" && (result.LatestDigest == "" || kit.FromPtr(carried.LatestDigest) == result.LatestDigest)
@@ -1204,7 +1222,7 @@ func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[str
 		Repository: target.Repository,
 		Tag:        target.Tag,
 		HasUpdate:  result.HasUpdate || strings.TrimSpace(result.Error) != "" && carried.HasUpdate,
-		UpdateType: cmp.Or(result.UpdateType, carried.UpdateType),
+		UpdateType: cmp.Or(kit.Ternary(failed, existing.UpdateType, ""), result.UpdateType),
 		CurrentVersion: cmp.Or(
 			result.CurrentVersion,
 			carried.CurrentVersion,
@@ -1247,7 +1265,7 @@ func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[str
 		LatestCreated:  cmp.Or(result.LatestCreated, kit.Ternary(sameCarriedDigest, carried.LatestCreated, nil)),
 		BlockedReason:  blocked.BlockedReason,
 		BlockedPolicy:  blocked.BlockedPolicy,
-		Skipped:        result.Skipped,
+		Skipped:        result.Skipped || failed && existing.Skipped,
 	}
 	if _, found := stored[target.ID]; found {
 		if err := tx.SaveImageUpdate(ctx, database.SaveImageUpdateParams(record)); err != nil {
@@ -1458,6 +1476,13 @@ func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.
 			if err := tx.SkipImageUpdate(ctx, database.SkipImageUpdateParams{ImageRef: imageRef, Target: request.Target}); err != nil {
 				return fmt.Errorf("skip image update: %w", err)
 			}
+			if err := tx.MoveOlderImageUpdates(ctx, database.MoveOlderImageUpdatesParams{
+				Target:       &request.Target,
+				Tag:          tag,
+				Repositories: slices.Collect(maps.Keys(repositoryCandidates)),
+			}); err != nil {
+				return fmt.Errorf("move older image update records: %w", err)
+			}
 		} else if err := tx.UnskipImageUpdate(ctx, database.UnskipImageUpdateParams{ImageRef: imageRef, Target: request.Target}); err != nil {
 			return fmt.Errorf("stop skipping image update: %w", err)
 		}
@@ -1465,7 +1490,7 @@ func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.
 			Skipped:      request.Skipped,
 			Repositories: slices.Collect(maps.Keys(repositoryCandidates)),
 			Tag:          tag,
-			Target:       &request.Target,
+			Target:       request.Target,
 			UpdatedAt:    new(time.Now().UTC()),
 		})
 		if err != nil {

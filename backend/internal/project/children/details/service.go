@@ -300,8 +300,8 @@ func MergeProjectContainerUpdateInfo(base map[string]*types.ImageUpdateInfo, ser
 			continue
 		}
 		previous := kit.Ternary(seen[imageRef], result[imageRef], info)
-		ambiguous := previous.LatestDigest != info.LatestDigest || previous.UpdateType != info.UpdateType ||
-			info.UpdateType != "digest" && previous.LatestVersion != info.LatestVersion
+		ambiguous := previous.UpdateType != info.UpdateType ||
+			kit.Ternary(info.UpdateType == "digest", previous.LatestDigest != info.LatestDigest, previous.LatestVersion != info.LatestVersion)
 		result[imageRef] = &types.ImageUpdateInfo{ //exhaustruct:enforce
 			ImageRef:       info.ImageRef,
 			CheckTime:      kit.Ternary(previous.CheckTime.After(info.CheckTime), previous.CheckTime, info.CheckTime),

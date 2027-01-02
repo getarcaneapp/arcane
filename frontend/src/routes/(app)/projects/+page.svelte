@@ -31,6 +31,7 @@
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
 	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
+	import { applyScopedUpdate, throwOnUpdateFailure } from '#lib/utils/update-actions.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 
@@ -121,6 +122,10 @@
 
 		const results = await Promise.allSettled(
 			projectsToUpdate.map(async (proj) => {
+				if (Object.values(proj.updateInfo?.updateInfoByRef ?? {}).some((info) => info.skipped)) {
+					throwOnUpdateFailure(await applyScopedUpdate('project', proj.id, requestedEnvId));
+					return proj.name;
+				}
 				// pullPolicy always already pulls fresh images.
 				await projectService.deployProject(proj.id, 'up', { pullPolicy: 'always' }, requestedEnvId);
 				return proj.name;
