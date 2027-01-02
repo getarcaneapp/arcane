@@ -23,17 +23,39 @@
 		href={value.href}
 		target="_blank"
 		rel="external noopener noreferrer"
-		class="inline-flex items-center gap-1 text-sm break-all text-primary-text hover:underline"
+		class="inline-flex items-center gap-1 font-mono text-sm break-all text-primary-text hover:underline"
 	>
 		<span>{value.display}</span>
 		<ExternalLinkIcon class="size-3.5 shrink-0" />
 	</a>
+{:else if value.kind === 'urls'}
+	<div class="flex flex-wrap items-center gap-4">
+		{#each value.items as item (item.href)}
+			<a
+				href={item.href}
+				target="_blank"
+				rel="external noopener noreferrer"
+				class="inline-flex items-center gap-1 font-mono text-sm break-all text-primary-text hover:underline"
+			>
+				<span>{item.display}</span>
+				<ExternalLinkIcon class="size-3.5 shrink-0" />
+			</a>
+		{/each}
+	</div>
 {:else if value.kind === 'datetime'}
 	{const formatted = $derived(formatDateTimeShort(value.iso))}
 	{#if formatted}
 		<div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-			<span class="text-sm text-foreground">{formatted}</span>
-			<span class="font-mono text-xs text-muted-foreground select-all" title={m.common_click_to_select()}>
+			<span
+				class="cursor-pointer font-mono text-sm break-all text-foreground select-all"
+				title={m.common_click_to_select()}
+			>
+				{formatted}
+			</span>
+			<span
+				class="cursor-pointer font-mono text-sm break-all text-foreground select-all"
+				title={m.common_click_to_select()}
+			>
 				{value.iso}
 			</span>
 		</div>
@@ -62,9 +84,19 @@
 		</span>
 	</div>
 {:else if value.kind === 'hours'}
-	<span class="font-mono text-sm text-foreground">{m.hours_short({ hours: value.hours })}</span>
+	<span
+		class="cursor-pointer font-mono text-sm break-all text-foreground select-all"
+		title={m.common_click_to_select()}
+	>
+		{m.hours_short({ hours: value.hours })}
+	</span>
 {:else if value.kind === 'text'}
-	<span class="text-sm text-foreground">{value.text}</span>
+	<span
+		class="cursor-pointer font-mono text-sm break-all text-foreground select-all"
+		title={m.common_click_to_select()}
+	>
+		{value.text}
+	</span>
 {:else}
 	<span
 		class="cursor-pointer font-mono text-sm break-all text-foreground select-all"

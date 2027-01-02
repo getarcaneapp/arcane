@@ -6,13 +6,14 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { mergeProps } from 'bits-ui';
 
-	import { ArrowRightIcon } from '#lib/icons/index.js';
+	import { ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { environmentSettingsQuery } from '#lib/query/environments.js';
 	import settingsStore from '#lib/stores/config-store.svelte.js';
 	import { LOCAL_DOCKER_ENVIRONMENT_ID } from '#lib/stores/environment.store.svelte.js';
 	import { hasPermission } from '#lib/utils/auth.js';
 	import { toPortHref } from '#lib/utils/navigation.js';
+	import { portMappingKey, selectProxyUrls, toSafeHttpUrl, type ProxyUrl } from '#lib/utils/proxy-urls.js';
 
 	let {
 		ports = [] as PortBadgePort[],
@@ -20,7 +21,8 @@
 		collapsible = true,
 		maxVisible = 3,
 		hideExposed = false,
-		wrap = true
+		wrap = true,
+		proxyUrls = [] as ProxyUrl[]
 	}: {
 		ports?: PortBadgePort[];
 		environmentId: string;
@@ -28,6 +30,7 @@
 		maxVisible?: number;
 		hideExposed?: boolean;
 		wrap?: boolean;
+		proxyUrls?: ProxyUrl[];
 	} = $props();
 
 	let expanded = $state(false);
@@ -114,13 +117,122 @@
 			? allPorts.filter((p) => p.isPublished).length - published.length
 			: allPorts.length - visiblePorts.length
 	);
+
+	const normalizedProxyUrls = $derived.by(() => {
+		const seen = new Set<string>();
+		const result: ProxyUrl[] = [];
+
+		for (const url of proxyUrls) {
+			const href = toSafeHttpUrl(url.href);
+			if (!href) continue;
+
+			const key = `${href}|${url.port ?? ''}|${url.containerPort ?? ''}|${url.service ?? ''}|${url.label}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			result.push({ ...url, href });
+		}
+
+		return result;
+	});
+
+	const portSelection = $derived.by(() => selectProxyUrls(visiblePorts, normalizedProxyUrls));
+
+	// Assign proxy URLs to ports for display. Only metadata-matched URLs are
+	// integrated into port badges; unmatched URLs render as separate badges.
+	const portProxyAssignments = $derived.by(() => {
+		const map = new Map<string, ProxyUrl[]>();
+
+		for (const [key, urlList] of portSelection.mapped) {
+			if (urlList.length > 0) {
+				map.set(key, urlList);
+			}
+		}
+
+		return map;
+	});
+
+	const assignedUrlKeys = $derived.by(() => {
+		const keys = new Set<string>();
+		for (const url of portSelection.used) {
+			keys.add(proxyUrlKey(url));
+		}
+		return keys;
+	});
+
+	const unmappedProxyUrls = $derived(normalizedProxyUrls.filter((url) => !assignedUrlKeys.has(proxyUrlKey(url))));
+	const publishedProxies = $derived(
+		visiblePorts
+			.filter((p) => p.isPublished)
+			.map((p) => {
+				const urls = (portProxyAssignments.get(portMappingKey(p)) ?? []).map((url) => ({
+					url,
+					ip: p.ips[0] ?? '',
+					host: url.href.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+					showDetailed: !!p.ips[0] && p.ips[0] !== '0.0.0.0' && p.containerPort !== p.hostPort
+				}));
+				return { p, urls };
+			})
+	);
+	const proxyMode = $derived(normalizedProxyUrls.length > 0);
+	const containerClass = $derived(
+		proxyMode ? 'flex flex-col items-start gap-1.5' : cn('flex gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')
+	);
+
+	function proxyUrlKey(url: ProxyUrl): string {
+		return `${url.href}|${url.port ?? ''}|${url.containerPort ?? ''}|${url.service ?? ''}|${url.label}`;
+	}
 </script>
 
+{#snippet proxyUrlBadge(url: ProxyUrl)}
+	<ArcaneTooltip.Root interactive>
+		<ArcaneTooltip.Trigger>
+			{#snippet child({ props })}
+				{const triggerProps = $derived(
+					mergeProps(props, {
+						class:
+							'inline-flex h-6.5 shrink-0 items-stretch overflow-hidden rounded-xl border border-border text-xs font-medium whitespace-nowrap transition-colors hover:border-sky/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+						href: url.href,
+						target: '_blank',
+						rel: 'noopener noreferrer'
+					})
+				)}
+				<a {...triggerProps}>
+					<span
+						class="flex items-center bg-sky/10 pr-2 pl-2.5 text-xs leading-none font-medium text-sky-foreground tabular-nums"
+					>
+						<ExternalLinkIcon class="size-3.5 shrink-0" />
+					</span>
+					<span class="flex items-center pr-2.5 pl-2.5 text-xs leading-none font-medium text-foreground tabular-nums">
+						{url.label}
+					</span>
+				</a>
+			{/snippet}
+		</ArcaneTooltip.Trigger>
+		<ArcaneTooltip.Content>
+			<p class="text-xs">
+				{m.port_proxy_opens_line({
+					service: url.source ?? url.resource ?? '',
+					url: url.href,
+					provider: url.provider ?? ''
+				})}
+			</p>
+		</ArcaneTooltip.Content>
+	</ArcaneTooltip.Root>
+{/snippet}
+
 {#if allPorts.length === 0}
-	<span class="text-xs text-muted-foreground">{m.containers_no_ports()}</span>
+	{#if normalizedProxyUrls.length > 0}
+		<div class="flex flex-col items-start gap-1.5">
+			{#each normalizedProxyUrls as url (proxyUrlKey(url))}
+				{@render proxyUrlBadge(url)}
+			{/each}
+		</div>
+	{:else}
+		<span class="text-xs text-muted-foreground">{m.containers_no_ports()}</span>
+	{/if}
 {:else}
-	<div class={['flex gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap']}>
-		{#each published as p (portKey(p))}
+	<div class={containerClass}>
+		{#each publishedProxies as { p, urls } (portKey(p))}
 			<ArcaneTooltip.Root interactive>
 				<ArcaneTooltip.Trigger>
 					{#snippet child({ props })}
@@ -128,7 +240,7 @@
 							mergeProps(props, {
 								class:
 									'inline-flex h-6.5 shrink-0 whitespace-nowrap items-stretch overflow-hidden rounded-xl border border-border text-xs font-medium transition-colors hover:border-sky/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-								href: toPortHref(p.hostPort!, baseServerUrl),
+								href: urls[0]?.url?.href ?? toPortHref(p.hostPort!, baseServerUrl),
 								target: '_blank',
 								rel: 'noopener noreferrer'
 							})
@@ -137,11 +249,15 @@
 							<span class="flex items-center bg-sky/10 pr-2 pl-2.5 leading-none text-sky-foreground tabular-nums">
 								{p.hostPort}
 							</span>
-							<span class="flex items-center pr-2.5 pl-0.5 leading-none text-muted-foreground tabular-nums">
+							<span class="flex items-center pr-2.5 pl-0.5 text-xs leading-none font-medium tabular-nums">
 								<ArrowRightIcon class="size-3.5 shrink-0 opacity-50" />
 								<span>
-									<span class="text-foreground">{p.containerPort}</span>{#if p.proto}
-										<span class="lowercase opacity-70">/{p.proto}</span>
+									{#if urls[0]}
+										<span class="text-foreground">{urls[0]?.url?.label}</span>
+									{:else}
+										<span class="text-foreground">{p.containerPort}</span>{#if p.proto}
+											<span class="lowercase opacity-70">/{p.proto}</span>
+										{/if}
 									{/if}
 								</span>
 							</span>
@@ -152,18 +268,45 @@
 					{#if p.services.length > 0}
 						<p class="text-xs font-medium">{m.swarm_service()}: {p.services.join(', ')}</p>
 					{/if}
-					{#each p.ips as ip (ip)}
-						<p class="text-xs">
-							{m.published()}: {ip.includes(':') ? `[${ip}]` : ip}:{p.hostPort} → {p.containerPort}{p.proto
-								? `/${p.proto}`
-								: ''}
+					{#if urls.length > 0}
+						{#each urls as urlEntry (proxyUrlKey(urlEntry.url))}
+							<p class="mb-1 text-xs font-medium">
+								{urlEntry.showDetailed
+									? m.port_published_line_detailed({
+											ip: urlEntry.ip.includes(':') ? `[${urlEntry.ip}]` : urlEntry.ip,
+											hostPort: p.hostPort!,
+											containerPort: p.containerPort!,
+											proto: p.proto!,
+											host: urlEntry.host
+										})
+									: m.port_published_line({
+											hostPort: p.hostPort!,
+											proto: p.proto!,
+											host: urlEntry.host
+										})}
+							</p>
+							<p class="mt-2 text-xs">
+								{m.port_proxy_opens_line({
+									service: urlEntry.url.source ?? urlEntry.url.resource ?? '',
+									url: urlEntry.url.href,
+									provider: urlEntry.url.provider ?? ''
+								})}
+							</p>
+						{/each}
+					{:else}
+						{#each p.ips as ip (ip)}
+							<p class="text-xs">
+								{m.published()}: {ip.includes(':') ? `[${ip}]` : ip}:{p.hostPort} → {p.containerPort}{p.proto
+									? `/${p.proto}`
+									: ''}
+							</p>
+						{/each}
+						<p class="mt-1 text-xs text-muted-foreground">
+							{m.port_link_base_server_url_hint({
+								url: toPortHref(p.hostPort!, baseServerUrl)
+							})}
 						</p>
-					{/each}
-					<p class="mt-1 text-xs text-muted-foreground">
-						{m.port_link_base_server_url_hint({
-							url: toPortHref(p.hostPort!, baseServerUrl)
-						})}
-					</p>
+					{/if}
 				</ArcaneTooltip.Content>
 			</ArcaneTooltip.Root>
 		{/each}
@@ -185,6 +328,13 @@
 				</ArcaneTooltip.Content>
 			</ArcaneTooltip.Root>
 		{/each}
+		{#if unmappedProxyUrls.length > 0}
+			<div class="flex flex-col items-start gap-1.5">
+				{#each unmappedProxyUrls as url (proxyUrlKey(url))}
+					{@render proxyUrlBadge(url)}
+				{/each}
+			</div>
+		{/if}
 		{#if collapsible && allPorts.length > maxVisible}
 			<ArcaneTooltip.Root>
 				<ArcaneTooltip.Trigger>

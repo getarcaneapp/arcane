@@ -76,6 +76,7 @@
 	} from '#lib/utils/environments.js';
 	import { bytes } from '#lib/utils/formatting.js';
 	import { quadletUnitHref } from '#lib/utils/podman.js';
+	import { extractProxyUrls, type ProxyUrl } from '#lib/utils/proxy-urls.js';
 	import { userPreferenceState } from '#lib/utils/user-preferences.js';
 
 	import { ContainerHostnames } from '../container-hostnames.svelte';
@@ -328,6 +329,10 @@
 
 	function getRowActionStatus(item: ContainerRow): ActionStatus {
 		return actionStatus[rowKey(item)] || (activeUpdateKeys.has(`${item.environmentId}:${item.id}`) ? 'updating' : '');
+	}
+
+	function proxyUrls(labels: Record<string, string> | null | undefined): ProxyUrl[] {
+		return extractProxyUrls(labels);
 	}
 
 	$effect(() => {
@@ -686,7 +691,13 @@
 {/snippet}
 
 {#snippet PortsField(item: ContainerRow)}
-	<PortBadge ports={item.ports ?? []} environmentId={item.environmentId} hideExposed={hideExposedPorts} />
+	{const urls = $derived(proxyUrls(item.labels))}
+	<PortBadge
+		ports={item.ports ?? []}
+		environmentId={item.environmentId}
+		hideExposed={hideExposedPorts}
+		proxyUrls={urls}
+	/>
 {/snippet}
 
 {#snippet UsageTile({
@@ -784,12 +795,14 @@
 {/snippet}
 
 {#snippet PortsCell({ item, view }: { item: ContainerRow; view: TableViewMode })}
-	{#if view === 'list' || (item.ports?.length ?? 0) > 0}
+	{const urls = $derived(proxyUrls(item.labels))}
+	{#if view === 'list' || (item.ports?.length ?? 0) > 0 || urls.length > 0}
 		<PortBadge
 			ports={item.ports ?? []}
 			environmentId={item.environmentId}
 			hideExposed={hideExposedPorts}
 			wrap={view === 'grid'}
+			proxyUrls={urls}
 		/>
 	{/if}
 {/snippet}
@@ -1068,7 +1081,9 @@
 				iconVariant: 'blue' as const,
 				type: 'component' as const,
 				component: PortsField,
-				show: (mobileFieldVisibility['ports'] ?? true) && (item.ports?.length ?? 0) > 0
+				show:
+					(mobileFieldVisibility['ports'] ?? true) &&
+					((item.ports?.length ?? 0) > 0 || proxyUrls(item.labels).length > 0)
 			},
 			{
 				label: m.updates(),
