@@ -1258,11 +1258,11 @@ func (q *Queries) LockImageUpdates(ctx context.Context, ids IDs) ([]ImageUpdate,
 }
 
 const moveOlderImageUpdates = `-- name: MoveOlderImageUpdates :exec
-UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN $1 END, latest_version = CASE WHEN update_type = 'source' THEN $1 END,
+UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN $1 END, latest_version = CASE WHEN update_type <> 'digest' THEN $1 END,
   latest_created = NULL, latest_seen_at = NULL, notification_sent = FALSE, blocked_reason = NULL, blocked_policy = NULL
-WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> $1
+WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source', 'tag') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> $1
   AND image_updates.tag = $2 AND image_updates.repository IN (SELECT key FROM json_each($3))
-  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type
+  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type AND (newer.update_type <> 'tag' OR newer.policy_key = image_updates.policy_key)
     AND CASE WHEN newer.update_type = 'digest' THEN newer.latest_digest ELSE newer.latest_version END = $1
     AND newer.tag = $2 AND newer.repository IN (SELECT key FROM json_each($3)) AND newer.check_time > image_updates.check_time)
 `

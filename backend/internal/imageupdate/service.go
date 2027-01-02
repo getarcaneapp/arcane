@@ -972,7 +972,7 @@ func (s *ImageUpdateService) CheckImageUpdateByID(ctx context.Context, imageID s
 			if result.HasUpdate && result.UpdateType == UpdateTypeTag {
 				return result, nil
 			}
-			if selected == nil || result.HasUpdate || (!selected.HasUpdate && result.Error != "") {
+			if selected == nil || result.HasUpdate || (!selected.HasUpdate && (result.Error != "" || result.Skipped)) {
 				selected = result
 			}
 		}

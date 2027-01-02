@@ -106,11 +106,11 @@ INSERT INTO skipped_image_updates (image_ref, target) VALUES (@image_ref, @targe
 DELETE FROM skipped_image_updates WHERE image_ref = @image_ref AND target = @target;
 
 -- name: MoveOlderImageUpdates :exec
-UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN @target END, latest_version = CASE WHEN update_type = 'source' THEN @target END,
+UPDATE image_updates SET latest_digest = CASE WHEN update_type = 'digest' THEN @target END, latest_version = CASE WHEN update_type <> 'digest' THEN @target END,
   latest_created = NULL, latest_seen_at = NULL, notification_sent = FALSE, blocked_reason = NULL, blocked_policy = NULL
-WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> @target
+WHERE (has_update = TRUE OR skipped = TRUE) AND update_type IN ('digest', 'source', 'tag') AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END <> @target
   AND image_updates.tag = @tag AND image_updates.repository IN (SELECT key FROM json_each(sqlc.narg('repositories')))
-  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type
+  AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = image_updates.update_type AND (newer.update_type <> 'tag' OR newer.policy_key = image_updates.policy_key)
     AND CASE WHEN newer.update_type = 'digest' THEN newer.latest_digest ELSE newer.latest_version END = @target
     AND newer.tag = @tag AND newer.repository IN (SELECT key FROM json_each(sqlc.narg('repositories'))) AND newer.check_time > image_updates.check_time);
 

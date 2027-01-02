@@ -1502,7 +1502,7 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 	return nil
 }
 
-func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions) error {
+func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions, containers []mobyContainer.Summary) error {
 	if !kit.FromPtr(options).KeepSkipped {
 		return nil
 	}
@@ -1512,11 +1512,11 @@ func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTy
 	}
 	for name, svc := range model.Services {
 		if skipped[refs.NormalizeImageUpdateRef(svc.Image)] {
-			svc.PullPolicy = composeTypes.PullPolicyMissing
+			svc.PullPolicy = composeTypes.PullPolicyNever
 			model.Services[name] = svc
 		}
 	}
-	return nil
+	return s.checkKeptImages(ctx, model, skipped, containers)
 }
 
 func (s *ProjectService) DeployProject(ctx context.Context, projectID string, user types.Actor, options *types.ProjectDeployOptions) error {
@@ -1604,7 +1604,7 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 			if orphanErr := s.refuseOrphanRemoval(ctx, projectFromDb, model, options); orphanErr != nil {
 				return nil, orphanErr
 			}
-			if keepErr := s.keepSkippedImages(ctx, model, options); keepErr != nil {
+			if keepErr := s.keepSkippedImages(ctx, model, options, before); keepErr != nil {
 				return nil, keepErr
 			}
 			closeSuppression = s.eventService.Correlation.BeginComposeWindow(model.Name)
@@ -4914,6 +4914,30 @@ func (o ServiceUpdateOptions) servicesAfterTagSave(changed []string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(o.Services, changed))))
 }
 
+func (s *ProjectService) refuseSkippedFollowers(ctx context.Context, previous, updated *composeTypes.Project, services []string, changes map[string]updater.ServiceImageChange) error {
+	for _, name := range services {
+		image := updated.Services[name].Image
+		if refs.NormalizeImageUpdateRef(changes[name].TargetRef) == refs.NormalizeImageUpdateRef(image) {
+			continue
+		}
+		target, err := refs.NormalizeReference(image)
+		if err != nil {
+			return err
+		}
+		skipped, err := s.db.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
+			ImageRef: refs.NormalizeImageUpdateRef(previous.AllServices()[name].Image),
+			Target:   target.Tag,
+		})
+		if err != nil {
+			return fmt.Errorf("query skipped image updates: %w", err)
+		}
+		if skipped {
+			return common.Classify(common.ErrConflict, fmt.Errorf("the update would also install the skipped version %s of %s through a shared variable", target.Tag, name))
+		}
+	}
+	return nil
+}
+
 func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange, deploy *ServiceUpdateOptions) ([]string, error) {
 	if len(changes) == 0 {
 		return nil, errors.New("service image changes are required")
@@ -4944,6 +4968,9 @@ func (s *ProjectService) saveProjectServiceImages(ctx context.Context, projectID
 		Changes:      changes,
 		PinnedImages: options.PinnedImages,
 		BeforeWrite: func(model *composeTypes.Project, services []string, content []byte) error {
+			if skipErr := s.refuseSkippedFollowers(ctx, effective, model, services, changes); skipErr != nil {
+				return skipErr
+			}
 			// Save-only system upgrades do not recreate services here.
 			if deploy != nil {
 				services = options.servicesAfterTagSave(services)
@@ -4992,20 +5019,27 @@ func (s *ProjectService) checkUpdateScope(ctx context.Context, projectID string,
 	if err != nil {
 		return containers, err
 	}
-	for _, container := range containers {
-		name := docker.ComposeServiceLabel(container.Labels)
-		service, included := scope.Services[name]
-		if !included || !options.KeptImages[refs.NormalizeImageUpdateRef(service.Image)] {
-			continue
-		}
-		if imageID, imageErr := s.imageService.LocalImageID(ctx, service.Image); imageErr != nil || imageID != container.ImageID {
-			return nil, common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s without installing its skipped version: %s no longer points to the image it runs", name, service.Image))
-		}
+	if keptErr := s.checkKeptImages(ctx, scope, options.KeptImages, containers); keptErr != nil {
+		return nil, keptErr
 	}
 	if options.PatchTargets == nil {
 		return containers, nil
 	}
 	return containers, s.checkPatchScope(ctx, projectID, scope, options, containers)
+}
+
+func (s *ProjectService) checkKeptImages(ctx context.Context, model *composeTypes.Project, kept map[string]bool, containers []mobyContainer.Summary) error {
+	for _, container := range containers {
+		name := docker.ComposeServiceLabel(container.Labels)
+		service, included := model.Services[name]
+		if !included || !kept[refs.NormalizeImageUpdateRef(service.Image)] {
+			continue
+		}
+		if imageID, err := s.imageService.LocalImageID(ctx, service.Image); err != nil || imageID != container.ImageID {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s without installing its skipped version: %s no longer points to the image it runs", name, service.Image))
+		}
+	}
+	return nil
 }
 
 func (s *ProjectService) checkPatchScope(ctx context.Context, projectID string, scope *composeTypes.Project, options ServiceUpdateOptions, containers []mobyContainer.Summary) error {
