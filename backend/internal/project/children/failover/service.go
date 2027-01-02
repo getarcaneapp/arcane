@@ -29,6 +29,7 @@ import (
 	environmentInternal "getarcane.dev/arcane/v3/internal/environment"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/project/children/transfer"
+	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/projects"
@@ -42,10 +43,13 @@ type (
 		Events       *eventInternal.EventService
 		Tunnels      *agent.TunnelRegistry
 		Environment  func(environmentID string) transfer.Environment
+		Timeout      func() time.Duration
 	}
 
 	Service struct {
-		deps Dependencies
+		deps     Dependencies
+		flow     *flow.Engine
+		workflow *flow.Workflow
 	}
 
 	workload struct {
@@ -84,6 +88,8 @@ const (
 	reasonFailed      = "failed"
 
 	maxArchiveSize    = 5 << 20
+	offlineDelay      = 2 * time.Minute
+	maxRetryDelay     = time.Hour
 	settleDelay       = 15 * time.Second
 	reconcileInterval = 30 * time.Second
 
@@ -168,7 +174,13 @@ func (s *Service) watch(ctx context.Context, environment database.Environment) {
 
 	online := s.deps.Tunnels.Active(environment.ID).IsPresent()
 	settle := time.After(0)
+	var down <-chan time.Time
+	if !online {
+		down = time.After(offlineDelay)
+	}
+	retryDelay := offlineDelay
 	filesChanged := true
+	waiting := false
 	var seen, seenFiles uint64
 	for {
 		select {
@@ -176,8 +188,13 @@ func (s *Service) watch(ctx context.Context, environment database.Environment) {
 			return
 		case <-connections:
 			connected := s.deps.Tunnels.Active(environment.ID).IsPresent()
-			if connected && !online {
-				settle, filesChanged = time.After(0), true
+			switch {
+			case connected && !online:
+				settle, down, filesChanged = time.After(0), nil, true
+			case !connected && online:
+				down, retryDelay = time.After(offlineDelay), offlineDelay
+			case connected && waiting:
+				settle = time.After(0)
 			}
 			online = connected
 		case change := <-changes:
@@ -187,12 +204,26 @@ func (s *Service) watch(ctx context.Context, environment database.Environment) {
 			}
 			filesChanged = filesChanged || fileRevision > seenFiles
 			seen, seenFiles = max(seen, revision), max(seenFiles, fileRevision)
-		case <-settle:
-			settle = nil
-			if !online || !environment.Failover {
+		case <-down:
+			retryDelay = min(2*retryDelay, maxRetryDelay)
+			down = time.After(retryDelay)
+			if !environment.Failover {
 				continue
 			}
-			if err := s.refresh(ctx, environment.ID, filesChanged); err != nil {
+			if err := s.start(ctx, environment); err != nil {
+				slog.WarnContext(ctx, "Failed to move the workloads of an offline agent", "environmentId", environment.ID, "error", err)
+			}
+		case <-settle:
+			settle = nil
+			if !online {
+				continue
+			}
+			var err error
+			waiting, err = s.removeMoved(ctx, environment)
+			if err == nil && environment.Failover {
+				err = s.refresh(ctx, environment.ID, filesChanged)
+			}
+			if err != nil {
 				slog.WarnContext(ctx, "Failed to refresh the stored workloads of an agent", "environmentId", environment.ID, "error", err)
 				settle = time.After(settleDelay)
 				continue

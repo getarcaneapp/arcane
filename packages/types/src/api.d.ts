@@ -4744,6 +4744,7 @@ export type RestartPolicy = {
 };
 export type RestoreProjectBackupAsNewRequest = {
 	name: string;
+	projectId?: string;
 	shareExternalVolumes?: boolean;
 	start?: boolean;
 	volumes?: string[];

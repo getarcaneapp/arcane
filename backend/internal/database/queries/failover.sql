@@ -13,3 +13,18 @@ ON CONFLICT DO NOTHING;
 
 -- name: DeleteFailoverWorkloads :exec
 DELETE FROM failover_workloads WHERE environment_id = @environment_id AND status NOT IN ('moving', 'moved');
+
+-- name: ClaimFailoverWorkload :execrows
+UPDATE failover_workloads SET status = 'moving', detail = '', target_environment_id = @target_environment_id
+WHERE environment_id = @environment_id AND resource_id = @resource_id AND status IN ('protected', 'failed');
+
+-- name: FailFailoverWorkload :exec
+UPDATE failover_workloads SET status = 'failed', detail = @detail
+WHERE environment_id = @environment_id AND resource_id = @resource_id AND status <> 'moved';
+
+-- name: CompleteFailoverWorkload :exec
+UPDATE failover_workloads SET status = 'moved', target_environment_id = @target_environment_id
+WHERE resource_id = @resource_id AND (environment_id = @environment_id OR (status = 'moved' AND target_environment_id = @environment_id));
+
+-- name: DeleteMovedFailoverWorkload :exec
+DELETE FROM failover_workloads WHERE environment_id = @environment_id AND resource_id = @resource_id AND status = 'moved';

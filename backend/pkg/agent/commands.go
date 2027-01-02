@@ -25,6 +25,7 @@ var (
 		{Method: http.MethodGet, PathPattern: "/api/backups/projects/options", CommandName: "project.backup.global.options"},
 		{Method: http.MethodPut, PathPattern: "/api/backups/projects/config", CommandName: "project.backup.global.config.update"},
 		{Method: http.MethodPost, PathPattern: "/api/backups/projects/run", CommandName: "project.backup.global.run"},
+		{Method: http.MethodPost, PathPattern: "/api/backups/projects/discover", CommandName: "project.backup.discover"},
 
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers", CommandName: "container.list"},
 		{Method: http.MethodGet, PathPattern: "/api/agents/{id}/containers/counts", CommandName: "container.counts"},
