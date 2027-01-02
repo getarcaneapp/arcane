@@ -228,9 +228,12 @@ func (c *podmanComposeAPIClient) ContainerList(ctx context.Context, options moby
 	}
 	return mobyClient.ContainerListResult{
 		Items: slices.DeleteFunc(result.Items, func(ctr mobyContainer.Summary) bool {
-			if ctr.Labels[podmanComposeConfigHashLabel] != "" {
-				ctr.Labels[api.OneoffLabel] = kit.Ternary(podmanComposeOneOff(ctr), "True", "False")
-			} else if _, hashed := ctr.Labels[api.ConfigHashLabel]; !hashed {
+			switch _, hashed := ctr.Labels[api.ConfigHashLabel]; {
+			case ctr.Labels[podmanComposeProjectLabel] != "" && podmanComposeOneOff(ctr):
+				ctr.Labels[api.OneoffLabel] = "True"
+			case ctr.Labels[podmanComposeConfigHashLabel] != "":
+				ctr.Labels[api.OneoffLabel] = "False"
+			case !hashed:
 				return true
 			}
 			return options.Filters["label"][notOneOff] && ctr.Labels[api.OneoffLabel] != "False"
@@ -314,12 +317,12 @@ func (c *podmanComposeAPIClient) ContainerRename(ctx context.Context, containerI
 	return c.APIClient.ContainerRename(ctx, containerID, options)
 }
 
-// ContainerRemove sets a podman-compose container aside under another name until the ones that require it are removed.
-// Podman refuses to remove it before them, while Compose replaces dependencies first.
+// ContainerRemove sets a container of a podman-compose project aside under another name until the ones that require it
+// are removed. Podman refuses to remove it before them, while Compose replaces dependencies first.
 func (c *podmanComposeAPIClient) ContainerRemove(ctx context.Context, containerID string, options mobyClient.ContainerRemoveOptions) (mobyClient.ContainerRemoveResult, error) {
 	inspected, err := c.ContainerInspect(ctx, containerID, mobyClient.ContainerInspectOptions{})
 	labels := kit.FromPtr(inspected.Container.Config).Labels
-	if err != nil || labels[podmanComposeConfigHashLabel] == "" {
+	if err != nil || labels[podmanComposeProjectLabel] == "" {
 		return c.APIClient.ContainerRemove(ctx, containerID, options)
 	}
 	if name := replacedName(inspected.Container.ID); strings.TrimPrefix(inspected.Container.Name, "/") != name {
@@ -329,7 +332,7 @@ func (c *podmanComposeAPIClient) ContainerRemove(ctx context.Context, containerI
 	}
 	containers, err := c.APIClient.ContainerList(ctx, mobyClient.ContainerListOptions{
 		All:     true,
-		Filters: make(mobyClient.Filters).Add("label", api.ProjectLabel+"="+labels[api.ProjectLabel], podmanComposeConfigHashLabel),
+		Filters: make(mobyClient.Filters).Add("label", podmanComposeProjectLabel+"="+labels[podmanComposeProjectLabel]),
 	})
 	if err != nil {
 		return mobyClient.ContainerRemoveResult{}, err

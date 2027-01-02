@@ -155,6 +155,30 @@ func TestPodmanComposeContainersAreManagedByCompose(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"/prod-demo-web-1"}, podman.containers[len(podman.containers)-1].Names, "a container_name is kept")
+
+	const vpn, sidecar = "vpn000000000", "sidecar00000"
+	replacement := func(id, service string) mobyContainer.Summary {
+		return mobyContainer.Summary{
+			ID:     id,
+			Names:  []string{"/demo_" + service + "_1"},
+			Labels: map[string]string{api.ProjectLabel: "demo", api.ServiceLabel: service, api.ConfigHashLabel: "hash", api.OneoffLabel: "False", podmanComposeProjectLabel: "demo"},
+		}
+	}
+	podman.requires = map[string]string{sidecar: vpn}
+	podman.containers = []mobyContainer.Summary{replacement(vpn, "vpn"), replacement(sidecar, "sidecar")}
+	_, err = client.ContainerRemove(t.Context(), vpn, mobyClient.ContainerRemoveOptions{Force: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{sidecar}, list(api.ConfigHashLabel, api.OneoffLabel+"=False"), "Arcane's own replacements are set aside too")
+	_, err = client.ContainerRemove(t.Context(), sidecar, mobyClient.ContainerRemoveOptions{Force: true})
+	require.NoError(t, err)
+	require.Empty(t, podman.containers)
+
+	project, err := usePodmanComposeNetworks(t.Context(), client, &composeTypes.Project{Name: "demo", Networks: composeTypes.Networks{
+		"backend": {Name: "demo_backend"},
+		"other":   {Name: "demo_other"},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, composeTypes.Networks{"backend": {Name: "demo-backend"}, "other": {Name: "demo_other"}}, project.Networks)
 }
 
 func TestDetachFromHTTPContext(t *testing.T) {

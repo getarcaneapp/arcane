@@ -18,6 +18,7 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
@@ -91,7 +92,9 @@ func ComposeRestart(ctx context.Context, target types.ComposeTarget) error {
 	composeCtx, c, done, err := openCompose(ctx, ClientConfig{
 		DockerHost: target.DockerHost,
 		// Podman refuses to restart a container while one it requires is down.
-		MaxConcurrency: kit.Ternary(len(PodmanComposeServices(containers)) > 0, 1, 0),
+		MaxConcurrency: kit.Ternary(slices.ContainsFunc(containers, func(ctr api.ContainerSummary) bool {
+			return ctr.Labels[podmanComposeProjectLabel] != ""
+		}), 1, 0),
 	})
 	if err != nil {
 		return err
@@ -186,6 +189,10 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	if err != nil {
 		return err
 	}
+	selected, err = usePodmanComposeNetworks(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
 	recreateDependencies, err := c.recreateDependencies(composeCtx, selected.Name)
 	if err != nil {
 		return err
@@ -270,6 +277,10 @@ func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
 	if err != nil {
 		return err
 	}
+	selected, err = usePodmanComposeNetworks(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
 	recreateDependencies, err := c.recreateDependencies(composeCtx, selected.Name)
 	if err != nil {
 		return err
@@ -335,6 +346,25 @@ func applyPodmanKeepGroups(ctx context.Context, apiClient mobyClient.APIClient, 
 		svc.Annotations = composeTypes.Mapping{"run.oci.keep_original_groups": "1"}.Merge(svc.Annotations)
 		return svc, nil
 	})
+}
+
+func usePodmanComposeNetworks(ctx context.Context, apiClient mobyClient.APIClient, project *composeTypes.Project) (*composeTypes.Project, error) {
+	existing, err := apiClient.NetworkList(ctx, mobyClient.NetworkListOptions{
+		Filters: make(mobyClient.Filters).Add("label", podmanComposeProjectLabel+"="+project.Name),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list podman-compose networks: %w", err)
+	}
+	for key, network := range project.Networks {
+		dashed := project.Name + api.Separator + key
+		if network.Name == project.Name+"_"+key && slices.ContainsFunc(existing.Items, func(item mobyNetwork.Summary) bool {
+			return item.Name == dashed
+		}) {
+			network.Name = dashed
+			project.Networks[key] = network
+		}
+	}
+	return project, nil
 }
 
 func ComposePs(ctx context.Context, opts types.ComposePsOptions) ([]api.ContainerSummary, error) {
