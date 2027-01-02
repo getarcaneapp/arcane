@@ -127,6 +127,10 @@ func Bootstrap(ctx context.Context) (err error) {
 		return fmt.Errorf("reload settings environment: %w", err)
 	}
 
+	if cfg, err = joinManagers(ctx, cfg); err != nil {
+		return fmt.Errorf("join the other managers: %w", err)
+	}
+
 	SetupSlogLogger(cfg, nil)
 	defer FlushLogs()
 	slog.InfoContext(ctx, "Arcane is starting...", "version", config.Version)
@@ -253,6 +257,25 @@ func Bootstrap(ctx context.Context) (err error) {
 
 	slog.InfoContext(context.WithoutCancel(appCtx), "Arcane shutdown complete")
 	return runErr
+}
+
+func joinManagers(ctx context.Context, cfg *config.Config) (*config.Config, error) {
+	if _, err := os.Stat(config.ManagerSetupPath); cfg.JoinToken == "" || !errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	setup, err := startup.JoinManager(ctx, startup.JoinManagerOptions{
+		Token:  cfg.JoinToken,
+		URL:    kit.Ternary(cfg.AgentListen == "", cfg.AgentURL, ""),
+		Scheme: kit.Ternary(cfg.TLSEnabled, "https", "http"),
+		Port:   cfg.Port,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if saveErr := config.SaveManagerSetup(setup); saveErr != nil {
+		return nil, saveErr
+	}
+	return config.Load()
 }
 
 func clearPreviousActorHost(ctx context.Context, cfg *config.Config, store *kvInternal.KVService) error {

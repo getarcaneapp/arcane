@@ -5699,5 +5699,20 @@
   "manager_goes_last": "Manager, goes last",
   "layers_already_present_one": "1 layer already on this host",
   "layers_already_present": "{count} layers already on this host",
-  "show_all_agents": "Show all agents"
+  "show_all_agents": "Show all agents",
+  "managers": "Managers",
+  "managers_description": "When the active manager stops, another one takes over.",
+  "managers_empty": "Only this manager is running.",
+  "manager_standby": "Standby",
+  "manager_database_url": "PostgreSQL URL",
+  "manager_database_url_help": "An empty database on a host that stays up when a manager stops. Arcane copies its data there and restarts.",
+  "manager_database_url_required": "Enter the PostgreSQL URL.",
+  "manager_address": "Address of this manager",
+  "manager_address_help": "Other managers and agents connect to this address.",
+  "manager_address_invalid": "Enter an address that starts with http:// or https://.",
+  "manager_moving": "Arcane is restarting…",
+  "manager_setup_failed": "Arcane did not apply the setup. Its log has the reason.",
+  "manager_join_help": "Run this on the new host. The token works once, within an hour.",
+  "manager_local_docker": "Local Docker",
+  "common_continue": "Continue"
 }

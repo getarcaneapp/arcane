@@ -215,7 +215,7 @@ func NewHTTPServer(lc fx.Lifecycle, p HTTPServerParams) (*http.Server, error) {
 func agentOnlyHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.EscapedPath() {
-		case "POST /api/agents/enroll", "POST /api/agents/pair", "POST /api/tunnel/mtls/enroll",
+		case "POST /api/agents/enroll", "POST /api/managers/join", "POST /api/agents/pair", "POST /api/tunnel/mtls/enroll",
 			"GET /api/tunnel/connect", "POST /api/tunnel/connect", "POST " + tunnelpb.TunnelService_Connect_FullMethodName,
 			"POST /api/events", "GET /api/agents/install.sh":
 			next.ServeHTTP(w, r)
