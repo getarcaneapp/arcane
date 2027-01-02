@@ -13,6 +13,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/config"
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 )
@@ -73,7 +74,7 @@ func TestPrepareServerTLS_AllowsExternalMTLSTermination(t *testing.T) {
 	}
 
 	mtls := buildAgentRuntimeConfig(cfg, "", agent.AgentHostInfo{}).MTLS
-	useTLS, tlsCertFile, tlsKeyFile, agentTLSConfig, err := prepareServerTLS(t.Context(), cfg, mtls)
+	useTLS, tlsCertFile, tlsKeyFile, agentTLSConfig, err := prepareServerTLS(t.Context(), cfg, mtls, kvInternal.NewKVService(databaseTesting.New(t)))
 	require.NoError(t, err)
 	assert.False(t, useTLS)
 	assert.Empty(t, tlsCertFile)
