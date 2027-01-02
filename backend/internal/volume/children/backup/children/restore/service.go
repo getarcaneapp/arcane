@@ -687,6 +687,10 @@ func (s *Service) UploadAndRestore(ctx context.Context, volumeName, uploadID str
 				return invalidArchive(gzipErr)
 			}
 			header, nextErr := tar.NewReader(gzr).Next()
+			if nextErr == nil {
+				gzr.Multistream(false)
+				_, nextErr = io.Copy(io.Discard, gzr)
+			}
 			_ = gzr.Close()
 			if nextErr != nil {
 				return invalidArchive(nextErr)
