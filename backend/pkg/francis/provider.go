@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/url"
 	"path/filepath"
@@ -183,6 +184,30 @@ func ClearHosts(ctx context.Context, databaseURL string) (err error) {
 		return err
 	}
 	return clearHosts(ctx, storeURL)
+}
+
+func CopyStore(ctx context.Context, sourceURL, targetURL string) (err error) {
+	sourceStore, err := StoreURL(sourceURL)
+	if err != nil {
+		return err
+	}
+	targetStore, err := StoreURL(targetURL)
+	if err != nil {
+		return err
+	}
+	source, err := openProvider(ctx, sourceStore)
+	if err != nil {
+		return fmt.Errorf("open the source actor storage: %w", err)
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
+	target, err := openProvider(ctx, targetStore)
+	if err != nil {
+		return fmt.Errorf("open the target actor storage: %w", err)
+	}
+	defer func() { err = errors.Join(err, target.Close()) }()
+	reader, writer := io.Pipe()
+	go func() { writer.CloseWithError(source.Backup(ctx, writer)) }()
+	return errors.Join(target.Restore(ctx, reader), reader.Close())
 }
 
 func clearHosts(ctx context.Context, storeURL string) (err error) {
