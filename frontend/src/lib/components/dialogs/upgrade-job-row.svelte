@@ -10,7 +10,7 @@
 	import { MANAGER_ENVIRONMENT_ID } from '#lib/stores/upgrade-job.store.svelte.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
-	import { formatUpgradeVersions, upgradeStageLabels, upgradeStatusDisplay } from './upgrade-job';
+	import { formatUpgradeVersions, upgradeResultLabel, upgradeStatusDisplay } from './upgrade-job';
 	import UpgradeLogViewer from './upgrade-log-viewer.svelte';
 
 	let { result, logsOpen = false }: { result: UpgradeJobResult; logsOpen?: boolean } = $props();
@@ -20,12 +20,6 @@
 	const display = $derived(upgradeStatusDisplay[result.status] ?? upgradeStatusDisplay.pending);
 	const isManager = $derived(result.environmentId === MANAGER_ENVIRONMENT_ID);
 	const logs = $derived(result.logs ?? []);
-
-	const label = $derived.by(() => {
-		if (result.status !== 'updating' || !result.stage) return display.label();
-		if (result.stage === 'reconnecting' && isManager) return m.environments_update_all_stage_manager_restart();
-		return (upgradeStageLabels[result.stage] ?? display.label)();
-	});
 
 	const versions = $derived(formatUpgradeVersions(result));
 </script>
@@ -61,7 +55,7 @@
 		</div>
 
 		<div class={cn('max-w-48 shrink-0 text-right text-xs', display.text)}>
-			<span>{label}</span>
+			<span>{upgradeResultLabel(result)}</span>
 			{#if result.status === 'updating' && result.stageStartedAt}
 				<UpdateAllElapsed class="block text-muted-foreground" since={result.stageStartedAt} />
 			{/if}

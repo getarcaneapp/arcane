@@ -43,15 +43,10 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
-          cache: false
-
-      - name: Cache Go modules
-        if: matrix.language == 'go'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: arcane-go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.work.sum', '*/go.sum') }}
-          restore-keys: arcane-go-${{ runner.os }}-${{ github.job }}-
+          cache: true
+          cache-dependency-path: |
+            go.work.sum
+            */go.sum
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

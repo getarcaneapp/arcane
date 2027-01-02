@@ -1,0 +1,17 @@
+services:
+  arcane-agent:
+    image: getarcaneapp/agent:latest
+    pull_policy: always
+    container_name: arcane-agent
+    isolation: process
+    environment:
+      - ARCANE_AGENT=true
+      - ARCANE_AGENT_TOKEN=arc_etkn_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+      - ARCANE_AGENT_TRANSPORT=auto
+    volumes:
+      - \\.\pipe\docker_engine:\\.\pipe\docker_engine
+      - agent-data:C:\app\data
+    restart: unless-stopped
+
+volumes:
+  agent-data:

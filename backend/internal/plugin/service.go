@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -67,7 +68,7 @@ type (
 
 	installed struct {
 		rbac     plugin.RBAC
-		delivery []byte
+		delivery *storedDelivery
 		config   map[string]any
 		html     string
 		digest   string // Identifies the loaded package, even if its files change.
@@ -214,16 +215,28 @@ func (s *Service) discover(configured map[string]pluginSettings) {
 func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	m := b.manifest
 	info := m.info(settings, "", "")
-	var body []byte
+	digest := b.digest()
+	prior := s.lookup(m.ID)
+	var body *storedDelivery
 	if s.manager && settings.Distribute {
-		var err error
-		body, err = b.delivery(settings)
-		if err != nil {
-			return installed{}, err
+		options := installOptions{
+			Version:               m.Version,
+			Permissions:           m.Permissions,
+			BackgroundPermissions: settings.BackgroundPermissions,
+			Replaces:              settings.Replaces,
+			Disabled:              !settings.Enabled,
+		}
+		body = prior.delivery
+		if body == nil || prior.digest != digest || !reflect.DeepEqual(body.options, options) {
+			var err error
+			body, err = b.delivery(s.deps.Context, options)
+			if err != nil {
+				return installed{}, err
+			}
 		}
 	}
 	if !settings.Enabled {
-		return installed{info: info, delivery: body, digest: b.digest(), allowRoles: settings.AllowRoles}, nil
+		return installed{info: info, delivery: body, digest: digest, allowRoles: settings.AllowRoles}, nil
 	}
 	if info.UnsupportedPlatform != "" {
 		return installed{}, errUnsupportedPlatform
@@ -231,8 +244,6 @@ func (s *Service) load(b bundle, settings pluginSettings) (installed, error) {
 	if err := m.checkGrants(settings); err != nil {
 		return installed{}, err
 	}
-	digest := b.digest()
-	prior := s.lookup(m.ID)
 	worker := prior.worker
 	// Running workers, jobs and event subscriptions keep the settings they started with.
 	if worker == nil || worker.current.Load() == nil || prior.digest != digest || !prior.runsWith(settings) {

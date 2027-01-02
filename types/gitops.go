@@ -98,7 +98,7 @@ type (
 		ID              string   `json:"id" readOnly:"true"`
 		TargetType      string   `json:"targetType" required:"false" doc:"What the sync deploys: project (default) or, for deploy/discover syncs, swarm_stack (no projectId or pre-deploy script)"`
 		Mode            string   `json:"mode" required:"false" enum:",deploy,backup,bidirectional,discover" doc:"deploy (default), backup, bidirectional, or discover (auto-discovery); ignored on update"`
-		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, not the root; required for backup and bidirectional syncs only, ignored on update"`
+		BackupDirectory string   `json:"backupDirectory,omitempty" doc:"Repository directory for the project files, . for the root; required for backup and bidirectional syncs only, ignored on update"`
 		DiscoverPath    string   `json:"discoverPath,omitempty" doc:"Repository directory to scan for compose files; empty scans the repository root; discover syncs only"`
 		CommitMessage   string   `json:"commitMessage,omitempty" maxLength:"200" doc:"Pushed commit subject; {project} and {user} are replaced; empty uses the default; backup and bidirectional syncs only"`
 		BackupState     string   `json:"backupState,omitempty" readOnly:"true" enum:"never,pending,backing_up,backed_up,paused,failed,needs_attention"`

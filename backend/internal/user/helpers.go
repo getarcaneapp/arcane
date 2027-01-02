@@ -198,6 +198,7 @@ func mergeUserPreferences(base, patch types.UserPreferences) types.UserPreferenc
 		MobileNavigationPinnedItems: cmp.Or(patch.MobileNavigationPinnedItems, base.MobileNavigationPinnedItems),
 		ActivityCompletionToasts:    cmp.Or(patch.ActivityCompletionToasts, base.ActivityCompletionToasts),
 		ActivityCenterLayout:        cmp.Or(patch.ActivityCenterLayout, base.ActivityCenterLayout),
+		UpdateAllLayout:             cmp.Or(patch.UpdateAllLayout, base.UpdateAllLayout),
 		TopologyDefaultNetworks:     cmp.Or(patch.TopologyDefaultNetworks, base.TopologyDefaultNetworks),
 		SplitPaneSizes:              mergeMapPtr(base.SplitPaneSizes, patch.SplitPaneSizes),
 		SidebarLayout:               cmp.Or(patch.SidebarLayout, base.SidebarLayout),

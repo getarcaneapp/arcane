@@ -6565,6 +6565,7 @@ export type UserPreferences = {
 	themeMode?: 'light' | 'dark' | 'system';
 	toastPosition?: 'auto' | 'top-left' | 'top-right' | 'top-center' | 'bottom-left' | 'bottom-right' | 'bottom-center';
 	topologyDefaultNetworks?: Record<string, boolean>;
+	updateAllLayout?: 'classic' | 'list' | 'log';
 };
 export type UserRoleAssignmentInput = {
 	environmentId?: string;
@@ -6604,6 +6605,7 @@ export type VersionInfo = {
 	shortRevision: string;
 	signInProvider?: string;
 	svelteKitVersion: string;
+	swarmServiceId?: string;
 	updateAvailable: boolean;
 };
 export type VersionStreamEvent = {
@@ -6748,9 +6750,12 @@ export type VolumeWorkspaceUpdateManifest = {
 export type Vulnerability = {
 	class?: string;
 	cvss?: CVSSInfo;
+	cweIds?: string[];
 	description?: string;
+	epss?: number;
 	fixedVersion?: string;
 	installedVersion: string;
+	knownExploited?: boolean;
 	lastModifiedDate?: string;
 	pkgName: string;
 	publishedDate?: string;
@@ -6827,15 +6832,18 @@ export type VulnerabilitySeveritySummary = {
 export type VulnerabilityWithImage = {
 	class?: string;
 	cvss?: CVSSInfo;
+	cweIds?: string[];
 	description?: string;
 	environmentId?: string;
 	environmentName?: string;
+	epss?: number;
 	fixedVersion?: string;
 	ignoreId?: string;
 	ignored?: boolean;
 	imageId: string;
 	imageName: string;
 	installedVersion: string;
+	knownExploited?: boolean;
 	lastModifiedDate?: string;
 	pkgName: string;
 	publishedDate?: string;

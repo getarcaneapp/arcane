@@ -11,7 +11,7 @@
 	import { slide } from 'svelte/transition';
 
 	import MarkdownContent from '#lib/components/markdown-content.svelte';
-	import { SuccessIcon, AlertIcon, ArrowRightIcon, ExternalLinkIcon } from '#lib/icons/index.js';
+	import { SuccessIcon, AlertIcon, ArrowRightIcon, CloseIcon, ExternalLinkIcon } from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { releaseNotesQuery, upgradeAvailableQuery, upgradeVersionInfoQuery } from '#lib/query/system.js';
 	import { APIError } from '#lib/services/api-service.js';
@@ -28,6 +28,10 @@
 	import { tryCatch } from '#lib/utils/try-catch.js';
 
 	import UpdateAllElapsed from './update-all-elapsed.svelte';
+	import { updateAllLayout } from './update-all-layout';
+	import UpdateAllLayoutMenu from './update-all-layout-menu.svelte';
+	import UpdateAllList from './update-all-list.svelte';
+	import UpdateAllLog from './update-all-log.svelte';
 	import { upgradeStageLabels, upgradeStatusDisplay } from './upgrade-job';
 	import UpgradeJobDetail from './upgrade-job-detail.svelte';
 	import UpgradeQueueRow from './upgrade-queue-row.svelte';
@@ -322,7 +326,6 @@
 	const results = $derived(job?.results ?? []);
 	const managerResult = $derived(results.find((r) => r.environmentId === MANAGER_ENVIRONMENT_ID));
 	const totalCount = $derived(results.length);
-	const doneCount = $derived(results.filter((r) => r.status !== 'pending' && r.status !== 'updating').length);
 	const outcomeCounts = $derived({
 		updated: results.filter((r) => r.status === 'updated').length,
 		current: results.filter((r) => r.status === 'up_to_date').length,
@@ -337,11 +340,18 @@
 	const hasIssues = $derived(outcomeCounts.failed > 0 || outcomeCounts.unconfirmed > 0);
 	const failed = $derived(job?.status === 'failed' || hasIssues);
 
+	const layout = $derived(updateAllLayout.current);
 	const title = $derived.by(() => {
 		if (phase === 'confirm') return m.environments_update_all_title();
 		if (phase === 'finished') {
 			if (job?.status === 'failed') return m.environments_update_all_failed();
 			return hasIssues ? m.environments_update_all_finished_with_issues() : m.environments_update_all_completed();
+		}
+		if (layout !== 'classic' && versionChange) {
+			const version = job?.managerTargetVersion ?? '';
+			return totalCount === 1
+				? m.updating_agents_to_version_one({ version })
+				: m.updating_agents_to_version({ count: totalCount, version });
 		}
 		return m.environments_update_all_in_progress();
 	});
@@ -355,15 +365,6 @@
 			.filter((r) => r.status === 'failed' && (r.environmentId !== MANAGER_ENVIRONMENT_ID || !managerUpdatesManually))
 			.map((r) => r.environmentId)
 	);
-	const progressColors: Record<UpgradeJobResult['status'], string> = {
-		updated: 'bg-success',
-		up_to_date: 'bg-success',
-		updating: 'bg-primary',
-		pending: 'bg-muted',
-		failed: 'bg-destructive',
-		skipped_offline: 'bg-warning',
-		triggered: 'bg-warning'
-	};
 	const doneFoldable = $derived(outcomeCounts.updated + outcomeCounts.current < totalCount);
 	const queueGroups = $derived([
 		{
@@ -407,6 +408,11 @@
 			orderedResults.find((r) => r.status === (phase === 'finished' ? 'failed' : 'updating')) ??
 			orderedResults[0]
 	);
+
+	function toggleLogs() {
+		pinnedId = selectedResult?.environmentId ?? null;
+		logsExpanded = !logsExpanded;
+	}
 
 	async function runDebugDemo() {
 		const attempt = startAttempt;
@@ -537,6 +543,7 @@
 	<Dialog.Content
 		{@attach observeUpdate}
 		sectioned
+		showCloseButton={phase === 'confirm'}
 		class={cn(
 			'flex max-h-(--max-height-dscreen-90) flex-col overflow-hidden sm:max-w-200',
 			phase !== 'confirm' && 'sm:max-w-240',
@@ -671,34 +678,38 @@
 			{/if}
 		{:else}
 			<div class="px-6 py-4">
-				<Dialog.Header class="flex-row flex-wrap items-center text-left">
-					<Dialog.Title class="flex min-w-0 items-center">
-						{#if phase === 'finished'}
-							{#if failed}
-								<AlertIcon class="mr-2 size-4 text-destructive" />
-							{:else}
-								<SuccessIcon class="mr-2 size-4 text-success" />
-							{/if}
+				<Dialog.Header class="flex-row items-center text-left">
+					{#if phase === 'finished'}
+						{#if failed}
+							<AlertIcon class="size-4 shrink-0 text-destructive" />
+						{:else}
+							<SuccessIcon class="size-4 shrink-0 text-success" />
 						{/if}
-						{title}
-					</Dialog.Title>
-					{#if versionChange}
-						<span class="order-last w-full text-xs text-muted-foreground sm:order-none sm:w-auto">
-							{versionChange}
-						</span>
 					{/if}
-					{#if totalCount > 0}
-						<span class="ml-auto pr-6 text-xs text-muted-foreground tabular-nums">
-							{m.environments_update_all_progress({ done: doneCount, total: totalCount })}
-						</span>
-					{/if}
+					<div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+						<Dialog.Title>{title}</Dialog.Title>
+						{#if versionChange && (layout === 'classic' || phase === 'finished')}
+							<span class="text-xs text-muted-foreground">{versionChange}</span>
+						{/if}
+					</div>
+					<div class="-my-1 -mr-2 flex shrink-0 items-center gap-2">
+						{#if totalCount > 0}<UpdateAllLayoutMenu />{/if}
+						<button
+							type="button"
+							class="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+							aria-label={m.common_close()}
+							onclick={handleClose}
+						>
+							<CloseIcon class="size-4 scale-125" />
+						</button>
+					</div>
 				</Dialog.Header>
-				{#if totalCount > 0}
+				{#if totalCount > 0 && layout === 'classic'}
 					<div class={cn('mt-4 flex h-1.5 overflow-hidden rounded-full', totalCount <= 40 && 'gap-1')}>
 						{#each orderedResults as result (result.environmentId)}
 							<div class="flex-1 overflow-hidden rounded-full bg-muted" title={result.environmentName}>
 								<div
-									class={cn('h-full w-(--segment-width)', progressColors[result.status])}
+									class={cn('h-full w-(--segment-width)', upgradeStatusDisplay[result.status].bar)}
 									style:--segment-width="{result.status === 'updating' ? result.percent : 100}%"
 								></div>
 							</div>
@@ -725,76 +736,88 @@
 
 			{#if totalCount > 0}
 				<div
-					class={cn('flex min-h-0 flex-col border-t border-border/60 md:flex-row', logsExpanded ? 'h-dvh' : 'h-148')}
+					class={cn(
+						'flex min-h-0 flex-col',
+						layout !== 'list' && 'border-t border-border/60',
+						layout === 'classic' && 'md:flex-row',
+						logsExpanded ? 'h-dvh' : 'h-148'
+					)}
 				>
-					<!-- Native scroller: ScrollArea's percentage-height viewport resolves to auto
-					     under a max-height-only parent, so it never clips (#3655). -->
-					<div
-						class={cn(
-							'shrink-0 overflow-auto border-b border-border/60 p-2 md:w-56 md:border-r md:border-b-0',
-							logsExpanded && 'hidden'
-						)}
-					>
-						{#snippet queueRow(result: UpgradeJobResult)}
-							<UpgradeQueueRow
-								{result}
-								selected={result.environmentId === selectedResult?.environmentId}
-								onselect={() => (pinnedId = result.environmentId)}
-							/>
-						{/snippet}
-						{#if narrow.current}
-							<ul class="flex gap-1">
-								{#each orderedResults as result (result.environmentId)}
-									{@render queueRow(result)}
-								{/each}
-							</ul>
-						{:else}
-							<ul>
-								{#each queueGroups as group (group.key)}
-									{#if group.results.length > 0}
-										<li>
-											{#if group.foldable}
-												<button
-													type="button"
-													class="flex w-full items-center justify-between rounded-xl px-2.5 pt-2 pb-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-													aria-expanded={group.open}
-													onclick={() => (foldToggles = { ...foldToggles, [group.key]: !group.open })}
-												>
-													{group.label({ count: group.results.length })}
-													<ArrowRightIcon class={cn('size-3.5 transition-transform', group.open && 'rotate-90')} />
-												</button>
-											{:else}
-												<span class="block px-2.5 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">
-													{group.label({ count: group.results.length })}
-												</span>
-											{/if}
-											{#if group.open}
-												<ul transition:slide={{ duration: 200 }}>
-													{#each group.results as result (result.environmentId)}
-														{@render queueRow(result)}
-													{/each}
-												</ul>
-											{/if}
-										</li>
-									{/if}
-								{/each}
-							</ul>
-						{/if}
-					</div>
-					<div class="flex min-h-0 min-w-0 flex-1 flex-col">
-						{#if selectedResult}
-							{#key selectedResult.environmentId}
-								<UpgradeJobDetail
-									result={selectedResult}
-									expanded={logsExpanded}
-									ontoggle={() => {
-										pinnedId = selectedResult?.environmentId ?? null;
-										logsExpanded = !logsExpanded;
-									}}
+					{#if layout === 'list'}
+						<UpdateAllList
+							results={orderedResults}
+							selected={selectedResult}
+							onselect={(id) => (pinnedId = id)}
+							expanded={logsExpanded}
+							ontoggle={toggleLogs}
+						/>
+					{:else if layout === 'log'}
+						{#key job?.id}
+							<UpdateAllLog results={orderedResults} expanded={logsExpanded} ontoggle={toggleLogs} />
+						{/key}
+					{:else}
+						<!-- Native scroller: ScrollArea's percentage-height viewport resolves to auto
+						     under a max-height-only parent, so it never clips (#3655). -->
+						<div
+							class={cn(
+								'shrink-0 overflow-auto border-b border-border/60 p-2 md:w-56 md:border-r md:border-b-0',
+								logsExpanded && 'hidden'
+							)}
+						>
+							{#snippet queueRow(result: UpgradeJobResult)}
+								<UpgradeQueueRow
+									{result}
+									selected={result.environmentId === selectedResult?.environmentId}
+									onselect={() => (pinnedId = result.environmentId)}
 								/>
-							{/key}
-						{/if}
-					</div>
+							{/snippet}
+							{#if narrow.current}
+								<ul class="flex gap-1">
+									{#each orderedResults as result (result.environmentId)}
+										{@render queueRow(result)}
+									{/each}
+								</ul>
+							{:else}
+								<ul>
+									{#each queueGroups as group (group.key)}
+										{#if group.results.length > 0}
+											<li>
+												{#if group.foldable}
+													<button
+														type="button"
+														class="flex w-full items-center justify-between rounded-xl px-2.5 pt-2 pb-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+														aria-expanded={group.open}
+														onclick={() => (foldToggles = { ...foldToggles, [group.key]: !group.open })}
+													>
+														{group.label({ count: group.results.length })}
+														<ArrowRightIcon class={cn('size-3.5 transition-transform', group.open && 'rotate-90')} />
+													</button>
+												{:else}
+													<span class="block px-2.5 pt-2 pb-1 text-xs text-muted-foreground tabular-nums">
+														{group.label({ count: group.results.length })}
+													</span>
+												{/if}
+												{#if group.open}
+													<ul transition:slide={{ duration: 200 }}>
+														{#each group.results as result (result.environmentId)}
+															{@render queueRow(result)}
+														{/each}
+													</ul>
+												{/if}
+											</li>
+										{/if}
+									{/each}
+								</ul>
+							{/if}
+						</div>
+						<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+							{#if selectedResult}
+								{#key selectedResult.environmentId}
+									<UpgradeJobDetail result={selectedResult} expanded={logsExpanded} ontoggle={toggleLogs} />
+								{/key}
+							{/if}
+						</div>
+					{/if}
 				</div>
 			{:else}
 				<div class="flex items-center gap-2 border-t border-border/60 px-6 py-4 text-sm text-muted-foreground">

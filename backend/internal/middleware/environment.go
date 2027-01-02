@@ -41,6 +41,7 @@ type (
 		matcher       *authz.PermissionMatcher
 		// checkOrigin is the local WebSocket Origin validator, so proxied upgrades cannot ride a cross-origin session.
 		checkOrigin func(*http.Request) bool
+		ownsUpgrade func(ctx context.Context, envID string) bool
 		localID     string
 		paramName   string
 	}
@@ -60,6 +61,7 @@ type (
 		Matcher       *authz.PermissionMatcher
 		Registry      *agent.TunnelRegistry
 		CheckOrigin   func(*http.Request) bool
+		OwnsUpgrade   func(ctx context.Context, envID string) bool
 		LocalID       string
 		ParamName     string
 	}
@@ -91,6 +93,7 @@ func NewEnvironmentProxyMiddleware(cfg EnvironmentProxyConfig) echo.MiddlewareFu
 		registry:      cfg.Registry,
 		matcher:       cfg.Matcher,
 		checkOrigin:   cfg.CheckOrigin,
+		ownsUpgrade:   cfg.OwnsUpgrade,
 	}
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -155,6 +158,10 @@ func (m *EnvironmentMiddleware) Handle(c *echo.Context, next echo.HandlerFunc) e
 	allowed, status, message := m.proxyPermitted(c, perms, envID, suffix)
 	if !allowed {
 		return writeProxyError(c, status, message)
+	}
+	// An agent cannot report on the Swarm rollout that replaces it.
+	if strings.HasPrefix(suffix, "/system/upgrade") && m.ownsUpgrade != nil && m.ownsUpgrade(ctx, envID) {
+		return next(c)
 	}
 
 	var lost *agent.AgentTunnel

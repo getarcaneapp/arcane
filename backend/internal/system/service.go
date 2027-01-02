@@ -45,6 +45,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
 	"getarcane.dev/arcane/v3/internal/scheduler/runs"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
+	swarmInternal "getarcane.dev/arcane/v3/internal/swarm"
 	systembackup "getarcane.dev/arcane/v3/internal/system/children/backup"
 	"getarcane.dev/arcane/v3/internal/system/children/host"
 	"getarcane.dev/arcane/v3/internal/system/children/prune"
@@ -89,6 +90,7 @@ type (
 		EventService       *eventInternal.EventService
 		ProjectService     *projectInternal.ProjectService
 		RegistryService    *registryInternal.ContainerRegistryService
+		SwarmService       *swarmInternal.SwarmService
 		BackupEngine       *backupInternal.Engine
 		BackupRepository   *backupInternal.VolumeRepository
 		RemoteDestinations *destinationInternal.RemoteDestinationService
@@ -151,6 +153,7 @@ func NewSystemService(p SystemServiceParams) *SystemService {
 			SettingsService:       p.SettingsService,
 			ProjectService:        p.ProjectService,
 			RegistryService:       p.RegistryService,
+			SwarmService:          p.SwarmService,
 			ResolveRuntimeOptions: resolveUpgraderRuntimeOptions,
 			CancelApp:             p.CancelApp,
 			KeepUpgrader:          p.Config.UpgradeKeepContainer,
@@ -219,6 +222,10 @@ func (s *SystemService) ReconcileScheduledPrune(ctx context.Context, previous ty
 
 func (s *SystemService) TriggerUpgradeViaCLI(ctx context.Context, user types.Actor, target updater.SelfUpdateTarget) (string, error) {
 	return s.upgrade.TriggerUpgradeViaCLI(ctx, user, target)
+}
+
+func (s *SystemService) ManagesAgentUpgrade(ctx context.Context, environmentID string) bool {
+	return s.upgrade.ManagesAgentUpgrade(ctx, environmentID)
 }
 
 func (s *SystemService) ResumeUpgradeJobOnStartup(ctx context.Context) {

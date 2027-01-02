@@ -262,6 +262,11 @@
 				<p class="text-xs leading-relaxed text-muted-foreground">
 					{m.update_center_summary()}
 				</p>
+				{#if isRemoteEnvironment && versionInformation?.swarmServiceId}
+					<p class="mt-2 text-xs leading-relaxed text-muted-foreground">
+						{m.update_center_swarm_agent_notice()}
+					</p>
+				{/if}
 			</div>
 
 			<Dialog.Footer>

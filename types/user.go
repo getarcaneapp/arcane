@@ -45,6 +45,7 @@ type (
 		MobileNavigationPinnedItems *[]string                    `json:"mobileNavigationPinnedItems,omitempty" maxItems:"20" doc:"Pinned items in the mobile navigation bar"`
 		ActivityCompletionToasts    *bool                        `json:"activityCompletionToasts,omitempty" doc:"Show toast notifications when background activities finish"`
 		ActivityCenterLayout        *string                      `json:"activityCenterLayout,omitempty" enum:"tray,inspector" doc:"Display layout of the activity center"`
+		UpdateAllLayout             *string                      `json:"updateAllLayout,omitempty" enum:"classic,list,log" doc:"Display layout of the dialog that updates all agents"`
 		TopologyDefaultNetworks     *map[string]bool             `json:"topologyDefaultNetworks,omitempty" doc:"Visibility of default networks in the network topology diagram"`
 		SplitPaneSizes              *map[string]int              `json:"splitPaneSizes,omitempty" doc:"Saved pixel widths of resizable split panes"`
 		SidebarLayout               *SidebarLayout               `json:"sidebarLayout,omitempty" doc:"Order and visibility of navigation sidebar sections and items"`
