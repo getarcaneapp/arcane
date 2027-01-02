@@ -63,20 +63,22 @@ func (s *Service) NamespaceDependents(ctx context.Context, compProj *composeType
 	if len(services) == 0 {
 		return nil, nil
 	}
-	deps := projects.NamespaceDependents(compProj, services)
-	if len(deps) == 0 {
-		return nil, nil
-	}
 	dockerHost, err := s.dockerService.DockerHost()
 	if err != nil {
-		return deps, nil
+		return projects.NamespaceDependents(compProj, services, nil), nil
 	}
 	summaries, err := projects.ComposePs(ctx, types.ComposePsOptions{
 		Project:    compProj,
 		DockerHost: dockerHost,
-		Services:   deps,
 		All:        true,
 	})
+	summaries = slices.DeleteFunc(summaries, func(summary api.ContainerSummary) bool {
+		return summary.Labels[api.OneoffLabel] == "True"
+	})
+	deps := projects.NamespaceDependents(compProj, services, projects.PodmanComposeServices(summaries))
+	if len(deps) == 0 {
+		return nil, nil
+	}
 	if err != nil {
 		slog.WarnContext(ctx, "failed to list namespace dependent containers; recreating all dependents", "project", compProj.Name, "dependents", deps, "error", err)
 		return deps, nil

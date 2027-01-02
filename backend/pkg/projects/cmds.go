@@ -18,6 +18,7 @@ import (
 
 	mobyContainer "github.com/moby/moby/api/types/container"
 	mobyMount "github.com/moby/moby/api/types/mount"
+	mobyNetwork "github.com/moby/moby/api/types/network"
 	mobySystem "github.com/moby/moby/api/types/system"
 	mobyClient "github.com/moby/moby/client"
 
@@ -61,8 +62,40 @@ func openCompose(ctx context.Context, config ClientConfig) (context.Context, *Cl
 	}, nil
 }
 
+// PodmanComposeServices returns the services that still have a container podman-compose created.
+func PodmanComposeServices(containers []api.ContainerSummary) map[string]bool {
+	services := map[string]bool{}
+	for _, ctr := range containers {
+		if ctr.Labels[podmanComposeConfigHashLabel] != "" && ctr.Labels[api.OneoffLabel] != "True" {
+			services[ctr.Service] = true
+		}
+	}
+	return services
+}
+
+// recreateDependencies keeps the dependencies of a partial deploy when podman-compose created any container:
+// it records no hash Compose can compare, so Compose would replace them all.
+func (c *Client) recreateDependencies(ctx context.Context, projectName string) (string, error) {
+	containers, err := c.svc.Ps(ctx, projectName, api.PsOptions{All: true})
+	return kit.Ternary(len(PodmanComposeServices(containers)) > 0, api.RecreateNever, api.RecreateDiverged), err
+}
+
 func ComposeRestart(ctx context.Context, target types.ComposeTarget) error {
-	composeCtx, c, done, err := openCompose(ctx, ClientConfig{DockerHost: target.DockerHost})
+	containers, err := ComposePs(ctx, types.ComposePsOptions{
+		Project:    target.Project,
+		DockerHost: target.DockerHost,
+		All:        true,
+	})
+	if err != nil {
+		return err
+	}
+	composeCtx, c, done, err := openCompose(ctx, ClientConfig{
+		DockerHost: target.DockerHost,
+		// Podman refuses to restart a container while one it requires is down.
+		MaxConcurrency: kit.Ternary(slices.ContainsFunc(containers, func(ctr api.ContainerSummary) bool {
+			return ctr.Labels[podmanComposeProjectLabel] != ""
+		}), 1, 0),
+	})
 	if err != nil {
 		return err
 	}
@@ -156,7 +189,15 @@ func ComposeUp(ctx context.Context, opts types.ComposeUpOptions) error {
 	if err != nil {
 		return err
 	}
-	if upErr := c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts)); upErr != nil {
+	selected, err = usePodmanComposeNetworks(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
+	recreateDependencies, err := c.recreateDependencies(composeCtx, selected.Name)
+	if err != nil {
+		return err
+	}
+	if upErr := c.svc.Up(composeCtx, selected, composeUpOptions(opts, waitTimeout, envOpts, recreateDependencies)); upErr != nil {
 		return upErr
 	}
 	return c.waitForServices(composeCtx, selected, waitTimeout)
@@ -236,20 +277,28 @@ func ComposeCreate(ctx context.Context, opts types.ComposeCreateOptions) error {
 	if err != nil {
 		return err
 	}
+	selected, err = usePodmanComposeNetworks(composeCtx, c.dockerCli.Client(), selected)
+	if err != nil {
+		return err
+	}
+	recreateDependencies, err := c.recreateDependencies(composeCtx, selected.Name)
+	if err != nil {
+		return err
+	}
 	return c.svc.Create(composeCtx, selected, api.CreateOptions{
 		Services:             opts.Services,
 		Recreate:             api.RecreateForce,
-		RecreateDependencies: api.RecreateDiverged,
+		RecreateDependencies: recreateDependencies,
 		Inherit:              true,
 	})
 }
 
-func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, envOpts ComposeEnvOptions) api.UpOptions {
+func composeUpOptions(opts types.ComposeUpOptions, waitTimeout time.Duration, envOpts ComposeEnvOptions, recreateDependencies string) api.UpOptions {
 	return api.UpOptions{
 		Create: api.CreateOptions{
 			Services:             opts.Services,
 			Recreate:             kit.Ternary(opts.ForceRecreate, api.RecreateForce, api.RecreateDiverged),
-			RecreateDependencies: api.RecreateDiverged,
+			RecreateDependencies: recreateDependencies,
 			Inherit:              true,
 			// A caller opt-in (or GitOps-forced true) still wins over COMPOSE_REMOVE_ORPHANS.
 			RemoveOrphans: opts.RemoveOrphans || envOpts.RemoveOrphans,
@@ -297,6 +346,25 @@ func applyPodmanKeepGroups(ctx context.Context, apiClient mobyClient.APIClient, 
 		svc.Annotations = composeTypes.Mapping{"run.oci.keep_original_groups": "1"}.Merge(svc.Annotations)
 		return svc, nil
 	})
+}
+
+func usePodmanComposeNetworks(ctx context.Context, apiClient mobyClient.APIClient, project *composeTypes.Project) (*composeTypes.Project, error) {
+	existing, err := apiClient.NetworkList(ctx, mobyClient.NetworkListOptions{
+		Filters: make(mobyClient.Filters).Add("label", podmanComposeProjectLabel+"="+project.Name),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list podman-compose networks: %w", err)
+	}
+	for key, network := range project.Networks {
+		dashed := project.Name + api.Separator + key
+		if network.Name == project.Name+"_"+key && slices.ContainsFunc(existing.Items, func(item mobyNetwork.Summary) bool {
+			return item.Name == dashed
+		}) {
+			network.Name = dashed
+			project.Networks[key] = network
+		}
+	}
+	return project, nil
 }
 
 func ComposePs(ctx context.Context, opts types.ComposePsOptions) ([]api.ContainerSummary, error) {
