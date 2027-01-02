@@ -614,6 +614,7 @@ export type ContainerEditConfig = {
 	name: string;
 	networks?: Record<string, ContainerEditConfigNetwork>;
 	running: boolean;
+	unsupported?: string[];
 	user?: string;
 	workingDir?: string;
 };
@@ -1475,6 +1476,7 @@ export type Environment = {
 	connected?: boolean;
 	connectedAt?: string;
 	enabled: boolean;
+	failover: boolean;
 	id: string;
 	lastAgentTransport?: 'grpc' | 'websocket';
 	lastHeartbeat?: string;
@@ -1485,6 +1487,7 @@ export type Environment = {
 };
 export type EnvironmentBody = {
 	enabled?: boolean;
+	failover?: boolean;
 	name?: string;
 };
 export type EnvironmentChanges = {
@@ -1604,6 +1607,16 @@ export type FailedUpdate = {
 	error?: string;
 	failedAt: string;
 	name: string;
+};
+export type FailoverWorkload = {
+	backupAt?: string;
+	detail?: string;
+	kind: 'project' | 'container';
+	name: string;
+	reason?: '' | 'stopped' | 'gitops' | 'unmanaged' | 'localImage' | 'network' | 'settings' | 'bindMount' | 'writableBindMount' | 'volume' | 'tooLarge' | 'failed';
+	status: 'protected' | 'unprotected' | 'moving' | 'moved' | 'failed';
+	targetEnvironmentId?: string;
+	targetEnvironmentName?: string;
 };
 export type FeatureDisabledError = {
 	code: string;
@@ -2254,6 +2267,7 @@ export type ImageDetailSummary = {
 	graphDriver: ImageDetailSummaryGraphDriverStruct;
 	hardened?: HardenedImageInfo;
 	id: string;
+	localOnly?: boolean;
 	metadata: ImageDetailSummaryMetadataStruct;
 	os: string;
 	pinnedReferences?: string[];

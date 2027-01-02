@@ -26,6 +26,7 @@
 		AlertIcon,
 		ResetIcon,
 		ConnectionIcon,
+		EnvironmentsIcon,
 		SettingsIcon,
 		InfoIcon,
 		JobsIcon,
@@ -41,7 +42,7 @@
 	import { environmentStore } from '#lib/stores/environment.store.svelte.js';
 	import { featureStore } from '#lib/stores/features.store.svelte.js';
 	import { extractApiErrorMessage, handleApiResultWithCallbacks } from '#lib/utils/api.js';
-	import { hasPermission } from '#lib/utils/auth.js';
+	import { hasPermission, isGlobalAdmin } from '#lib/utils/auth.js';
 	import { createDashboardWidget, pinDashboardAction } from '#lib/utils/dashboard-layout.js';
 	import { getEnvironmentStatusLabel, isEnvironmentOnline, resolveEnvironmentStatus } from '#lib/utils/docker.js';
 	import { changedFields } from '#lib/utils/payload.js';
@@ -55,6 +56,7 @@
 	import { environmentFormSchema, type EnvironmentFormValues } from './components/environment-form-schema';
 	import EnvironmentJobHistoryTab from './components/environment-job-history-tab.svelte';
 	import EnvironmentStatusSummary from './components/environment-status-summary.svelte';
+	import FailoverTab from './components/failover-tab.svelte';
 
 	let { data } = $props();
 	let { settings, versionInformation } = $derived(data);
@@ -238,6 +240,11 @@
 				label: m.connection_agent(),
 				icon: ConnectionIcon
 			});
+			items.push({
+				value: 'failover',
+				label: m.failover(),
+				icon: EnvironmentsIcon
+			});
 		}
 		items.push({
 			value: 'features',
@@ -270,7 +277,8 @@
 		dockerDiskUsageEnabled: Boolean(settings?.values.dockerDiskUsageEnabled),
 		containerStatsEnabled: Boolean(settings?.values.containerStatsEnabled),
 		name: environment.name,
-		enabled: environment.enabled
+		enabled: environment.enabled,
+		failover: environment.failover
 	});
 
 	let lastEdits: Partial<EnvironmentFormValues> = {};
@@ -278,6 +286,7 @@
 		const pending = { ...lastEdits };
 		if (pending.name === currentSettings.name) delete pending.name;
 		if (pending.enabled === currentSettings.enabled) delete pending.enabled;
+		if (pending.failover === currentSettings.failover) delete pending.failover;
 		if (settings) {
 			for (const { settingKey } of featureDefinitions) {
 				if (pending[settingKey] === currentSettings[settingKey]) delete pending[settingKey];
@@ -307,13 +316,18 @@
 		) {
 			throw new Error(m.features_unavailable());
 		}
-		if (formData.name !== environment.name || formData.enabled !== environment.enabled) {
-			const update = changedFields(environment, { name: formData.name, enabled: formData.enabled });
+		const update = changedFields(environment, {
+			name: formData.name,
+			enabled: formData.enabled,
+			failover: formData.failover
+		});
+		if (Object.keys(update).length > 0) {
 			const result = await tryCatch(environmentManagementService.update(environmentId, update));
 			if (result.error) {
 				throw new Error(result.error.message);
 			}
 			queryClient.setQueryData(environmentDetailQuery(environmentId).queryKey, result.data);
+			await queryClient.invalidateQueries({ queryKey: queryKeys.environments.failover(environmentId) });
 		}
 		if (settings && changedFeatures.length > 0) {
 			await settingsService.updateSettingsForEnvironment(
@@ -799,6 +813,14 @@
 					{showMTLSDownloads}
 					{isGeneratingToken}
 					onGenerateEnrollmentToken={generateEnrollmentToken}
+				/>
+			</Tabs.Content>
+			<Tabs.Content value="failover">
+				<FailoverTab
+					environmentId={environment.id}
+					saved={environment.failover}
+					disabled={!isGlobalAdmin()}
+					bind:enabled={() => formValues.failover, (value) => setField('failover', value)}
 				/>
 			</Tabs.Content>
 		{/if}

@@ -78,6 +78,19 @@ type (
 		Status            string            `json:"status" readOnly:"true" enum:",online,offline,error,pending"`
 		AgentCapabilities []string          `json:"agentCapabilities,omitempty" readOnly:"true"`
 		Enabled           bool              `json:"enabled" required:"false"`
+		Failover          bool              `json:"failover" required:"false" doc:"Start the agent's protected workloads on another agent when this one goes offline"`
+	}
+
+	FailoverWorkload struct {
+		BackupAt *time.Time `json:"backupAt,omitempty" doc:"When the backup was taken that another agent would restore"`
+
+		Kind                  string `json:"kind" enum:"project,container"`
+		Name                  string `json:"name"`
+		Status                string `json:"status" enum:"protected,unprotected,moving,moved,failed"`
+		Reason                string `json:"reason,omitempty" enum:",stopped,gitops,unmanaged,localImage,network,settings,bindMount,writableBindMount,volume,tooLarge,failed" doc:"Why it is not protected"`
+		Detail                string `json:"detail,omitempty" doc:"The error or the resource behind the reason"`
+		TargetEnvironmentID   string `json:"targetEnvironmentId,omitempty"`
+		TargetEnvironmentName string `json:"targetEnvironmentName,omitempty"`
 	}
 
 	EnvironmentStreamEvent struct {

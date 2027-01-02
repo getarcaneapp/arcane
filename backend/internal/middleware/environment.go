@@ -81,6 +81,7 @@ var managementEndpointSet = map[string]struct{}{
 	"/version":    {},
 	"/settings":   {},
 	"/jobs":       {},
+	"/failover":   {},
 }
 
 func NewEnvironmentProxyMiddleware(cfg EnvironmentProxyConfig) echo.MiddlewareFunc {

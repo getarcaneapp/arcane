@@ -17,6 +17,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/middleware"
 	projectbackup "getarcane.dev/arcane/v3/internal/project/children/backup"
 	"getarcane.dev/arcane/v3/internal/project/children/bundle"
+	"getarcane.dev/arcane/v3/internal/project/children/failover"
 	"getarcane.dev/arcane/v3/internal/project/children/listing"
 	"getarcane.dev/arcane/v3/internal/project/children/transfer"
 	"getarcane.dev/arcane/v3/internal/scheduler/flow"
@@ -32,6 +33,7 @@ type (
 		service              *ProjectService
 		activity             *activityInternal.ActivityService
 		transfer             *transfer.Service
+		failover             *failover.Service
 		backups              *projectbackup.Service
 		bundles              *bundle.Service
 		prepareVolumeRemoval func(ctx context.Context, names []string) (func(), error)
@@ -125,6 +127,7 @@ func New(p ModuleParams) *Module {
 			return projectRecords(all), nil
 		},
 		DeleteVolume: base.DeleteVolume,
+		Changed:      func() { p.Service.eventService.PublishChange("0", "project") },
 		Activities:   p.Activity,
 		Config:       p.Service.config,
 		Environments: p.Backups.Environments,
@@ -196,20 +199,28 @@ func New(p ModuleParams) *Module {
 		},
 		Activities: p.Activity,
 	})
+	environments := transfer.Environments{
+		Local: localTransferEnvironment{
+			projects: p.Service,
+			deps:     p.Transfer,
+			bundles:  bundles,
+		},
+		Transport: p.Transfer.Transport,
+		Tunnels:   p.Transfer.Tunnels,
+	}
 	return &Module{
 		service:  p.Service,
 		activity: p.Activity,
 		bundles:  bundles,
+		failover: failover.New(failover.Dependencies{
+			DB:           p.Service.db,
+			Environments: p.Backups.Environments,
+			Events:       p.Service.eventService,
+			Tunnels:      p.Transfer.Tunnels,
+			Environment:  environments.Get,
+		}),
 		transfer: transfer.NewService(transfer.Dependencies{
-			Environment: transfer.Environments{
-				Local: localTransferEnvironment{
-					projects: p.Service,
-					deps:     p.Transfer,
-					bundles:  bundles,
-				},
-				Transport: p.Transfer.Transport,
-				Tunnels:   p.Transfer.Tunnels,
-			}.Get,
+			Environment:      environments.Get,
 			RetargetWebhooks: p.Transfer.RetargetWebhooks,
 			CountWebhooks:    p.Transfer.CountWebhooks,
 			VolumeSizes:      p.Transfer.VolumeSizes,
@@ -255,10 +266,15 @@ func (m *Module) PruneUnmanagedBackups(ctx context.Context) error {
 	return m.backups.PruneUnmanagedBackups(ctx)
 }
 
+func (m *Module) Failover() *failover.Service {
+	return m.failover
+}
+
 func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppContext) {
 	if m == nil {
 		RegisterProjects(api, &ProjectHandler{appCtx: appCtx.Context()})
 		transfer.RegisterRoutes(api, transfer.NewHandler(nil))
+		failover.RegisterRoutes(api, nil)
 		projectbackup.RegisterRoutes(api, projectbackup.NewHandler(nil, appCtx.Context()))
 		return
 	}
@@ -270,6 +286,7 @@ func (m *Module) RegisterRoutes(api huma.API, appCtx handlerutil.ActivityAppCont
 		prepareVolumeRemoval: m.prepareVolumeRemoval,
 	})
 	transfer.RegisterRoutes(api, transfer.NewHandler(m.transfer))
+	failover.RegisterRoutes(api, m.failover)
 	projectbackup.RegisterRoutes(api, projectbackup.NewHandler(m.backups, appCtx.Context()))
 }
 

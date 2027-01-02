@@ -21,6 +21,13 @@ export function environmentDetailQuery(environmentId: string) {
 	});
 }
 
+export function failoverWorkloadsQuery(environmentId: string) {
+	return queryOptions({
+		queryKey: queryKeys.environments.failover(environmentId),
+		queryFn: () => environmentManagementService.getFailoverWorkloads(environmentId)
+	});
+}
+
 export function environmentSettingsQuery(environmentId: string, canReadSettings: boolean) {
 	return queryOptions({
 		queryKey: queryKeys.environments.settings(environmentId),

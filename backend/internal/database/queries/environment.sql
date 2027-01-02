@@ -76,7 +76,7 @@ RETURNING *;
 
 -- name: UpdateEnvironment :one
 UPDATE environments
-SET name = COALESCE(sqlc.narg('name'), name), enabled = COALESCE(sqlc.narg('enabled'), enabled), status = COALESCE(sqlc.narg('status'), status), updated_at = @updated_at
+SET name = COALESCE(sqlc.narg('name'), name), enabled = COALESCE(sqlc.narg('enabled'), enabled), failover = COALESCE(sqlc.narg('failover'), failover), status = COALESCE(sqlc.narg('status'), status), updated_at = @updated_at
 WHERE id = @id
 RETURNING *;
 

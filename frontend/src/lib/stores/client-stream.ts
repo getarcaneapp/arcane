@@ -42,6 +42,7 @@ const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 	podman: ['podman', 'podman-pods', 'podman-quadlets', 'podman-secrets', ...CONTAINER_DOMAINS],
 	swarm: ['swarm'],
 	gitops: ['gitops-syncs', 'projects', 'project'],
+	failover: ['failover'],
 	event: [],
 	activity: ['backup-activities', 'volume-backups', 'environment-jobs', 'job-runs', 'job-run'],
 	build: ['images', 'image', 'build-workspace', 'system'],
@@ -61,7 +62,7 @@ const KIND_QUERY_DOMAINS: Record<string, readonly string[]> = {
 
 const ALL_DOMAINS = [...new Set([...Object.values(KIND_QUERY_DOMAINS).flat(), ...MANAGER_GLOBAL_DOMAINS])];
 const [EVENTS_DOMAIN, GLOBAL_EVENTS_SCOPE] = queryKeys.events.global;
-const SILENT_KINDS = new Set(['activity', 'build', 'vulnerability', 'image_update', 'swarm']);
+const SILENT_KINDS = new Set(['activity', 'build', 'vulnerability', 'image_update', 'swarm', 'failover']);
 const ALL_KIND = 'all';
 const MIN_GAP_MS = 2_000;
 const BATCH_MS = 250;

@@ -463,11 +463,17 @@ func (h *EnvironmentHandler) UpdateEnvironment(ctx context.Context, input *Updat
 		enabled = &input.Body.Enabled
 	}
 
+	permissions, _ := middleware.PermissionsFromContext(ctx)
+	if submitted["failover"] && !permissions.IsGlobalAdmin() {
+		return nil, huma.Error403Forbidden("only a global admin can change failover, because it starts workloads on other agents")
+	}
+
 	userID, username := currentUserRefs(ctx)
 	updated, updateErr := h.environmentService.UpdateEnvironment(ctx, database.UpdateEnvironmentParams{
-		ID:      input.ID,
-		Name:    kit.Ternary(submitted["name"], &input.Body.Name, nil),
-		Enabled: enabled,
+		ID:       input.ID,
+		Name:     kit.Ternary(submitted["name"], &input.Body.Name, nil),
+		Enabled:  enabled,
+		Failover: kit.Ternary(input.ID != LocalEnvironmentID && submitted["failover"], &input.Body.Failover, nil),
 	}, userID, username)
 	if updateErr != nil {
 		apiErr := common.ToAPIError(updateErr)

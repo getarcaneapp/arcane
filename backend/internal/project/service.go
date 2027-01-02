@@ -3788,6 +3788,7 @@ func (s *ProjectService) HandleProjectFilesChanged(ctx context.Context, changedP
 	if len(changedIDs) == 0 {
 		return
 	}
+	s.eventService.PublishChange("0", "project")
 	projectsList, err := s.db.ListAllProjects(ctx, changedIDs)
 	if err != nil {
 		slog.WarnContext(ctx, "failed to resolve changed project files", "error", fmt.Errorf("load projects for changed paths: %w", err))
