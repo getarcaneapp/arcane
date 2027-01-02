@@ -96,6 +96,71 @@ func TestBuildClearTokenCookieStringsFor(t *testing.T) {
 	})
 }
 
+func TestGetTokenCookieDuplicateNames(t *testing.T) {
+	t.Run("uses first cookie value like http.Request.Cookie", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "https://example.com/", http.NoBody)
+		req.Header.Set("Cookie", "__Host-token=first; __Host-token.1=part2; __Host-token=stale; __Host-token.1=stale2")
+
+		got, err := GetTokenCookie(req)
+		require.NoError(t, err)
+		assert.Equal(t, "firstpart2", got)
+	})
+}
+
+func TestClearTokenCookieExtraChunks(t *testing.T) {
+	t.Run("clears chunks beyond default max on secure request", func(t *testing.T) {
+		token := strings.Repeat("a", tokenCookieChunkSize*5) + "tail"
+		setHeaders := BuildTokenCookieStringFor(60, token, true)
+
+		req := httptest.NewRequest(http.MethodPost, "https://example.com/logout", http.NoBody)
+		for _, c := range readSetCookieHeaders(t, setHeaders...) {
+			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+		}
+		req.AddCookie(&http.Cookie{Name: "token.4", Value: "old-insecure"})
+		req.AddCookie(&http.Cookie{Name: "token.4", Value: "dup-insecure"})
+		req.AddCookie(&http.Cookie{Name: "token.notanumber", Value: "ignore"})
+		req.AddCookie(&http.Cookie{Name: "token.04", Value: "ignore"})
+		req.AddCookie(&http.Cookie{Name: "other.5", Value: "ignore"})
+
+		rec := httptest.NewRecorder()
+		ClearTokenCookie(rec, req)
+
+		cleared := readSetCookieHeaders(t, rec.Header().Values("Set-Cookie")...)
+		clearedNames := make([]string, 0, len(cleared))
+		for _, c := range cleared {
+			assert.Equal(t, -1, c.MaxAge)
+			clearedNames = append(clearedNames, c.Name)
+		}
+		assert.Contains(t, clearedNames, "__Host-token.4")
+		assert.Contains(t, clearedNames, "__Host-token.5")
+		assert.Contains(t, clearedNames, "token.4")
+		assert.NotContains(t, clearedNames, "token.notanumber")
+		assert.NotContains(t, clearedNames, "token.04")
+		assert.NotContains(t, clearedNames, "other.5")
+		assert.Len(t, clearedNames, 2*tokenCookieMaxChunks+3)
+	})
+
+	t.Run("insecure request clears extra insecure chunks only", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "http://example.com/logout", http.NoBody)
+		req.AddCookie(&http.Cookie{Name: "token.4", Value: "extra"})
+		req.AddCookie(&http.Cookie{Name: "__Host-token.4", Value: "secure-extra"})
+
+		rec := httptest.NewRecorder()
+		ClearTokenCookie(rec, req)
+
+		cleared := readSetCookieHeaders(t, rec.Header().Values("Set-Cookie")...)
+		clearedNames := make([]string, 0, len(cleared))
+		for _, c := range cleared {
+			assert.Equal(t, -1, c.MaxAge)
+			assert.False(t, c.Secure)
+			clearedNames = append(clearedNames, c.Name)
+		}
+		assert.Contains(t, clearedNames, "token.4")
+		assert.NotContains(t, clearedNames, "__Host-token.4")
+		assert.Len(t, clearedNames, tokenCookieMaxChunks+1)
+	})
+}
+
 func readSetCookieHeaders(t *testing.T, headers ...string) []*http.Cookie {
 	t.Helper()
 
