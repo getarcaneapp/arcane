@@ -378,7 +378,7 @@
 		new Set((pushSyncsQuery.data?.data ?? []).map((sync) => sync.projectId).filter((id): id is string => !!id))
 	);
 
-	const projects = $derived<Project[]>(projectsQuery.data?.data ?? []);
+	const projects = $derived<Project[]>((projectsQuery.data?.data ?? []).filter((p) => !p.isDiscovered));
 	const projectOptions = $derived(projects.map((project) => ({ value: project.id, label: project.name })));
 	const backupProjectOptions = $derived.by(() => {
 		if (isEditMode) return projectOptions;

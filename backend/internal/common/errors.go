@@ -113,6 +113,7 @@ var (
 	ErrContainerRegistryNotFound               = Classify(ErrNotFound, errors.New("Container registry not found"))
 	ErrContainerRegistryConflict               = Classify(ErrConflict, errors.New("Container registry changed; reload it and try again"))
 	ErrProjectArchived                         = Classify(ErrConflict, errors.New("project is archived and must be unarchived before this action"))
+	ErrProjectExternal                         = Classify(ErrConflict, errors.New("external compose project is not managed by Arcane"))
 	ErrProjectLocked                           = Classify(ErrConflict, errors.New("another operation on this project is still running"))
 	ErrProjectMustBeStopped                    = Classify(ErrConflict, errors.New("project must be stopped before archiving"))
 	ErrProjectWorkspaceConflict                = Classify(ErrConflict, errors.New("Project workspace changed; refresh it and try again"))

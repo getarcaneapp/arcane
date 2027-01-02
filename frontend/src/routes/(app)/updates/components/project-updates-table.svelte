@@ -210,18 +210,19 @@
 
 {#snippet NameCell({ item }: { item: ProjectUpdateRow })}
 	<div class="flex min-w-0 items-center gap-2">
+		<a
+			class="block max-w-resource-name truncate font-medium hover:underline"
+			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+				projectId: item.projectId
+			})}
+			title={item.name}
+		>
+			{item.name}
+		</a>
 		{#if item.project.isDiscovered}
-			<span class="block max-w-resource-name truncate font-medium" title={item.name}>{item.name}</span>
-		{:else}
-			<a
-				class="block max-w-resource-name truncate font-medium hover:underline"
-				href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
-					projectId: item.projectId
-				})}
-				title={item.name}
-			>
-				{item.name}
-			</a>
+			<Badge variant="gray" title={m.projects_external_tooltip()}>
+				{m.projects_external_badge()}
+			</Badge>
 		{/if}
 		{#if item.blockedTitle}
 			<Badge variant="amber" title={item.blockedTitle}>
@@ -266,7 +267,13 @@
 		})}
 		title={(item: ProjectUpdateRow) => item.name}
 		subtitle={(item: ProjectUpdateRow) => item.imageSummary}
-		badges={[(item: ProjectUpdateRow) => (item.blockedTitle ? { variant: 'amber' as const, text: m.blocked() } : null)]}
+		badges={[
+			(item: ProjectUpdateRow) =>
+				item.project.isDiscovered
+					? { variant: 'gray' as const, text: m.projects_external_badge(), tooltip: m.projects_external_tooltip() }
+					: null,
+			(item: ProjectUpdateRow) => (item.blockedTitle ? { variant: 'amber' as const, text: m.blocked() } : null)
+		]}
 		fields={[
 			{
 				label: m.common_current(),
@@ -284,11 +291,9 @@
 		]}
 		rowActions={RowActions}
 		href={(item: ProjectUpdateRow) =>
-			item.project.isDiscovered
-				? undefined
-				: resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
-						projectId: item.projectId
-					})
+			resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(item.environmentId)}`, {
+				projectId: item.projectId
+			})
 		}
 	/>
 {/snippet}

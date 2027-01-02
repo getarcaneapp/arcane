@@ -213,9 +213,10 @@
 		return response.tags;
 	}
 
+	const isDiscovered = $derived(!!(detailQuery.data ?? initialProject)?.isDiscovered);
 	const projectWorkspaceFolders = useWorkspaceFolders({
 		folderQuery: (path) => projectWorkspaceFolderQuery(envId, projectId, path),
-		enabled: () => !!projectId,
+		enabled: () => !!projectId && !isDiscovered,
 		changes: () => projectWorkspaceChanges
 	});
 
@@ -274,6 +275,7 @@
 	});
 
 	function revealReferencedFolders() {
+		if (isDiscovered) return;
 		const scriptPath = lifecycleSync?.preDeployScriptPath;
 		projectWorkspaceFolders.reveal([
 			...(scriptPath ? [scriptPath] : []),
@@ -348,6 +350,7 @@
 
 	let canEditName = $derived(
 		canUpdateProject &&
+			!isDiscovered &&
 			!project?.isArchived &&
 			!project?.gitOpsManagedBy &&
 			!isLoading.saving &&
@@ -355,10 +358,14 @@
 			project?.status !== 'running' &&
 			project?.status !== 'partially running'
 	);
-	let canEditCompose = $derived(canUpdateProject && !project?.isArchived && !gitOwnsFiles && !composeActionsBlocked);
-	let canEditOverride = $derived(canUpdateProject && !project?.isArchived && !gitOwnsFiles && !composeActionsBlocked);
-	let canEditEnv = $derived(canUpdateProject && !project?.isArchived && !configurationError);
-	let canEditProjectWorkspace = $derived(canUpdateProject && !project?.isArchived);
+	let canEditCompose = $derived(
+		canUpdateProject && !isDiscovered && !project?.isArchived && !gitOwnsFiles && !composeActionsBlocked
+	);
+	let canEditOverride = $derived(
+		canUpdateProject && !isDiscovered && !project?.isArchived && !gitOwnsFiles && !composeActionsBlocked
+	);
+	let canEditEnv = $derived(canUpdateProject && !isDiscovered && !project?.isArchived && !configurationError);
+	let canEditProjectWorkspace = $derived(canUpdateProject && !isDiscovered && !project?.isArchived);
 	let composeFileName = $derived(project?.composeFileName || 'compose.yaml');
 	let composeFiles = $derived(project?.composeFiles ?? []);
 	let overrideEditorRequested = $state(false);
@@ -468,7 +475,7 @@
 	let autoScrollProjectLogs = $state(true);
 
 	type ProjectTab = 'services' | 'metrics' | 'compose' | 'backup' | 'backups' | 'logs';
-	let selectedTab = $state<ProjectTab>('compose');
+	let selectedTab = $state<ProjectTab>(untrack(() => (initialProject.isDiscovered ? 'services' : 'compose')));
 	const openedTabs = new SvelteSet<ProjectTab>();
 	let userSelectedTabProjectId: string | null = null;
 	let composeOpen = $state(true);
@@ -609,22 +616,33 @@
 		canUpdateProject && !project?.isArchived && hasChanges && !hasAnyErrors && !composeActionsBlocked
 	);
 
-	const tabItems: TabItem[] = $derived([
-		{ value: 'compose', label: m.common_configuration(), icon: SettingsIcon },
-		{
-			value: 'services',
-			label: m.services(),
-			icon: LayersIcon,
-			badge: project?.serviceCount
-		},
-		{
-			value: 'metrics',
-			label: m.containers_nav_metrics(),
-			icon: StatsIcon
-		},
-		...(gitOwnsFiles ? [] : [{ value: 'backup', label: m.git(), icon: GitBranchIcon }]),
-		{ value: 'backups', label: m.backups(), icon: BackupIcon }
-	]);
+	const tabItems: TabItem[] = $derived(
+		isDiscovered
+			? [
+					{
+						value: 'services',
+						label: m.services(),
+						icon: LayersIcon,
+						badge: project?.serviceCount
+					}
+				]
+			: [
+					{ value: 'compose', label: m.common_configuration(), icon: SettingsIcon },
+					{
+						value: 'services',
+						label: m.services(),
+						icon: LayersIcon,
+						badge: project?.serviceCount
+					},
+					{
+						value: 'metrics',
+						label: m.containers_nav_metrics(),
+						icon: StatsIcon
+					},
+					...(gitOwnsFiles ? [] : [{ value: 'backup', label: m.git(), icon: GitBranchIcon }]),
+					{ value: 'backups', label: m.backups(), icon: BackupIcon }
+				]
+	);
 	const validTabs = $derived(tabItems.map((tab) => tab.value as ProjectTab));
 
 	let nameInputRef = $state<HTMLInputElement | null>(null);
@@ -866,11 +884,13 @@
 		selectedFilePreference = cur.selectedFile ?? defaultComposeUIPrefs.selectedFile ?? 'compose';
 		openTabsPreference = [selectedFilePreference];
 		if (cur.openTabs && cur.openTabs.length > 0) openTabsPreference = cur.openTabs;
-		projectWorkspaceFolders.reveal(
-			[...openTabsPreference, selectedFilePreference]
-				.filter((key) => key.startsWith('file:') || key.startsWith('dir:'))
-				.map((key) => key.slice(key.indexOf(':') + 1))
-		);
+		if (!project.isDiscovered) {
+			projectWorkspaceFolders.reveal(
+				[...openTabsPreference, selectedFilePreference]
+					.filter((key) => key.startsWith('file:') || key.startsWith('dir:'))
+					.map((key) => key.slice(key.indexOf(':') + 1))
+			);
+		}
 
 		// Stored layout only counts when saved under the account default still in effect (legacy prefs count as auto).
 		const defaultMode = resolveProjectEditorLayout('tree');
@@ -881,7 +901,9 @@
 		if (!storedLayoutValid || userSelectedTabForProject) {
 			persistPrefs();
 		}
-		loadSelectedProjectWorkspaceFiles();
+		if (!project.isDiscovered) {
+			loadSelectedProjectWorkspaceFiles();
+		}
 	}
 
 	afterNavigate(initializeProjectPreferences);
@@ -1435,6 +1457,7 @@
 	}
 
 	function loadSelectedProjectWorkspaceFiles() {
+		if (isDiscovered) return;
 		const relativePath = selectedProjectWorkspacePath;
 		if (
 			relativePath &&
@@ -1872,7 +1895,7 @@
 
 	const projectExtraActions = $derived.by((): ActionButton[] => {
 		const list: ActionButton[] = [];
-		if (canArchiveProject) {
+		if (!isDiscovered && canArchiveProject) {
 			list.push({
 				id: 'archive',
 				action: 'archive',
@@ -1885,7 +1908,7 @@
 				onclick: handleArchiveToggle
 			});
 		}
-		if (projectTransferTargets(envId).length > 0) {
+		if (!isDiscovered && projectTransferTargets(envId).length > 0) {
 			list.push({
 				id: 'copy-or-move',
 				action: 'base',
@@ -1895,7 +1918,7 @@
 				onclick: () => (transferOpen = true)
 			});
 		}
-		if (!project?.isDiscovered && hasPermission('projects:export', envId)) {
+		if (!isDiscovered && hasPermission('projects:export', envId)) {
 			list.push({
 				id: 'export',
 				action: 'base',
@@ -2337,6 +2360,18 @@
 	<Tabs.Content value="services" class="h-full min-h-0">
 		{#if selectedTab === 'services' || openedTabs.has('services')}
 			<div class="flex h-full min-h-0 flex-col">
+				{#if isDiscovered}
+					<Alert.Root variant="default" class="mb-4 shrink-0">
+						<AlertIcon class="size-4" />
+						<Alert.Title>{m.projects_external_notice_title()}</Alert.Title>
+						<Alert.Description>
+							{m.projects_external_notice_description()}
+							{#if project.path}
+								<div class="mt-1 font-mono text-xs text-muted-foreground">{project.path}</div>
+							{/if}
+						</Alert.Description>
+					</Alert.Root>
+				{/if}
 				{@render configurationErrorNotice()}
 				{#if canViewProjectLogs}
 					<div class="flex min-h-0 flex-1 flex-col">
@@ -2717,7 +2752,9 @@
 			<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 				<div class="flex min-h-9 min-w-0 items-center @max-xl:flex-wrap">
 					<EnvironmentDestinationSelect value={envId} variant="prefix" readonly />
-					<ProjectDirectorySelect value={project.projectsRoot} environmentId={envId} readonly />
+					{#if !isDiscovered}
+						<ProjectDirectorySelect value={project.projectsRoot} environmentId={envId} readonly />
+					{/if}
 					<EditableName
 						bind:value={inputs.name.value}
 						displayValue={effectiveName}
@@ -2732,21 +2769,28 @@
 					/>
 				</div>
 				{@render projectStatus(project)}
+				{#if isDiscovered}
+					<Badge variant="gray" minWidth="20" title={m.projects_external_tooltip()}>
+						{m.projects_external_badge()}
+					</Badge>
+				{/if}
 				{#if project.isArchived}
 					<Badge variant="gray" minWidth="20">{m.projects_archived_badge()}</Badge>
 				{/if}
-				<ProjectTagEditor
-					tags={project.tags ?? []}
-					availableTags={availableProjectTags}
-					canEdit={canUpdateProject}
-					onToggle={handleProjectTagToggle}
-				/>
+				{#if !isDiscovered || project.tags?.length}
+					<ProjectTagEditor
+						tags={project.tags ?? []}
+						availableTags={availableProjectTags}
+						canEdit={canUpdateProject && !isDiscovered}
+						onToggle={handleProjectTagToggle}
+					/>
+				{/if}
 				<ProjectUpdateItem
 					updateInfo={project.updateInfo}
 					environmentId={envId}
 					onCheck={handleCheckProjectUpdates}
 					checking={checkProjectUpdatesMutation.isPending}
-					disabled={!!project.isArchived || composeActionsBlocked}
+					disabled={!!project.isArchived || isDiscovered || composeActionsBlocked}
 				/>
 			</div>
 
@@ -2819,6 +2863,7 @@
 				{hasBuildDirective}
 				disableRedeploy={!!project.redeployDisabled}
 				archived={!!project.isArchived}
+				limited={isDiscovered}
 				disabled={composeActionsBlocked}
 				disabledReason={composeActionsBlocked ? m.env_file_unreadable_title() : undefined}
 				bind:startLoading={isLoading.deploying}
@@ -2833,9 +2878,11 @@
 					await refreshProjectDetails({
 						clearLoadedFileCache: true
 					});
-					await queryClient.invalidateQueries({
-						queryKey: queryKeys.projects.workspace(envId, projectId)
-					});
+					if (!isDiscovered) {
+						await queryClient.invalidateQueries({
+							queryKey: queryKeys.projects.workspace(envId, projectId)
+						});
+					}
 				}}
 				extraActions={projectExtraActions}
 				hasUnsavedChanges={hasChanges}
@@ -2845,34 +2892,38 @@
 		{/snippet}
 
 		{#snippet tabContent()}
-			{@render projectComposeTab(project)}
+			{#if !isDiscovered}
+				{@render projectComposeTab(project)}
+			{/if}
 
 			{@render projectServicesTab(project)}
 
-			<Tabs.Content value="metrics" class="h-full min-h-0 overflow-y-auto">
-				{#if selectedTab === 'metrics'}
-					<MetricsHistoryPanel environmentId={envId} target={{ kind: 'project', projectId: project.id }} />
-				{/if}
-			</Tabs.Content>
+			{#if !isDiscovered}
+				<Tabs.Content value="metrics" class="h-full min-h-0 overflow-y-auto">
+					{#if selectedTab === 'metrics'}
+						<MetricsHistoryPanel environmentId={envId} target={{ kind: 'project', projectId: project.id }} />
+					{/if}
+				</Tabs.Content>
 
-			{#if !gitOwnsFiles}
-				{@render projectGitBackupTab(project)}
+				{#if !gitOwnsFiles}
+					{@render projectGitBackupTab(project)}
+				{/if}
+
+				<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
+					{#if selectedTab === 'backups' || openedTabs.has('backups')}
+						<ProjectBackupsPanel
+							projectId={project.id}
+							environmentId={envId}
+							running={projectRunning}
+							{restoreRunning}
+							onRestoreStarted={(activityId, files) => {
+								restoringFiles = files;
+								restoreActivity.accepted(activityId);
+							}}
+						/>
+					{/if}
+				</Tabs.Content>
 			{/if}
-
-			<Tabs.Content value="backups" class="h-full min-h-0 overflow-y-auto">
-				{#if selectedTab === 'backups' || openedTabs.has('backups')}
-					<ProjectBackupsPanel
-						projectId={project.id}
-						environmentId={envId}
-						running={projectRunning}
-						{restoreRunning}
-						onRestoreStarted={(activityId, files) => {
-							restoringFiles = files;
-							restoreActivity.accepted(activityId);
-						}}
-					/>
-				{/if}
-			</Tabs.Content>
 		{/snippet}
 	</TabbedPageLayout>
 {/if}

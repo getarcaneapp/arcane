@@ -20,6 +20,9 @@ import (
 )
 
 func (s *ProjectService) ListProjectRevisions(ctx context.Context, projectID string, params pagination.QueryParams) ([]types.ProjectRevision, pagination.Response, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return nil, pagination.Response{}, common.ErrProjectExternal
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return nil, pagination.Response{}, err
@@ -58,6 +61,9 @@ func restoreSelectionCompatible(ctx context.Context, proj *database.Project, sna
 }
 
 func (s *ProjectService) GetProjectRevision(ctx context.Context, projectID, revisionID string) (types.ProjectRevisionDetail, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return types.ProjectRevisionDetail{}, common.ErrProjectExternal
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return types.ProjectRevisionDetail{}, err

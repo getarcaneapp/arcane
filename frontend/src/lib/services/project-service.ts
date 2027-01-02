@@ -81,7 +81,7 @@ class ProjectService extends BaseAPIService {
 			options = optionsOrEnvironmentId as ProjectDeployOptions | undefined;
 			environmentId = maybeEnvironmentId as string;
 		}
-		const url = `/api/agents/${environmentId}/projects/${projectId}/deploy?action=${mode}`;
+		const url = `/api/agents/${environmentId}/projects/${encodeURIComponent(projectId)}/deploy?action=${mode}`;
 
 		await this.postProjectStream(url, options ?? {}, onLine, {
 			startFailed: (status) => m.progress_deploy_failed_to_start({ status }),
@@ -94,7 +94,29 @@ class ProjectService extends BaseAPIService {
 
 	async downProject(projectName: string, environmentId: string): Promise<Project> {
 		return this.handleResponse(
-			this.api.post(`/agents/${environmentId}/projects/${projectName}`, undefined, { params: { action: 'down' } })
+			this.api.post(`/agents/${environmentId}/projects/${encodeURIComponent(projectName)}`, undefined, {
+				params: { action: 'down' }
+			})
+		);
+	}
+
+	async startProject(projectId: string, environmentId: string, services?: string[]): Promise<MessageResponse> {
+		const params = new URLSearchParams({ action: 'start' });
+		for (const service of services ?? []) {
+			params.append('services', service);
+		}
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`, undefined, { params })
+		);
+	}
+
+	async stopProject(projectId: string, environmentId: string, services?: string[]): Promise<MessageResponse> {
+		const params = new URLSearchParams({ action: 'stop' });
+		for (const service of services ?? []) {
+			params.append('services', service);
+		}
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`, undefined, { params })
 		);
 	}
 
@@ -138,7 +160,7 @@ class ProjectService extends BaseAPIService {
 	}
 
 	async getProjectForEnvironment(environmentId: string, projectId: string): Promise<Project> {
-		const basePath = `/agents/${environmentId}/projects/${projectId}`;
+		const basePath = `/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`;
 		const [summary, compose, runtime, updates] = await Promise.all([
 			this.getProjectSection(basePath),
 			this.getProjectSection(`${basePath}/compose`),
@@ -228,12 +250,18 @@ class ProjectService extends BaseAPIService {
 		environmentId: string
 	): Promise<{ tags: ProjectTag[]; activityId?: string }> {
 		return this.handleResponse(
-			this.api.patch(`/agents/${environmentId}/projects/${projectId}/tags`, { name, attached, color })
+			this.api.patch(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}/tags`, {
+				name,
+				attached,
+				color
+			})
 		);
 	}
 
 	async updateProject(projectId: string, project: ProjectEdit, environmentId: string): Promise<Project> {
-		return this.handleResponse(this.api.patch(`/agents/${environmentId}/projects/${projectId}`, project));
+		return this.handleResponse(
+			this.api.patch(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`, project)
+		);
 	}
 
 	async restartProject(
@@ -245,23 +273,29 @@ class ProjectService extends BaseAPIService {
 		for (const service of services ?? []) {
 			params.append('services', service);
 		}
-		return this.handleResponse(this.api.post(`/agents/${environmentId}/projects/${projectId}`, undefined, { params }));
+		return this.handleResponse(
+			this.api.post(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`, undefined, { params })
+		);
 	}
 
 	async archiveProject(projectId: string, environmentId: string): Promise<void> {
 		await this.handleResponse(
-			this.api.post(`/agents/${environmentId}/projects/${projectId}`, undefined, { params: { action: 'archive' } })
+			this.api.post(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`, undefined, {
+				params: { action: 'archive' }
+			})
 		);
 	}
 
 	async unarchiveProject(projectId: string, environmentId: string): Promise<void> {
 		await this.handleResponse(
-			this.api.post(`/agents/${environmentId}/projects/${projectId}`, undefined, { params: { action: 'unarchive' } })
+			this.api.post(`/agents/${environmentId}/projects/${encodeURIComponent(projectId)}`, undefined, {
+				params: { action: 'unarchive' }
+			})
 		);
 	}
 
 	async pullProjectImages(projectId: string, onLine: (data: unknown) => void, environmentId: string): Promise<void> {
-		const url = `/api/agents/${environmentId}/projects/${projectId}/deploy?action=pull`;
+		const url = `/api/agents/${environmentId}/projects/${encodeURIComponent(projectId)}/deploy?action=pull`;
 
 		const res = await fetch(url, { method: 'POST', signal: withSessionSignal() });
 		if (!res.ok || !res.body) {
@@ -441,7 +475,7 @@ class ProjectService extends BaseAPIService {
 
 	async destroyProject(projectName: string, removeVolumes = false, environmentId: string): Promise<void> {
 		await this.handleResponse(
-			this.api.delete(`/agents/${environmentId}/projects/${projectName}`, {
+			this.api.delete(`/agents/${environmentId}/projects/${encodeURIComponent(projectName)}`, {
 				data: {
 					removeVolumes
 				}

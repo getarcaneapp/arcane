@@ -4096,7 +4096,7 @@ export type Project = {
 	urls?: ProjectURL[];
 	volumes?: Record<string, VolumeConfig>;
 };
-export type ProjectActionAction = 'down' | 'restart' | 'archive' | 'unarchive' | 'updateservices';
+export type ProjectActionAction = 'start' | 'stop' | 'down' | 'restart' | 'archive' | 'unarchive' | 'updateservices';
 export type ProjectBackup = {
 	activityId?: string;
 	completedAt?: string;

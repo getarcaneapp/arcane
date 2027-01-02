@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	mobyContainer "github.com/moby/moby/api/types/container"
+	mobyClient "github.com/moby/moby/client"
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/acfs"
@@ -640,7 +641,46 @@ func (s *ProjectService) LockMutableProjectWorkspace(ctx context.Context, op, pr
 	return proj, unlock, nil
 }
 
+func discoveredProjectName(projectID string) (string, bool) {
+	name, ok := strings.CutPrefix(projectID, types.DiscoveredProjectIDPrefix)
+	return name, ok && strings.TrimSpace(name) != ""
+}
+
+func (s *ProjectService) discoveredProjectContainers(ctx context.Context, projectName string) ([]mobyContainer.Summary, error) {
+	containers, err := s.dockerService.ListContainers(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	matched := make([]mobyContainer.Summary, 0)
+	for _, c := range containers {
+		if docker.ComposeProjectLabel(c.Labels) != projectName {
+			continue
+		}
+		if c.Labels[composeapi.HookLabel] != "" || c.Labels[projects.JobRunLabel] != "" || c.Labels[composeapi.OneoffLabel] == "True" {
+			continue
+		}
+		if hidden, _ := kit.ParseBool(c.Labels[selfcontainer.HiddenResourceLabel]); hidden {
+			continue
+		}
+		matched = append(matched, c)
+	}
+	if len(matched) == 0 {
+		return nil, common.ErrProjectNotFound
+	}
+	slices.SortFunc(matched, func(a, b mobyContainer.Summary) int {
+		return cmp.Or(
+			strings.Compare(docker.ComposeServiceLabel(a.Labels), docker.ComposeServiceLabel(b.Labels)),
+			strings.Compare(docker.ContainerNameFromNames(a.Names), docker.ContainerNameFromNames(b.Names)),
+			strings.Compare(a.ID, b.ID),
+		)
+	})
+	return matched, nil
+}
+
 func (s *ProjectService) getMutableProject(ctx context.Context, projectID string) (*database.Project, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return nil, common.ErrProjectExternal
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -721,6 +761,149 @@ func (s *ProjectService) startProject(ctx context.Context, projectID string, ser
 		"services":    services,
 	}, "could not log project start action")
 	return s.updateRuntimeProjectStatus(context.WithoutCancel(ctx), projectID, ProjectStatusRunning)
+}
+
+func (s *ProjectService) externalContainerAction(
+	ctx context.Context,
+	projectID string,
+	projectName string,
+	action string,
+	eventType eventInternal.EventType,
+	services []string,
+	user types.Actor,
+	run func(ctx context.Context, c mobyContainer.Summary) error,
+) error {
+	containers, err := s.discoveredProjectContainers(ctx, projectName)
+	if err != nil {
+		return err
+	}
+	if len(services) > 0 {
+		selected := make(map[string]struct{}, len(services))
+		for _, name := range services {
+			selected[name] = struct{}{}
+		}
+		filtered := make([]mobyContainer.Summary, 0, len(containers))
+		for _, c := range containers {
+			svcName := cmp.Or(docker.ComposeServiceLabel(c.Labels), docker.ContainerNameFromNames(c.Names), c.ID)
+			if _, ok := selected[svcName]; ok {
+				filtered = append(filtered, c)
+			}
+		}
+		if len(filtered) == 0 {
+			return common.Classify(common.ErrBadRequest, fmt.Errorf("no matching services found in project %s", projectName))
+		}
+		containers = filtered
+	}
+
+	defer s.eventService.Correlation.BeginComposeWindow(projectName)()
+
+	var (
+		mu   sync.Mutex
+		errs []error
+		g    errgroup.Group
+	)
+	g.SetLimit(4)
+	for _, c := range containers {
+		g.Go(func() error {
+			if runErr := run(ctx, c); runErr != nil {
+				mu.Lock()
+				errs = append(errs, fmt.Errorf("%s: %w", cmp.Or(docker.ContainerNameFromNames(c.Names), c.ID), runErr))
+				mu.Unlock()
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	metadata := database.JSON{
+		"action":      action,
+		"projectID":   projectID,
+		"projectName": projectName,
+		"external":    true,
+	}
+	if len(services) > 0 {
+		metadata["services"] = append([]string(nil), services...)
+	}
+	s.logProjectEvent(ctx, eventType, projectID, projectName, user, metadata, "could not log external project "+action+" action")
+	return nil
+}
+
+func (s *ProjectService) StartProject(ctx context.Context, projectID string, services []string, user types.Actor) error {
+	unlock, err := s.LockProject(ctx, "start project", projectID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if projectName, external := discoveredProjectName(projectID); external {
+		return s.externalContainerAction(ctx, projectID, projectName, "start", eventInternal.EventTypeProjectStart, services, user,
+			func(ctx context.Context, c mobyContainer.Summary) error {
+				if strings.EqualFold(string(c.State), "running") {
+					return nil
+				}
+				_, startErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStartResult, error) {
+					return dockerClient.ContainerStart(ctx, c.ID, mobyClient.ContainerStartOptions{})
+				})
+				return startErr
+			},
+		)
+	}
+
+	proj, err := s.getMutableProject(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if len(services) == 0 {
+		model, loadErr := s.loadComposeProjectForProject(ctx, proj, nil)
+		if loadErr != nil {
+			return fmt.Errorf("failed to load compose project: %w", loadErr)
+		}
+		services = model.ServiceNames()
+	}
+	return s.startProject(ctx, projectID, services, user)
+}
+
+func (s *ProjectService) StopProject(ctx context.Context, projectID string, services []string, user types.Actor) error {
+	unlock, err := s.LockProject(ctx, "stop project", projectID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if projectName, external := discoveredProjectName(projectID); external {
+		return s.externalContainerAction(ctx, projectID, projectName, "stop", eventInternal.EventTypeProjectStop, services, user,
+			func(ctx context.Context, c mobyContainer.Summary) error {
+				switch strings.ToLower(string(c.State)) {
+				case "running", "paused", "restarting":
+				default:
+					return nil
+				}
+				_, stopErr := s.dockerService.Call(context.WithoutCancel(ctx), dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerStopResult, error) {
+					return dockerClient.ContainerStop(ctx, c.ID, mobyClient.ContainerStopOptions{})
+				})
+				if errdefs.IsNotModified(stopErr) {
+					return nil
+				}
+				return stopErr
+			},
+		)
+	}
+
+	proj, err := s.getMutableProject(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if len(services) == 0 {
+		model, loadErr := s.loadComposeProjectForProject(ctx, proj, nil)
+		if loadErr != nil {
+			return fmt.Errorf("failed to load compose project: %w", loadErr)
+		}
+		services = model.ServiceNames()
+	}
+	return s.stopProject(ctx, projectID, services, user)
 }
 
 func (s *ProjectService) LockProject(ctx context.Context, op, projectID string) (func(), error) {
@@ -1424,6 +1607,9 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 }
 
 func (s *ProjectService) ArchiveProject(ctx context.Context, projectID string, user types.Actor) error {
+	if _, external := discoveredProjectName(projectID); external {
+		return common.ErrProjectExternal
+	}
 	unlock, err := s.LockProject(ctx, "archive project", projectID)
 	if err != nil {
 		return err
@@ -1469,6 +1655,9 @@ func (s *ProjectService) ArchiveProject(ctx context.Context, projectID string, u
 }
 
 func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string, user types.Actor) error {
+	if _, external := discoveredProjectName(projectID); external {
+		return common.ErrProjectExternal
+	}
 	unlock, err := s.LockProject(ctx, "unarchive project", projectID)
 	if err != nil {
 		return err
@@ -2044,6 +2233,9 @@ func (s *ProjectService) createRootDirectory(ctx context.Context, directory stri
 }
 
 func (s *ProjectService) DestroyProject(ctx context.Context, projectID string, opts types.ProjectDestroyOptions, user types.Actor) error {
+	if _, external := discoveredProjectName(projectID); external {
+		return common.ErrProjectExternal
+	}
 	slog.DebugContext(ctx, "DestroyProject service called",
 		"projectId", projectID,
 		"removeFiles", opts.RemoveFiles,
@@ -2655,15 +2847,27 @@ func (s *ProjectService) BuildProjectServices(ctx context.Context, projectID str
 }
 
 func (s *ProjectService) RestartProject(ctx context.Context, projectID string, services []string, user types.Actor) error {
-	dockerHost, err := s.dockerService.DockerHost()
-	if err != nil {
-		return err
-	}
 	unlock, err := s.LockProject(ctx, "restart project", projectID)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+
+	if projectName, external := discoveredProjectName(projectID); external {
+		return s.externalContainerAction(ctx, projectID, projectName, "restart", eventInternal.EventTypeProjectStart, services, user,
+			func(ctx context.Context, c mobyContainer.Summary) error {
+				_, restartErr := s.dockerService.Call(ctx, dockerInternal.TimeoutContainer, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerRestartResult, error) {
+					return dockerClient.ContainerRestart(ctx, c.ID, mobyClient.ContainerRestartOptions{})
+				})
+				return restartErr
+			},
+		)
+	}
+
+	dockerHost, err := s.dockerService.DockerHost()
+	if err != nil {
+		return err
+	}
 
 	proj, err := s.getMutableProject(ctx, projectID)
 	if err != nil {
@@ -2803,7 +3007,87 @@ func projectContent(ctx context.Context, projectPath, composePath string, compos
 	return composeContent, envContent, projects.ReadComposeOverrideContent(ctx, projectPath), nil
 }
 
+func (s *ProjectService) discoveredProjectDetails(ctx context.Context, projectName string, opts types.ProjectDetailsOptions) (types.Project, error) {
+	containers, err := s.discoveredProjectContainers(ctx, projectName)
+	if err != nil {
+		return types.Project{}, err
+	}
+	catalog := IconCatalogForContext(ctx)
+	currentContainerID, currentContainerErr := cgroup.CurrentContainerID()
+	services := make([]types.ProjectRuntimeService, 0, len(containers))
+	var (
+		projectPath string
+		earliest    int64
+		latest      int64
+		projectIcon projects.IconSet
+	)
+	for _, c := range containers {
+		svc := listing.RuntimeServiceFromContainer(catalog, c, projects.ArcaneComposeMetadata{}, currentContainerID, currentContainerErr)
+		if svc.Name == "" {
+			svc.Name = cmp.Or(docker.ContainerNameFromNames(c.Names), c.ID)
+		}
+		services = append(services, svc)
+		if projectPath == "" {
+			if workingDir := strings.TrimSpace(c.Labels[composeapi.WorkingDirLabel]); workingDir != "" {
+				projectPath = filepath.Clean(workingDir)
+			}
+		}
+		if c.Created > 0 {
+			if earliest == 0 || c.Created < earliest {
+				earliest = c.Created
+			}
+			if c.Created > latest {
+				latest = c.Created
+			}
+		}
+		if projectIcon.IsEmpty() {
+			projectIcon = projects.FindArcaneIconSet(c.Labels)
+		}
+	}
+	slices.SortFunc(services, func(a, b types.ProjectRuntimeService) int {
+		return cmp.Or(
+			strings.Compare(a.Name, b.Name),
+			strings.Compare(a.ContainerName, b.ContainerName),
+			strings.Compare(a.ContainerID, b.ContainerID),
+		)
+	})
+	icon := iconcatalog.Resolve(catalog, projectIcon)
+	serviceCount, runningCount := listing.ServiceCounts(services)
+	var updateInfo *types.ProjectUpdateInfo
+	if opts.IncludeUpdateInfo {
+		configured := s.details.ConfiguredRuntimeServices(ctx, services)[0]
+		imageRefs := projects.ImageRefsFrom(configured, func(svc types.ProjectRuntimeService) string { return svc.Image })
+		updateInfoByRef, updateInfoErr := s.imageService.GetUpdateInfoByImageRefs(ctx, imageRefs)
+		if updateInfoErr != nil {
+			slog.WarnContext(ctx, "failed to fetch external project update info", "projectName", projectName, "error", updateInfoErr)
+		}
+		scoped := s.details.ContainerUpdateInfo(ctx, configured)
+		updateInfo = buildUpdateInfoSummary(imageRefs, projectdetails.MergeProjectContainerUpdateInfo(updateInfoByRef, configured, scoped), nil)
+	}
+	return types.Project{
+		ID:               types.DiscoveredProjectIDPrefix + projectName,
+		Name:             projectName,
+		ComposeName:      projectName,
+		Path:             projectPath,
+		Status:           listing.ProjectStatus(services),
+		ServiceCount:     serviceCount,
+		RunningCount:     runningCount,
+		RuntimeServices:  kit.Ternary(opts.IncludeRuntimeServices, services, nil),
+		UpdateInfo:       updateInfo,
+		IconLightURL:     icon.IconLightURL,
+		IconDarkURL:      icon.IconDarkURL,
+		CreatedAt:        kit.Ternary(earliest > 0, time.Unix(earliest, 0).UTC().Format(time.RFC3339), ""),
+		UpdatedAt:        kit.Ternary(latest > 0, time.Unix(latest, 0).UTC().Format(time.RFC3339), ""),
+		Tags:             []types.ProjectTag{},
+		IsDiscovered:     true,
+		RedeployDisabled: slices.ContainsFunc(services, func(svc types.ProjectRuntimeService) bool { return svc.RedeployDisabled }),
+	}, nil
+}
+
 func (s *ProjectService) GetProjectDetails(ctx context.Context, projectID string, opts types.ProjectDetailsOptions) (types.Project, error) {
+	if projectName, external := discoveredProjectName(projectID); external {
+		return s.discoveredProjectDetails(ctx, projectName, opts)
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return types.Project{}, err
@@ -3271,8 +3555,9 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 		return []types.Project{}, pagination.BuildResponse(0, 0, params), nil
 	}
 	var archived *bool
+	onlyArchived := false
 	if archivedFilter := strings.TrimSpace(params.Filters["archived"]); !strings.EqualFold(archivedFilter, "all") {
-		onlyArchived, _ := kit.ParseBool(archivedFilter)
+		onlyArchived, _ = kit.ParseBool(archivedFilter)
 		archived = &onlyArchived
 	}
 	var search, tagSearch *string
@@ -3280,8 +3565,20 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 		search, tagSearch = new("%"+term+"%"), new("%"+strings.ToLower(term)+"%")
 	}
 
-	// Update and label filters page in memory over the container snapshot; otherwise the database pages.
-	paginateInDB := updatesFilter == "" && strings.TrimSpace(params.Filters["label"]) == ""
+	includeDiscovered := allowedIDs == nil && !onlyArchived && strings.TrimSpace(params.Filters["tags"]) == ""
+	snapshot := s.listing.Snapshot(ctx)
+	var discovered []types.Project
+	if includeDiscovered && snapshot.Err == nil {
+		if identities, knownErr := s.db.ListProjectIdentities(ctx); knownErr != nil {
+			slog.WarnContext(ctx, "failed to load known project names for external compose discovery", "error", knownErr)
+		} else {
+			known := listing.KnownTrackedComposeProjects(identityRecords(identities), snapshot.ContainerIndex)
+			discovered = listing.DiscoveredRows(snapshot, known, IconCatalogForContext(ctx))
+		}
+	}
+
+	// Update, label, and external project rows page in memory over the container snapshot; otherwise the database pages.
+	paginateInDB := updatesFilter == "" && strings.TrimSpace(params.Filters["label"]) == "" && len(discovered) == 0
 	if !paginateInDB && params.Limit != -1 {
 		params.Limit = kit.Ternary(params.Limit <= 0, 20, min(params.Limit, 100))
 	}
@@ -3340,7 +3637,6 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 		return nil, pagination.Response{}, fmt.Errorf("load project tags: %w", err)
 	}
 	env := s.newProjectMetadataEnv(ctx, nil)
-	snapshot := s.listing.Snapshot(ctx)
 	// Live-inferred service counts are persisted over stored zeros, since SQL sorts and paginates on service_count.
 	items, inferredCounts := listing.Rows(env.projectsRoots(), IconCatalogForContext(ctx), projectRecords(projectsArray), snapshot, tags.Group(tagRows))
 	if len(inferredCounts) > 0 {
@@ -3354,21 +3650,11 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 	if updatesFilter != "" {
 		s.preloadGitOpsSyncs(ctx, env, projectsArray)
 		items = s.enrichProjectsWithUpdateInfo(ctx, projectsArray, items, true, env)
-		// Untracked compose projects only join an unfiltered-by-tag has_update view for unrestricted callers.
-		if allowedIDs == nil && strings.EqualFold(updatesFilter, "has_update") && strings.TrimSpace(params.Filters["tags"]) == "" {
-			if snapshot.Err != nil {
-				slog.WarnContext(ctx, "failed to list compose containers for project update rows", "error", snapshot.Err)
-			} else {
-				// Every tracked project name is known; the candidates cover a failed lookup.
-				known := projectRecords(projectsArray)
-				if identities, knownErr := s.db.ListProjectIdentities(ctx); knownErr != nil {
-					slog.WarnContext(ctx, "failed to load known project names for compose update discovery", "error", knownErr)
-				} else {
-					known = identityRecords(identities)
-				}
-				items = append(items, s.listing.DiscoveredUpdateRows(ctx, snapshot.Containers, listing.KnownComposeProjectNames(known), IconCatalogForContext(ctx))...)
-			}
+		if len(discovered) > 0 {
+			items = append(items, s.listing.EnrichDiscoveredRows(ctx, discovered)...)
 		}
+	} else if len(discovered) > 0 {
+		items = append(items, discovered...)
 	}
 
 	result, pageIndexes := func() (pagination.FilterResult[types.Project], []int) {
@@ -3393,6 +3679,21 @@ func (s *ProjectService) ListProjects(ctx context.Context, params pagination.Que
 	if updatesFilter == "" {
 		s.preloadGitOpsSyncs(ctx, env, pageProjects)
 		pageDetails = s.enrichProjectsWithUpdateInfo(ctx, pageProjects, pageDetails, true, env)
+		if len(discovered) > 0 {
+			var (
+				discoveredIndexes []int
+				discoveredItems   []types.Project
+			)
+			for i, item := range result.Items {
+				if item.IsDiscovered {
+					discoveredIndexes = append(discoveredIndexes, i)
+					discoveredItems = append(discoveredItems, item)
+				}
+			}
+			for k, enriched := range s.listing.EnrichDiscoveredRows(ctx, discoveredItems) {
+				result.Items[discoveredIndexes[k]] = enriched
+			}
+		}
 	}
 	metas := make([]projects.ArcaneComposeMetadata, len(pageProjects))
 	var metaGroup errgroup.Group
@@ -5084,6 +5385,9 @@ func (s *ProjectService) persistServiceImageEnv(ctx context.Context, projectPath
 }
 
 func (s *ProjectService) GetProjectWorkspace(ctx context.Context, projectID, folderPath string) (*types.Workspace, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return nil, common.ErrProjectExternal
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -5096,6 +5400,9 @@ func (s *ProjectService) GetProjectWorkspace(ctx context.Context, projectID, fol
 }
 
 func (s *ProjectService) GetProjectWorkspaceFile(ctx context.Context, projectID, relativePath string) (*types.WorkspaceFileContent, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return nil, common.ErrProjectExternal
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -5105,6 +5412,9 @@ func (s *ProjectService) GetProjectWorkspaceFile(ctx context.Context, projectID,
 }
 
 func (s *ProjectService) DownloadProjectWorkspaceFile(ctx context.Context, projectID, relativePath string) (io.ReadCloser, int64, string, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return nil, 0, "", common.ErrProjectExternal
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return nil, 0, "", err
@@ -5249,6 +5559,12 @@ func (s *ProjectService) StreamProjectLogs(ctx context.Context, projectID string
 	if err != nil {
 		return err
 	}
+	if projectName, external := discoveredProjectName(projectID); external {
+		if _, findErr := s.discoveredProjectContainers(ctx, projectName); findErr != nil {
+			return findErr
+		}
+		return projectdetails.Logs(ctx, dockerHost, projectName, logsChan, opts)
+	}
 	proj, err := s.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil {
 		return err
@@ -5286,6 +5602,11 @@ func (s *ProjectService) GetProjectStatusCounts(ctx context.Context) (types.Proj
 	}
 	updates := s.CountProjectsWithPendingUpdates(ctx, containers, projectsList)
 	counts := listing.StatusCounts(projectRecords(projectsList), snapshot)
+	if allowedIDs == nil {
+		known := listing.KnownTrackedComposeProjects(projectRecords(projectsList), snapshot.ContainerIndex)
+		discovered := listing.DiscoveredRows(snapshot, known, IconCatalogForContext(ctx))
+		counts = listing.AddDiscoveredStatusCounts(counts, discovered)
+	}
 	return types.ProjectStatusCounts{
 		RunningProjects:  counts.RunningProjects,
 		StoppedProjects:  counts.StoppedProjects,
@@ -5390,6 +5711,9 @@ func (s *ProjectService) ListProjectReferences(ctx context.Context) ([]types.Pro
 }
 
 func (s *ProjectService) UpdateProjectTag(ctx context.Context, projectID string, tagUpdate ProjectTagUpdate, user types.Actor) ([]types.ProjectTag, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return nil, common.ErrProjectExternal
+	}
 	normalized, normalizedColor, err := tags.NormalizeUpdate(tagUpdate.Name, tagUpdate.Color, tagUpdate.Attached)
 	if err != nil {
 		return nil, err

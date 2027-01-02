@@ -31,7 +31,15 @@ type ActionDeps = {
 	isBulkLoading: BulkLoadingState;
 };
 
-type ProjectActionKind = 'start' | 'stop' | 'restart' | 'redeploy' | 'archive' | 'unarchive';
+type ProjectActionKind =
+	| 'start'
+	| 'stop'
+	| 'startExternal'
+	| 'stopExternal'
+	| 'restart'
+	| 'redeploy'
+	| 'archive'
+	| 'unarchive';
 
 type ProjectActionConfig = TableActionConfig<ActionStatus>;
 type BulkActionConfig = TableBulkActionConfig<keyof BulkLoadingState>;
@@ -68,6 +76,18 @@ const projectActionConfigs: Record<ProjectActionKind, ProjectActionConfig> = {
 		status: 'stopping',
 		run: (id, environmentId) => projectService.downProject(id, environmentId),
 		success: () => m.compose_down_success(),
+		failure: () => m.compose_stop_failed()
+	},
+	startExternal: {
+		status: 'starting',
+		run: (id, environmentId) => projectService.startProject(id, environmentId),
+		success: () => m.compose_start_success(),
+		failure: () => m.compose_start_failed()
+	},
+	stopExternal: {
+		status: 'stopping',
+		run: (id, environmentId) => projectService.stopProject(id, environmentId),
+		success: () => m.compose_stop_success(),
 		failure: () => m.compose_stop_failed()
 	},
 	restart: {

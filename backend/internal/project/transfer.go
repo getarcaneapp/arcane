@@ -53,6 +53,9 @@ func (e localTransferEnvironment) Availability(context.Context) transfer.Availab
 }
 
 func (e localTransferEnvironment) Project(ctx context.Context, projectID string) (types.Project, error) {
+	if _, external := discoveredProjectName(projectID); external {
+		return types.Project{}, common.ErrProjectExternal
+	}
 	return e.projects.GetProjectDetails(ctx, projectID, types.ProjectDetailsOptions{IncludeServiceConfigs: true})
 }
 

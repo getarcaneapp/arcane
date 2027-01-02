@@ -76,8 +76,8 @@ type (
 	ProjectActionInput struct {
 		EnvironmentID string   `path:"id" doc:"Environment ID"`
 		ProjectID     string   `path:"projectId" doc:"Project ID"`
-		Action        string   `query:"action" required:"true" enum:"down,restart,archive,unarchive,updateservices" doc:"Project action"`
-		Services      []string `query:"services,explode" doc:"Service names for restart or updateservices; empty targets all services"`
+		Action        string   `query:"action" required:"true" enum:"start,stop,down,restart,archive,unarchive,updateservices" doc:"Project action"`
+		Services      []string `query:"services,explode" doc:"Service names for start, stop, restart, or updateservices; empty targets all services"`
 	}
 
 	CreateProjectInput struct {
@@ -320,7 +320,7 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 	})
 	if err != nil {
 		switch {
-		case errors.Is(err, tags.ErrComposeTagReadOnly):
+		case errors.Is(err, tags.ErrComposeTagReadOnly), errors.Is(err, common.ErrProjectExternal):
 			return nil, huma.Error409Conflict(err.Error())
 		case errors.Is(err, sql.ErrNoRows):
 			return nil, huma.Error404NotFound("Project not found")
@@ -339,6 +339,9 @@ func (h *ProjectHandler) UpdateProjectTag(ctx context.Context, input *UpdateProj
 }
 
 func (h *ProjectHandler) projectActivityName(ctx context.Context, projectID string) string {
+	if name, ok := discoveredProjectName(projectID); ok {
+		return name
+	}
 	proj, err := h.projectService.GetProjectFromDatabaseByID(ctx, projectID)
 	if err != nil || proj.Name == "" {
 		return projectID
@@ -449,6 +452,36 @@ func (h *ProjectHandler) RunProjectAction(ctx context.Context, input *ProjectAct
 	}
 
 	cfg := map[string]projectActivityActionConfig{
+		"start": {
+			ActivityType:    types.ActivityTypeResourceAction,
+			Step:            "Starting project",
+			StartMessage:    "Project start requested",
+			WriterStep:      "Starting project",
+			SuccessComplete: "Project started",
+			SuccessMessage:  "Project started successfully",
+			Metadata:        database.JSON{"action": "start", "projectID": input.ProjectID},
+			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
+				return h.projectService.StartProject(runtimeCtx, projectID, input.Services, user)
+			},
+			Error: func(err error) error {
+				return projectServicesHTTPError("Failed to start project: ", err)
+			},
+		},
+		"stop": {
+			ActivityType:    types.ActivityTypeResourceAction,
+			Step:            "Stopping project",
+			StartMessage:    "Project stop requested",
+			WriterStep:      "Stopping project",
+			SuccessComplete: "Project stopped",
+			SuccessMessage:  "Project stopped successfully",
+			Metadata:        database.JSON{"action": "stop", "projectID": input.ProjectID},
+			Action: func(runtimeCtx context.Context, projectID string, user types.Actor) error {
+				return h.projectService.StopProject(runtimeCtx, projectID, input.Services, user)
+			},
+			Error: func(err error) error {
+				return projectServicesHTTPError("Failed to stop project: ", err)
+			},
+		},
 		"down": {
 			ActivityType:    types.ActivityTypeProjectDown,
 			Step:            "Stopping project",

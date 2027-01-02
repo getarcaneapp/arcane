@@ -397,10 +397,12 @@ func RegisterProjects(api huma.API, h *ProjectHandler) {
 		Method:      http.MethodPost,
 		Path:        "/agents/{id}/projects/{projectId}",
 		Summary:     "Run project action",
-		Description: "Bring down, restart, archive, unarchive, or update services of a Docker Compose project. Restart and updateservices accept an optional services list (empty targets all services).",
+		Description: "Start, stop, bring down, restart, archive, unarchive, or update services of a Docker Compose project. Start, stop, restart, and updateservices accept an optional services list (empty targets all services).",
 		Tags:        []string{"Projects"},
 		Security:    handlerutil.DefaultOperationSecurity(),
 	}, "action", map[string]string{
+		"start":          authz.PermProjectsDeploy,
+		"stop":           authz.PermProjectsDown,
 		"down":           authz.PermProjectsDown,
 		"restart":        authz.PermProjectsRestart,
 		"archive":        authz.PermProjectsArchive,
