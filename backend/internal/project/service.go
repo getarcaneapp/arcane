@@ -1389,7 +1389,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 	}
 	if updateServicesErr := s.composeCoordinator.UpdateServices(ctx, types.ComposeServiceUpdate{
 		Project: compProj, DockerHost: dockerHost, Services: options.Services, Dependents: dependents, StoppedDependents: stoppedDependents,
-		Images: s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), Progress: progressWriter,
+		Images: keepLocalImages(s.deployment.ImageOperations(&options.User, nil, options.PinnedImages), options.KeptImages), Progress: progressWriter,
 		AuthConfigs: authConfigs, WaitTimeout: timeouts.GetDuration(s.settingsService.GetSettingsConfig().DeployWaitTimeout.AsInt(), timeouts.DefaultDeployWait),
 		RestoreBeforeMutation: restoreStatus, KeepLocalImages: options.KeepLocalImages,
 		Recover: func(ctx context.Context) {
@@ -1500,6 +1500,20 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 	)
 
 	return nil
+}
+
+func keepLocalImages(operations types.ComposeImageOperations, kept map[string]bool) types.ComposeImageOperations {
+	return types.ComposeImageOperations{
+		Inspect: operations.Inspect,
+		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
+			if kept[refs.NormalizeImageUpdateRef(ref)] {
+				return nil
+			}
+			return operations.Pull(ctx, ref, progress)
+		},
+		Build:         operations.Build,
+		BuildProvider: operations.BuildProvider,
+	}
 }
 
 func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions, containers []mobyContainer.Summary) (map[string]bool, error) {
@@ -1613,19 +1627,13 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 		},
 		ResolveImages: func(ctx context.Context) (types.ComposeImageOperations, error) {
 			operations := s.deployment.ImageOperations(&user, nil, nil)
-			// Deployment pulls are recorded as system actions; builds retain the requesting actor.
-			pull := s.deployment.ImageOperations(nil, nil, nil).Pull
-			return types.ComposeImageOperations{
+			return keepLocalImages(types.ComposeImageOperations{
 				Inspect: operations.Inspect,
-				Pull: func(ctx context.Context, ref string, progress io.Writer) error {
-					if kept[refs.NormalizeImageUpdateRef(ref)] {
-						return nil
-					}
-					return pull(ctx, ref, progress)
-				},
+				// Deployment pulls are recorded as system actions; builds retain the requesting actor.
+				Pull:          s.deployment.ImageOperations(nil, nil, nil).Pull,
 				Build:         operations.Build,
 				BuildProvider: operations.BuildProvider,
-			}, nil
+			}, kept), nil
 		},
 		Recover: func(ctx context.Context) {
 			s.restoreRuntimeProjectStatus(ctx, projectID)
@@ -5043,8 +5051,12 @@ func (s *ProjectService) checkKeptImages(ctx context.Context, model *composeType
 		if !included || !kept[refs.NormalizeImageUpdateRef(service.Image)] {
 			continue
 		}
-		if imageID, err := s.imageService.LocalImageID(ctx, service.Image); err != nil || imageID != container.ImageID {
-			return common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s without installing its skipped version: %s no longer points to the image it runs", name, service.Image))
+		skipped, err := s.imageService.LocalImageSkipped(ctx, service.Image, container.ImageID)
+		if err != nil {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s on its current image: %w", name, err))
+		}
+		if skipped {
+			return common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s without installing its skipped version: the local %s is that version", name, service.Image))
 		}
 	}
 	return nil
