@@ -29,10 +29,12 @@ import (
 	dockerInternal "getarcane.dev/arcane/v3/internal/docker"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
 	"getarcane.dev/arcane/v3/internal/metrics/children/alerts"
+	"getarcane.dev/arcane/v3/internal/middleware"
 	notificationInternal "getarcane.dev/arcane/v3/internal/notification"
 	projectInternal "getarcane.dev/arcane/v3/internal/project"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	systemInternal "getarcane.dev/arcane/v3/internal/system"
+	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/types/v3"
 )
 
@@ -382,4 +384,134 @@ func (s *MetricsService) ProjectHistory(ctx context.Context, projectID string, r
 		points = append(points, resourcePoint(row))
 	}
 	return newHistory(window, s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory), points), nil
+}
+
+// ProjectBreakdown partitions the window-averaged host CPU and memory budget across tracked projects and untracked containers.
+func (s *MetricsService) ProjectBreakdown(ctx context.Context, r types.MetricsRange) (types.ProjectMetricsBreakdown, error) {
+	window := newHistoryWindow(time.Now(), r, s.SampleInterval(ctx))
+	fromUnix, toUnix := window.from.Unix(), window.to.Unix()
+
+	hostSummary, err := s.db.GetHostMetricsSummary(ctx, database.GetHostMetricsSummaryParams{
+		RangeStart: fromUnix,
+		RangeEnd:   toUnix,
+	})
+	if err != nil {
+		return types.ProjectMetricsBreakdown{}, fmt.Errorf("query host metrics summary: %w", err)
+	}
+
+	hostCPU := kit.FromPtr(hostSummary.CPUPercent)
+	hostMemUsed := kit.FromPtr(hostSummary.MemoryUsed)
+	hostMemTotal := kit.FromPtr(hostSummary.MemoryTotal)
+
+	//exhaustruct:enforce
+	result := types.ProjectMetricsBreakdown{
+		From:                  window.from.UTC(),
+		To:                    window.to.UTC(),
+		Untracked:             nil,
+		Projects:              []types.ProjectMetricsBreakdownItem{},
+		HostCPUPercent:        hostCPU,
+		HostMemoryUsedBytes:   uint64(hostMemUsed),
+		HostMemoryTotalBytes:  uint64(hostMemTotal),
+		HostMemoryPercent:     types.UsagePercent(hostMemUsed, hostMemTotal),
+		SampleIntervalSeconds: int(window.sampleInterval.Seconds()),
+		Enabled:               s.settingsService.IsFeatureEnabled(ctx, types.FeatureMetricsHistory),
+	}
+
+	allowedIDs := middleware.AllowedProjectIDs(ctx, types.LocalDockerEnvironmentID, authz.PermProjectsList)
+	if allowedIDs != nil && len(allowedIDs) == 0 {
+		return result, nil
+	}
+
+	containerTicks, err := s.db.CountContainerMetricTicks(ctx, database.CountContainerMetricTicksParams{
+		RangeStart: fromUnix,
+		RangeEnd:   toUnix,
+	})
+	if err != nil {
+		return types.ProjectMetricsBreakdown{}, fmt.Errorf("count container metric ticks: %w", err)
+	}
+
+	rows, err := s.db.ListProjectMetricsBreakdown(ctx, database.ListProjectMetricsBreakdownParams{
+		RangeStart: fromUnix,
+		RangeEnd:   toUnix,
+	})
+	if err != nil {
+		return types.ProjectMetricsBreakdown{}, fmt.Errorf("query project metrics breakdown: %w", err)
+	}
+	if len(rows) == 0 {
+		return result, nil
+	}
+
+	refs, err := s.projectService.ListProjectReferences(ctx)
+	if err != nil {
+		return types.ProjectMetricsBreakdown{}, fmt.Errorf("list project references for metrics breakdown: %w", err)
+	}
+	namesByID := make(map[string]string, len(refs))
+	for _, ref := range refs {
+		namesByID[ref.ID] = ref.Name
+	}
+
+	denom := float64(max(hostSummary.SampleCount, containerTicks, 1))
+	projects := make([]types.ProjectMetricsBreakdownItem, 0, len(rows))
+	var untrackedCPU, untrackedPeakCPU, untrackedMem, untrackedPeakMem float64
+	var untrackedContainers int
+	var hasUntracked bool
+
+	for _, row := range rows {
+		totalCPU := kit.FromPtr(row.TotalCPUPercent)
+		peakCPU := kit.FromPtr(row.PeakCPUPercent)
+		totalMem := kit.FromPtr(row.TotalMemoryUsed)
+		peakMem := kit.FromPtr(row.PeakMemoryUsed)
+		if row.ProjectID != "" {
+			if name, ok := namesByID[row.ProjectID]; ok {
+				if allowedIDs != nil && !slices.Contains(allowedIDs, row.ProjectID) {
+					continue
+				}
+				avgMem := totalMem / denom
+				//exhaustruct:enforce
+				projects = append(projects, types.ProjectMetricsBreakdownItem{
+					ProjectID:           row.ProjectID,
+					ProjectName:         name,
+					CPUPercent:          totalCPU / denom,
+					PeakCPUPercent:      peakCPU,
+					MemoryUsedBytes:     uint64(avgMem),
+					PeakMemoryUsedBytes: uint64(peakMem),
+					MemoryPercent:       types.UsagePercent(avgMem, hostMemTotal),
+					Containers:          int(row.Containers),
+				})
+				continue
+			}
+		}
+		if allowedIDs == nil {
+			hasUntracked = true
+			untrackedCPU += totalCPU
+			untrackedPeakCPU = min(100, untrackedPeakCPU+peakCPU)
+			untrackedMem += totalMem
+			untrackedPeakMem += peakMem
+			untrackedContainers += int(row.Containers)
+		}
+	}
+
+	slices.SortFunc(projects, func(a, b types.ProjectMetricsBreakdownItem) int {
+		return cmp.Or(
+			cmp.Compare(b.MemoryUsedBytes, a.MemoryUsedBytes),
+			cmp.Compare(b.CPUPercent, a.CPUPercent),
+			cmp.Compare(strings.ToLower(a.ProjectName), strings.ToLower(b.ProjectName)),
+		)
+	})
+	result.Projects = projects
+
+	if hasUntracked {
+		avgUntrackedMem := untrackedMem / denom
+		//exhaustruct:enforce
+		result.Untracked = &types.UntrackedMetricsUsage{
+			CPUPercent:          untrackedCPU / denom,
+			PeakCPUPercent:      untrackedPeakCPU,
+			MemoryUsedBytes:     uint64(avgUntrackedMem),
+			PeakMemoryUsedBytes: uint64(untrackedPeakMem),
+			MemoryPercent:       types.UsagePercent(avgUntrackedMem, hostMemTotal),
+			Containers:          untrackedContainers,
+		}
+	}
+
+	return result, nil
 }

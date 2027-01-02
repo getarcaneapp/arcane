@@ -572,6 +572,10 @@ func SystemMetrics(envID string) string {
 	return pathf("/api/agents/%s/metrics/host", envID)
 }
 
+func ProjectMetricsBreakdown(envID string) string {
+	return pathf("/api/agents/%s/metrics/projects", envID)
+}
+
 func SystemStatsStream(envID string) string {
 	return pathf("/api/agents/%s/ws/system/stats", envID)
 }

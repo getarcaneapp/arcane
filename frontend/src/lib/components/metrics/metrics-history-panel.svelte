@@ -35,6 +35,7 @@
 		projectMetricsQuery
 	} from '#lib/query/metrics.js';
 	import { extractApiErrorMessage } from '#lib/utils/api.js';
+	import { hasPermission } from '#lib/utils/auth.js';
 	import {
 		bytes,
 		formatDate,
@@ -42,6 +43,8 @@
 		formatTime,
 		instantEpochMilliseconds
 	} from '#lib/utils/formatting.js';
+
+	import ProjectMetricsBreakdown from './project-metrics-breakdown.svelte';
 
 	type Target = { kind: 'host' } | { kind: 'container'; containerId: string } | { kind: 'project'; projectId: string };
 
@@ -405,5 +408,8 @@
 				</div>
 			{/each}
 		</div>
+		{#if target.kind === 'host' && hasPermission('projects:list', environmentId)}
+			<ProjectMetricsBreakdown {environmentId} {range} />
+		{/if}
 	{/if}
 </section>

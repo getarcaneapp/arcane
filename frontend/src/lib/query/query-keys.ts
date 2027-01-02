@@ -234,7 +234,9 @@ export const queryKeys = {
 		environmentVersions: (scope: string) => ['environment-versions', scope] as const,
 		dockerInfo: (environmentId: string) => ['system', environmentId, 'docker-info'] as const,
 		hostMetrics: (environmentId: string, range: GetHostMetricsRange) =>
-			['system', environmentId, 'host-metrics', range] as const
+			['system', environmentId, 'host-metrics', range] as const,
+		projectMetricsBreakdown: (environmentId: string, range: GetHostMetricsRange) =>
+			['system', environmentId, 'project-metrics-breakdown', range] as const
 	},
 	containers: {
 		all: ['containers'] as const,

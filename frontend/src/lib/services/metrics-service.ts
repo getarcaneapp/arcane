@@ -1,4 +1,9 @@
-import type { GetHostMetricsRange, HostMetricsHistory, MetricsHistoryResourceMetricPoint } from '@getarcaneapp/types';
+import type {
+	GetHostMetricsRange,
+	HostMetricsHistory,
+	MetricsHistoryResourceMetricPoint,
+	ProjectMetricsBreakdown
+} from '@getarcaneapp/types';
 
 import BaseAPIService, { type APIRequestConfig } from './api-service';
 
@@ -14,6 +19,14 @@ class MetricsService extends BaseAPIService {
 		config?: APIRequestConfig
 	): Promise<HostMetricsHistory> {
 		return this.getHistory(`/agents/${environmentId}/metrics/host`, range, config);
+	}
+
+	getProjectMetricsBreakdown(
+		environmentId: string,
+		range: GetHostMetricsRange,
+		config?: APIRequestConfig
+	): Promise<ProjectMetricsBreakdown> {
+		return this.getHistory(`/agents/${environmentId}/metrics/projects`, range, config);
 	}
 
 	getContainerMetrics(

@@ -52,3 +52,7 @@ func (h *MetricsHandler) GetContainerMetrics(ctx context.Context, input *Contain
 func (h *MetricsHandler) GetProjectMetrics(ctx context.Context, input *ProjectMetricsInput) (*handlerutil.Out[types.MetricsHistory[types.ResourceMetricPoint]], error) {
 	return historyOut(h.service.ProjectHistory(ctx, input.ProjectID, input.Range))
 }
+
+func (h *MetricsHandler) GetProjectMetricsBreakdown(ctx context.Context, input *HostMetricsInput) (*handlerutil.Out[types.ProjectMetricsBreakdown], error) {
+	return historyOut(h.service.ProjectBreakdown(ctx, input.Range))
+}
