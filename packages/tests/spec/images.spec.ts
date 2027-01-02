@@ -981,6 +981,66 @@ test.describe('Update checks', () => {
 		});
 	});
 
+	test.describe('Image Update UI - Skip Version', () => {
+		test(
+			'should skip a version, keep it skipped after a check, and undo it',
+			{ timeout: 120_000 },
+			async ({ page, registerCleanup }) => {
+				const repository = 'public.ecr.aws/docker/library/busybox';
+				const reference = `${repository}:stable-musl`;
+				const pull = await page.request.post('/api/agents/0/images/pull', {
+					data: { imageName: `${repository}:1.36.1` }
+				});
+				expect(pull.ok(), 'Pull outdated image').toBe(true);
+				await pull.body();
+				const images = await readList<{ id: string; repoTags: string[] }>(
+					await page.request.get('/api/agents/0/images', { params: { search: `${repository}:1.36.1` } }),
+					'Find outdated image'
+				);
+				const image = images.data.find(({ repoTags }) => repoTags?.includes(`${repository}:1.36.1`));
+				if (!image) throw new Error('Outdated image must be present');
+				const tagged = await page.request.post(`/api/agents/0/images/${image.id}/tag`, {
+					data: { repository, tag: 'stable-musl' }
+				});
+				expect(tagged.ok(), 'Tag outdated image').toBe(true);
+				registerCleanup(async () => {
+					await page.request.delete(`/api/agents/0/images/${image.id}/tag`, { params: { reference } });
+				});
+				const checkUpdates = async () => {
+					const checked = await page.request.post(ROUTES.apiImageUpdatesCheck, {
+						params: { action: 'batch' },
+						data: { imageRefs: [reference] }
+					});
+					return (await readApiData<Record<string, ImageUpdateInfo>>(checked, 'Check outdated image'))[reference];
+				};
+				expect(await checkUpdates()).toMatchObject({ hasUpdate: true });
+
+				await navigateToImages(page);
+				await page.getByPlaceholder('Search…').first().fill(image.id);
+				await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
+				const trigger = page
+					.getByRole('row')
+					.filter({ has: page.locator(`a[href^="/images/${image.id}?"]`) })
+					.getByTestId('image-update-trigger');
+				await expect(trigger).toHaveText(/Update$/);
+
+				const skipCard = await openImageUpdateCard(page, trigger);
+				await skipCard.getByRole('button', { name: 'Skip this version', exact: true }).click();
+				await expect(trigger).toHaveText('Skipped');
+				expect(await checkUpdates()).toMatchObject({ hasUpdate: false, skipped: true });
+				await page.reload();
+				await page.getByPlaceholder('Search…').first().fill(image.id);
+				await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
+				await expect(trigger).toHaveText('Skipped');
+
+				const undoCard = await openImageUpdateCard(page, trigger);
+				await undoCard.getByRole('button', { name: 'Stop skipping this version', exact: true }).click();
+				await expect(trigger).toHaveText(/Update$/);
+				expect(await checkUpdates()).toMatchObject({ hasUpdate: true });
+			}
+		);
+	});
+
 	test.describe('Image Update API Endpoints', () => {
 		test('should get update summary via API', async ({ page }) => {
 			const res = await page.request.get(ROUTES.apiImageUpdatesSummary);

@@ -142,7 +142,7 @@
 		if (!checkInfo) return propInfo ?? errorFromCheck;
 		if (!propInfo) return checkInfo;
 
-		return getCheckTimeValue(propInfo) > getCheckTimeValue(checkInfo) ? propInfo : checkInfo;
+		return getCheckTimeValue(propInfo) >= getCheckTimeValue(checkInfo) ? propInfo : checkInfo;
 	});
 
 	const effectiveUpdateInfo = $derived.by((): ImageUpdateResponse | undefined => {

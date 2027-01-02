@@ -90,7 +90,7 @@ func ParseUpdateLookup(imageRef string) (originalRef, tag string, repositoryCand
 
 	repositoryCandidates = make(map[string]struct{})
 	for _, candidate := range []string{
-		repositoryPath,
+		kit.Ternary(registryHost == "docker.io", repositoryPath, ""),
 		familiarRepository,
 		fmt.Sprintf("%s/%s", registryHost, repositoryPath),
 	} {

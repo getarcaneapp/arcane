@@ -1140,7 +1140,12 @@ func lockImageUpdates(ctx context.Context, tx *database.Queries, ids ...string) 
 
 func (s *ImageUpdateService) inSaveTx(ctx context.Context, save func(*database.Queries) error) error {
 	for attempt := 1; ; attempt++ {
-		err := s.db.InTx(ctx, save)
+		err := s.db.InTx(ctx, func(tx *database.Queries) error {
+			if lockErr := s.ShareSkips(ctx, tx); lockErr != nil {
+				return lockErr
+			}
+			return save(tx)
+		})
 		if errors.Is(err, errImageUpdateCreated) && attempt < imageUpdateSaveAttempts {
 			continue
 		}
@@ -1199,7 +1204,7 @@ func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[str
 		Repository: target.Repository,
 		Tag:        target.Tag,
 		HasUpdate:  result.HasUpdate || strings.TrimSpace(result.Error) != "" && carried.HasUpdate,
-		UpdateType: result.UpdateType,
+		UpdateType: cmp.Or(result.UpdateType, carried.UpdateType),
 		CurrentVersion: cmp.Or(
 			result.CurrentVersion,
 			carried.CurrentVersion,
@@ -1427,16 +1432,28 @@ func (s *ImageUpdateService) MarkImageRefBlocked(ctx context.Context, imageRef s
 	return nil
 }
 
+func (s *ImageUpdateService) ShareSkips(ctx context.Context, tx *database.Queries) error {
+	if s.db.Provider != "postgres" {
+		return nil
+	}
+	if err := tx.ShareImageUpdateSkips(ctx); err != nil {
+		return fmt.Errorf("lock skipped image updates: %w", err)
+	}
+	return nil
+}
+
 func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.ImageUpdateSkipRequest) error {
 	_, tag, repositoryCandidates, ok := imageref.ParseUpdateLookup(request.ImageRef)
 	if !ok {
 		return common.Classify(common.ErrValidation, fmt.Errorf("invalid image reference %q", request.ImageRef))
 	}
 	imageRef := refs.NormalizeImageUpdateRef(request.ImageRef)
-	repositories := slices.DeleteFunc(slices.Collect(maps.Keys(repositoryCandidates)), func(repository string) bool {
-		return refs.NormalizeImageUpdateRef(repository+":"+tag) != imageRef
-	})
-	return s.inSaveTx(ctx, func(tx *database.Queries) error {
+	if err := s.db.InTx(ctx, func(tx *database.Queries) error {
+		if s.db.Provider == "postgres" {
+			if err := tx.LockImageUpdateSkips(ctx); err != nil {
+				return fmt.Errorf("lock skipped image updates: %w", err)
+			}
+		}
 		if request.Skipped {
 			if err := tx.SkipImageUpdate(ctx, database.SkipImageUpdateParams{ImageRef: imageRef, Target: request.Target}); err != nil {
 				return fmt.Errorf("skip image update: %w", err)
@@ -1446,9 +1463,9 @@ func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.
 		}
 		changed, err := tx.SetImageUpdatesSkipped(ctx, database.SetImageUpdatesSkippedParams{
 			Skipped:      request.Skipped,
-			Repositories: repositories,
+			Repositories: slices.Collect(maps.Keys(repositoryCandidates)),
 			Tag:          tag,
-			Target:       request.Target,
+			Target:       &request.Target,
 			UpdatedAt:    new(time.Now().UTC()),
 		})
 		if err != nil {
@@ -1458,7 +1475,11 @@ func (s *ImageUpdateService) SkipImageUpdate(ctx context.Context, request types.
 			return common.Classify(common.ErrNotFound, fmt.Errorf("%s is not the latest update of %s; check for updates again", request.Target, request.ImageRef))
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	s.publishImageUpdateChange(ctx)
+	return nil
 }
 
 func (s *ImageUpdateService) StoredUpdateByImageID(ctx context.Context, imageID string) (*database.ImageUpdate, bool, error) {

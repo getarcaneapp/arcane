@@ -87,6 +87,15 @@ UPDATE image_updates SET notification_sent = TRUE, updated_at = @updated_at
 WHERE id IN (SELECT key FROM json_each(sqlc.narg('ids')))
   AND id || ' ' || COALESCE(latest_digest, '') || CASE WHEN update_type = 'digest' THEN '' ELSE ' ' || COALESCE(latest_version, '') END IN (SELECT key FROM json_each(sqlc.narg('targets')));
 
+-- name: LockImageUpdateSkips :exec
+SELECT pg_advisory_xact_lock(hashtext('image_updates.skipped'));
+
+-- name: ShareImageUpdateSkips :exec
+SELECT pg_advisory_xact_lock_shared(hashtext('image_updates.skipped'));
+
+-- name: ListSkippedProjectUpdates :many
+SELECT id FROM image_updates WHERE skipped = TRUE AND project_id <> '';
+
 -- name: IsImageUpdateSkipped :one
 SELECT EXISTS (SELECT 1 FROM skipped_image_updates WHERE image_ref = @image_ref AND target = @target);
 
@@ -97,9 +106,12 @@ INSERT INTO skipped_image_updates (image_ref, target) VALUES (@image_ref, @targe
 DELETE FROM skipped_image_updates WHERE image_ref = @image_ref AND target = @target;
 
 -- name: SetImageUpdatesSkipped :execrows
-UPDATE image_updates SET has_update = NOT CAST(@skipped AS BOOLEAN), skipped = CAST(@skipped AS BOOLEAN), updated_at = @updated_at
-WHERE (has_update = TRUE OR skipped = TRUE) AND tag = @tag AND repository IN (SELECT key FROM json_each(sqlc.narg('repositories')))
-  AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = @target;
+UPDATE image_updates SET has_update = NOT CAST(@skipped AS BOOLEAN), skipped = CAST(@skipped AS BOOLEAN), updated_at = @updated_at,
+  latest_digest = CASE WHEN update_type = 'digest' THEN @target ELSE latest_digest END
+WHERE (has_update = TRUE OR skipped = TRUE) AND image_updates.tag = @tag AND image_updates.repository IN (SELECT key FROM json_each(sqlc.narg('repositories')))
+  AND (CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = @target
+    OR update_type = 'digest' AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = 'digest' AND newer.latest_digest = @target
+      AND newer.tag = @tag AND newer.repository IN (SELECT key FROM json_each(sqlc.narg('repositories'))) AND newer.check_time > image_updates.check_time));
 
 -- name: BlockImageUpdates :exec
 UPDATE image_updates SET blocked_reason = @blocked_reason, blocked_policy = @blocked_policy, updated_at = @updated_at

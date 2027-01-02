@@ -1093,6 +1093,33 @@ func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) (
 	return items, nil
 }
 
+const listSkippedProjectUpdates = `-- name: ListSkippedProjectUpdates :many
+SELECT id FROM image_updates WHERE skipped = TRUE AND project_id <> ''
+`
+
+func (q *Queries) ListSkippedProjectUpdates(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSkippedProjectUpdates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnnotifiedImageUpdates = `-- name: ListUnnotifiedImageUpdates :many
 SELECT id, repository, tag, has_update, update_type, current_version, latest_version, current_digest, latest_digest, check_time, response_time_ms, last_error, created_at, updated_at, auth_method, auth_username, auth_registry, used_credential, notification_sent, container_id, image_id, project_id, service_name, policy_key, latest_seen_at, current_created, latest_created, blocked_reason, blocked_policy, skipped FROM image_updates WHERE has_update = TRUE AND notification_sent = FALSE AND project_id = ''
 `
@@ -1149,6 +1176,15 @@ func (q *Queries) ListUnnotifiedImageUpdates(ctx context.Context) ([]ImageUpdate
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockImageUpdateSkips = `-- name: LockImageUpdateSkips :exec
+SELECT pg_advisory_xact_lock(hashtext('image_updates.skipped'))
+`
+
+func (q *Queries) LockImageUpdateSkips(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, lockImageUpdateSkips)
+	return err
 }
 
 const lockImageUpdates = `-- name: LockImageUpdates :many
@@ -1302,26 +1338,29 @@ func (q *Queries) SetImageUpdatesNotified(ctx context.Context, arg SetImageUpdat
 }
 
 const setImageUpdatesSkipped = `-- name: SetImageUpdatesSkipped :execrows
-UPDATE image_updates SET has_update = NOT CAST($1 AS BOOLEAN), skipped = CAST($1 AS BOOLEAN), updated_at = $2
-WHERE (has_update = TRUE OR skipped = TRUE) AND tag = $3 AND repository IN (SELECT key FROM json_each($4))
-  AND CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = $5
+UPDATE image_updates SET has_update = NOT CAST($1 AS BOOLEAN), skipped = CAST($1 AS BOOLEAN), updated_at = $2,
+  latest_digest = CASE WHEN update_type = 'digest' THEN $3 ELSE latest_digest END
+WHERE (has_update = TRUE OR skipped = TRUE) AND image_updates.tag = $4 AND image_updates.repository IN (SELECT key FROM json_each($5))
+  AND (CASE WHEN update_type = 'digest' THEN latest_digest ELSE latest_version END = $3
+    OR update_type = 'digest' AND EXISTS (SELECT 1 FROM image_updates AS newer WHERE newer.update_type = 'digest' AND newer.latest_digest = $3
+      AND newer.tag = $4 AND newer.repository IN (SELECT key FROM json_each($5)) AND newer.check_time > image_updates.check_time))
 `
 
 type SetImageUpdatesSkippedParams struct {
 	Skipped      bool
 	UpdatedAt    *time.Time
+	Target       *string
 	Tag          string
 	Repositories IDs
-	Target       string
 }
 
 func (q *Queries) SetImageUpdatesSkipped(ctx context.Context, arg SetImageUpdatesSkippedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setImageUpdatesSkipped,
 		arg.Skipped,
 		arg.UpdatedAt,
+		arg.Target,
 		arg.Tag,
 		arg.Repositories,
-		arg.Target,
 	)
 	if err != nil {
 		return 0, err
@@ -1386,6 +1425,15 @@ func (q *Queries) SetProjectSourceCheck(ctx context.Context, arg SetProjectSourc
 		arg.PolicyKey,
 		arg.CheckedTime,
 	)
+	return err
+}
+
+const shareImageUpdateSkips = `-- name: ShareImageUpdateSkips :exec
+SELECT pg_advisory_xact_lock_shared(hashtext('image_updates.skipped'))
+`
+
+func (q *Queries) ShareImageUpdateSkips(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, shareImageUpdateSkips)
 	return err
 }
 

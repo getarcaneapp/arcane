@@ -174,6 +174,7 @@ const (
 	// engineExcludedReason is the skip reason the updater engine reports for ExcludedContainers.
 	// It mirrors containerEligibility in kit.getarcane.app/updater; recheck it on kit upgrades.
 	engineExcludedReason = "container excluded by settings"
+	skippedVersionReason = "this version is skipped"
 )
 
 var (
@@ -573,6 +574,14 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	if listErr != nil {
 		return nil, nil, nil, nil, fmt.Errorf("list containers: %w", listErr)
 	}
+	updates, updatesErr := s.deps.ImagePuller.GetUpdateInfoByContainers(ctx, containers)
+	if updatesErr != nil {
+		return nil, nil, nil, nil, updatesErr
+	}
+	skippedChecks, skippedErr := s.deps.DB.ListSkippedProjectUpdates(ctx)
+	if skippedErr != nil {
+		return nil, nil, nil, nil, fmt.Errorf("query skipped project updates: %w", skippedErr)
+	}
 	matches := func(summary mobyContainer.Summary) bool {
 		return docker.ComposeServiceLabel(summary.Labels) != "" && wanted[strings.ToLower(strings.TrimSpace(docker.ComposeProjectLabel(summary.Labels)))]
 	}
@@ -599,6 +608,10 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 			localServices[projectKey+"/"+docker.ComposeServiceLabel(summary.Labels)],
 		)
 		running[summary.ID] = summary.State == mobyContainer.StateRunning
+		info := kit.FromPtr(updates[summary.ID])
+		if !running[summary.ID] && !options.ForceUpdate && !info.HasUpdate && (info.Skipped || slices.Contains(skippedChecks, checkRecords[summary.ID])) {
+			skips[summary.ID] = cmp.Or(skips[summary.ID], skippedVersionReason)
+		}
 	}
 	return matched, skips, checkRecords, running, nil
 }
@@ -1407,6 +1420,32 @@ func (s *UpdaterService) PendingImageUpdates(ctx context.Context) ([]updater.Ima
 	return admitted, nil
 }
 
+func (s *UpdaterService) withoutSkippedUpdates(ctx context.Context, records []updater.ImageUpdateRecord) ([]updater.ImageUpdateRecord, error) {
+	wanted := make([]updater.ImageUpdateRecord, 0, len(records))
+	for _, record := range records {
+		skipped, err := s.deps.DB.IsImageUpdateSkipped(ctx, database.IsImageUpdateSkippedParams{
+			ImageRef: refs.NormalizeImageUpdateRef(record.ImageRef()),
+			Target:   kit.FromPtr(kit.Ternary(record.UpdateType == updater.UpdateTypeDigest, record.LatestDigest, record.LatestVersion)),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("query skipped image updates: %w", err)
+		}
+		if !skipped {
+			wanted = append(wanted, record)
+			continue
+		}
+		if progressErr := jobcontext.Progress(ctx, types.TargetOutcome{
+			ID:           record.ContainerID,
+			ResourceType: "container",
+			Status:       types.RunStatusSkipped,
+			Message:      skippedVersionReason,
+		}); progressErr != nil {
+			return nil, progressErr
+		}
+	}
+	return wanted, nil
+}
+
 func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater.ImageUpdateRecord, error) {
 	scoped, isScoped := ctx.Value(scopedPendingKey{}).(map[string]string)
 	outOfScope := func(record updater.ImageUpdateRecord) bool {
@@ -1414,7 +1453,7 @@ func (s *UpdaterService) loadPendingImageUpdates(ctx context.Context) ([]updater
 		return isScoped && !inScope
 	}
 	if records, ok := s.recovery.FrozenRecords(ctx); ok {
-		return slices.DeleteFunc(records, outOfScope), nil
+		return s.withoutSkippedUpdates(ctx, slices.DeleteFunc(records, outOfScope))
 	}
 	records, err := s.deps.DB.ListPendingImageUpdates(ctx)
 	if err != nil {
@@ -2509,6 +2548,9 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 		}
 		if lockErr != nil {
 			return fmt.Errorf("failed to get project %s: %w", projectID, lockErr)
+		}
+		if skipLockErr := s.deps.ImageUpdates.ShareSkips(ctx, tx); skipLockErr != nil {
+			return skipLockErr
 		}
 		pending, findPendingErr := tx.ListPendingProjectUpdates(ctx, projectID)
 		if findPendingErr != nil {

@@ -1594,7 +1594,7 @@ func buildUpdateMap(records []database.ImageUpdate) map[string]database.ImageUpd
 		}
 		if !existing.HasUpdate {
 			// A clean digest check must not hide a tag candidate or a failed tag lookup.
-			if record.Skipped || record.IsTagUpdate() && (record.HasUpdate || kit.FromPtr(record.LastError) != "") {
+			if record.HasUpdate || record.Skipped || record.IsTagUpdate() && kit.FromPtr(record.LastError) != "" {
 				updateMap[record.ImageID] = record
 				continue
 			}
