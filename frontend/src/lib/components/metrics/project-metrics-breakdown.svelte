@@ -13,7 +13,6 @@
 		ArrowsUpDownIcon,
 		CpuIcon,
 		MemoryStickIcon,
-		ProjectsIcon,
 		UpdateIcon
 	} from '#lib/icons/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -264,10 +263,10 @@
 )}
 	<div class="space-y-2.5">
 		<div class="flex items-baseline justify-between gap-3">
-			<h4 class="flex items-center gap-2 text-sm font-medium">
+			<h3 class="flex items-center gap-2 text-sm font-medium">
 				<Icon class="size-4 text-muted-foreground" />
 				{title}
-			</h4>
+			</h3>
 			<span class="text-xs text-muted-foreground tabular-nums">{summary}</span>
 		</div>
 
@@ -323,15 +322,7 @@
 	</div>
 {/snippet}
 
-<section class="space-y-4 border-t border-border/60 pt-6">
-	<div class="space-y-0.5">
-		<h3 class="flex items-center gap-2 text-sm font-medium">
-			<ProjectsIcon class="size-4 text-muted-foreground" />
-			{m.metrics_projects_budget_title()}
-		</h3>
-		<p class="text-xs text-muted-foreground">{m.metrics_projects_budget_description()}</p>
-	</div>
-
+<section aria-label={m.metrics_projects_budget_title()} class="space-y-4 border-t border-border/60 pt-6">
 	{#if agentOutdated}
 		<Alert.Root variant="warning-subtle" size="sm" icon={UpdateIcon}>
 			<Alert.Description>{m.metrics_projects_agent_outdated()}</Alert.Description>

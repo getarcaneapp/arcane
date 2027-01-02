@@ -5701,7 +5701,6 @@
   "layers_already_present": "{count} layers already on this host",
   "show_all_agents": "Show all agents",
   "metrics_projects_budget_title": "Project Resource Usage",
-  "metrics_projects_budget_description": "Average share of this agent's CPU and memory budget over the selected range.",
   "metrics_projects_cpu_budget": "CPU Budget",
   "metrics_projects_memory_budget": "Memory Budget",
   "metrics_projects_other_projects": "Other projects",
