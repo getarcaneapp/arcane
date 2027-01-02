@@ -20,7 +20,6 @@
 	import { projectService } from '#lib/services/project-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
-	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';
 	import {
 		acrossEnvironmentsNote,
@@ -32,7 +31,6 @@
 		withFailedEnvironments
 	} from '#lib/utils/environments.js';
 	import { ResourceListPageState, scopedQueryOptions } from '#lib/utils/resource-list-page.svelte.js';
-	import { applyScopedUpdate, throwOnUpdateFailure } from '#lib/utils/update-actions.js';
 
 	import ProjectsTable from './components/projects-table.svelte';
 
@@ -123,22 +121,15 @@
 
 		const results = await Promise.allSettled(
 			projectsToUpdate.map(async (proj) => {
-				const services = Object.values(proj.updateInfo?.serviceUpdates ?? {}).map((service) => service.updateInfo);
-				if ([...services, ...Object.values(proj.updateInfo?.updateInfoByRef ?? {})].some((info) => info?.skipped)) {
-					throwOnUpdateFailure(await applyScopedUpdate('project', proj.id, requestedEnvId));
-					return proj.name;
-				}
 				// pullPolicy always already pulls fresh images.
-				await projectService.deployProject(proj.id, 'up', { pullPolicy: 'always' }, requestedEnvId);
+				await projectService.updateProjectImages(proj.id, requestedEnvId);
 				return proj.name;
 			})
 		);
 		const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 		if (failed.length > 0) {
 			const succeeded = results.length - failed.length;
-			throw new Error(
-				`${failed.length} project(s) failed to update (${succeeded} succeeded): ${extractApiErrorMessage(failed[0]?.reason)}`
-			);
+			throw new Error(`${failed.length} project(s) failed to update (${succeeded} succeeded)`);
 		}
 
 		return { updated: results.length, activityId: extractActivityId(imageCheckResults) };

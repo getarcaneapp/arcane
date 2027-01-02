@@ -349,6 +349,7 @@ type (
 		RemoveOrphans bool   `json:"removeOrphans,omitempty"`
 
 		RecreateVolumes bool `json:"recreateVolumes,omitempty"`
+		KeepSkipped     bool `json:"-"`
 	}
 
 	ProjectRuntimeService struct {

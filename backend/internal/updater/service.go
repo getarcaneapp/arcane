@@ -518,22 +518,8 @@ func (s *UpdaterService) recordContainerIDs(ctx context.Context, records []updat
 	return kit.Unique(kit.TrimNonEmpty(slices.Concat(containerIDs, imageContainerIDs))), nil
 }
 
-func (s *UpdaterService) skippedImageRefs(ctx context.Context) (map[string]bool, error) {
-	records, err := s.deps.DB.ListPendingAndSkippedImages(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("query skipped image updates: %w", err)
-	}
-	skipped := make(map[string]bool, len(records))
-	for _, record := range records {
-		ref := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
-		previous, seen := skipped[ref]
-		skipped[ref] = record.Skipped && (previous || !seen)
-	}
-	return skipped, nil
-}
-
 func (s *UpdaterService) keptImageRefs(ctx context.Context) (map[string]bool, error) {
-	kept, err := s.skippedImageRefs(ctx)
+	kept, err := imageupdateInternal.SkippedImageRefs(ctx, s.deps.DB.Queries, false)
 	if err != nil {
 		return nil, err
 	}
@@ -612,7 +598,7 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	if listErr != nil {
 		return nil, nil, nil, nil, fmt.Errorf("list containers: %w", listErr)
 	}
-	skippedRefs, skippedErr := s.skippedImageRefs(ctx)
+	skippedRefs, skippedErr := imageupdateInternal.SkippedImageRefs(ctx, s.deps.DB.Queries, true)
 	if skippedErr != nil {
 		return nil, nil, nil, nil, skippedErr
 	}

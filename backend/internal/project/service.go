@@ -1502,6 +1502,23 @@ func (s *ProjectService) UnarchiveProject(ctx context.Context, projectID string,
 	return nil
 }
 
+func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTypes.Project, options *types.ProjectDeployOptions) error {
+	if !kit.FromPtr(options).KeepSkipped {
+		return nil
+	}
+	skipped, err := imageupdateInternal.SkippedImageRefs(ctx, s.db.Queries, false)
+	if err != nil {
+		return err
+	}
+	for name, svc := range model.Services {
+		if skipped[refs.NormalizeImageUpdateRef(svc.Image)] {
+			svc.PullPolicy = composeTypes.PullPolicyMissing
+			model.Services[name] = svc
+		}
+	}
+	return nil
+}
+
 func (s *ProjectService) DeployProject(ctx context.Context, projectID string, user types.Actor, options *types.ProjectDeployOptions) error {
 	unlock, err := s.LockProject(ctx, "deploy project", projectID)
 	if err != nil {
@@ -1586,6 +1603,9 @@ func (s *ProjectService) deployProject(ctx context.Context, projectID string, us
 			}
 			if orphanErr := s.refuseOrphanRemoval(ctx, projectFromDb, model, options); orphanErr != nil {
 				return nil, orphanErr
+			}
+			if keepErr := s.keepSkippedImages(ctx, model, options); keepErr != nil {
+				return nil, keepErr
 			}
 			closeSuppression = s.eventService.Correlation.BeginComposeWindow(model.Name)
 			return model, nil
@@ -4969,8 +4989,21 @@ func (s *ProjectService) checkUpdateScope(ctx context.Context, projectID string,
 		return nil, err
 	}
 	containers, err := s.deploymentContainers(ctx, types.ProjectRecord{Name: model.Name}, scope.Services)
-	if err != nil || options.PatchTargets == nil {
+	if err != nil {
 		return containers, err
+	}
+	for _, container := range containers {
+		name := docker.ComposeServiceLabel(container.Labels)
+		service, included := scope.Services[name]
+		if !included || !options.KeptImages[refs.NormalizeImageUpdateRef(service.Image)] {
+			continue
+		}
+		if imageID, imageErr := s.imageService.LocalImageID(ctx, service.Image); imageErr != nil || imageID != container.ImageID {
+			return nil, common.Classify(common.ErrConflict, fmt.Errorf("cannot restart %s without installing its skipped version: %s no longer points to the image it runs", name, service.Image))
+		}
+	}
+	if options.PatchTargets == nil {
+		return containers, nil
 	}
 	return containers, s.checkPatchScope(ctx, projectID, scope, options, containers)
 }

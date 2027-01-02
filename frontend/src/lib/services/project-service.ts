@@ -53,6 +53,14 @@ class ProjectService extends BaseAPIService {
 		return res.data;
 	}
 
+	async updateProjectImages(projectId: string, environmentId: string): Promise<void> {
+		const url = `/api/agents/${environmentId}/projects/${projectId}/deploy?action=up&keepSkipped=true`;
+		await this.postProjectStream(url, { pullPolicy: 'always' }, undefined, {
+			startFailed: (status) => m.progress_deploy_failed_to_start({ status }),
+			streamFailed: () => m.progress_deploy_failed()
+		});
+	}
+
 	deployProject(
 		projectId: string,
 		mode: 'up' | 'redeploy',

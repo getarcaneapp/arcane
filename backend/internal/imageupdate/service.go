@@ -1170,6 +1170,26 @@ func ApplySkip(ctx context.Context, tx *database.Queries, record database.ImageU
 	return !skipped, skipped, nil
 }
 
+func SkippedImageRefs(ctx context.Context, queries *database.Queries, includeTags bool) (map[string]bool, error) {
+	records, err := queries.ListPendingAndSkippedImages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query skipped image updates: %w", err)
+	}
+	pending, skipped := map[string]bool{}, map[string]bool{}
+	for _, record := range records {
+		if !record.Skipped {
+			pending[record.UpdateType+" "+refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag)] = true
+		}
+	}
+	for _, record := range records {
+		ref := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
+		if record.Skipped && !pending[record.UpdateType+" "+ref] && (includeTags || record.UpdateType != UpdateTypeTag) {
+			skipped[ref] = true
+		}
+	}
+	return skipped, nil
+}
+
 func storeUpdateResult(ctx context.Context, tx *database.Queries, stored map[string]database.ImageUpdate, target database.ImageUpdate, result *types.ImageUpdateResponse) error {
 	existing := stored[target.ID]
 	name := refs.NormalizeImageUpdateRef(target.Repository + ":" + target.Tag)
@@ -2013,6 +2033,9 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 	if checkErr != nil && flow.Retryable(checkErr) && !input.Report && t.Attempt() < imageCheckAttempts {
 		return nil, checkErr
 	}
+	if saveErr := s.saveUpdateResultWithSnapshot(saveCtx, group[0], res, snapshot); saveErr != nil {
+		slog.WarnContext(ctx, "Failed to save update result", "imageRef", group[0], "error", saveErr.Error())
+	}
 	// Errors log as ERROR, updates as SUCCESS, and up-to-date images as INFO.
 	level, message := func() (types.ActivityMessageLevel, string) {
 		switch {
@@ -2022,6 +2045,8 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 			return types.ActivityMessageLevelInfo, group[0] + " — local build, registry check skipped"
 		case res.UpdateType == UpdateTypeNotPulled:
 			return types.ActivityMessageLevelInfo, group[0] + " — not pulled locally, no local digest to compare"
+		case res.Skipped:
+			return types.ActivityMessageLevelInfo, group[0] + " — this version is skipped"
 		case res.UpdateType == UpdateTypeSource && res.HasUpdate:
 			return types.ActivityMessageLevelSuccess, group[0] + " — new commits in its Git source"
 		case res.UpdateType == UpdateTypeSource:
@@ -2033,9 +2058,6 @@ func (s *ImageUpdateService) checkImage(ctx context.Context, t flow.Task) (any, 
 		}
 	}()
 	s.queueActivityMessage(ctx, t.ActivityID(), level, message)
-	if saveErr := s.saveUpdateResultWithSnapshot(saveCtx, group[0], res, snapshot); saveErr != nil {
-		slog.WarnContext(ctx, "Failed to save update result", "imageRef", group[0], "error", saveErr.Error())
-	}
 	if checkErr != nil && input.Report {
 		// The waiting caller gets the failed response, auth details included, alongside its error.
 		return imageCheckResult{Result: res, Failure: checkErr.Error()}, nil

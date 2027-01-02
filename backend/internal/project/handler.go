@@ -71,6 +71,7 @@ type (
 		EnvironmentID string `path:"id" doc:"Environment ID"`
 		ProjectID     string `path:"projectId" doc:"Project ID"`
 		Action        string `query:"action" required:"true" enum:"up,redeploy,pull" doc:"Deploy action"`
+		KeepSkipped   bool   `query:"keepSkipped" doc:"With action=up, do not pull images whose new version is skipped"`
 	}
 
 	ProjectActionInput struct {
@@ -403,6 +404,8 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 		return nil, err
 	}
 
+	options := kit.FromPtr(input.Body)
+	options.KeepSkipped = input.KeepSkipped
 	cfg := map[string]projectStreamOperationConfig{
 		"up": {
 			ActivityType:   types.ActivityTypeProjectDeploy,
@@ -411,7 +414,7 @@ func (h *ProjectHandler) DeployProject(ctx context.Context, input *DeployProject
 			WriterStep:     "Deploying project",
 			SuccessMessage: "Project deployment completed",
 			Action: func(opCtx context.Context, _ io.Writer) error {
-				return h.projectService.DeployProject(opCtx, input.ProjectID, *user, input.Body)
+				return h.projectService.DeployProject(opCtx, input.ProjectID, *user, &options)
 			},
 		},
 		"redeploy": {

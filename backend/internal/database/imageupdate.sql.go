@@ -689,12 +689,13 @@ func (q *Queries) ListPatchedImageRefs(ctx context.Context) ([]string, error) {
 }
 
 const listPendingAndSkippedImages = `-- name: ListPendingAndSkippedImages :many
-SELECT DISTINCT repository, tag, skipped FROM image_updates WHERE has_update = TRUE OR skipped = TRUE
+SELECT DISTINCT repository, tag, update_type, skipped FROM image_updates WHERE has_update = TRUE OR skipped = TRUE
 `
 
 type ListPendingAndSkippedImagesRow struct {
 	Repository string
 	Tag        string
+	UpdateType string
 	Skipped    bool
 }
 
@@ -707,7 +708,12 @@ func (q *Queries) ListPendingAndSkippedImages(ctx context.Context) ([]ListPendin
 	var items []ListPendingAndSkippedImagesRow
 	for rows.Next() {
 		var i ListPendingAndSkippedImagesRow
-		if err := rows.Scan(&i.Repository, &i.Tag, &i.Skipped); err != nil {
+		if err := rows.Scan(
+			&i.Repository,
+			&i.Tag,
+			&i.UpdateType,
+			&i.Skipped,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

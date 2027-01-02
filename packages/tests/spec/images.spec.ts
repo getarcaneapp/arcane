@@ -1003,17 +1003,26 @@ test.describe('Update checks', () => {
 					data: { repository, tag: 'stable-musl' }
 				});
 				expect(tagged.ok(), 'Tag outdated image').toBe(true);
+				const checkUpdates = async () => {
+					let result: ImageUpdateInfo | undefined;
+					await expect(async () => {
+						const checked = await page.request.post(ROUTES.apiImageUpdatesCheck, {
+							params: { action: 'batch' },
+							data: { imageRefs: [reference] }
+						});
+						result = (await readApiData<Record<string, ImageUpdateInfo>>(checked, 'Check outdated image'))[reference];
+						expect(result.error ?? '', 'Registry check').toBe('');
+					}).toPass({ timeout: 30_000 });
+					return result;
+				};
+				const available = await checkUpdates();
 				registerCleanup(async () => {
+					await page.request.put('/api/agents/0/images/updates/skip', {
+						data: { imageRef: reference, target: available?.latestDigest, skipped: false }
+					});
 					await page.request.delete(`/api/agents/0/images/${image.id}/tag`, { params: { reference } });
 				});
-				const checkUpdates = async () => {
-					const checked = await page.request.post(ROUTES.apiImageUpdatesCheck, {
-						params: { action: 'batch' },
-						data: { imageRefs: [reference] }
-					});
-					return (await readApiData<Record<string, ImageUpdateInfo>>(checked, 'Check outdated image'))[reference];
-				};
-				expect(await checkUpdates()).toMatchObject({ hasUpdate: true });
+				expect(available).toMatchObject({ hasUpdate: true });
 
 				await navigateToImages(page);
 				await page.getByPlaceholder('Search…').first().fill(image.id);
