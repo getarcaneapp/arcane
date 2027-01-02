@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	kit "kit.getarcane.app"
@@ -56,9 +57,41 @@ func IsReserved(name string) bool {
 }
 
 func ClearTokenCookie(w http.ResponseWriter, r *http.Request) {
-	for _, cookieHeader := range BuildClearTokenCookieStringsFor(SecureCookieFromRequest(r)) {
+	secure := SecureCookieFromRequest(r)
+	for _, cookieHeader := range BuildClearTokenCookieStringsFor(secure) {
 		w.Header().Add("Set-Cookie", cookieHeader)
 	}
+	for _, idx := range extraTokenChunkIndices(r, InsecureTokenCookieName) {
+		w.Header().Add("Set-Cookie", buildCookieString(tokenCookieChunkName(InsecureTokenCookieName, idx), "/", "", -1, false, http.SameSiteLaxMode))
+	}
+	if secure {
+		for _, idx := range extraTokenChunkIndices(r, TokenCookieName) {
+			w.Header().Add("Set-Cookie", buildCookieString(tokenCookieChunkName(TokenCookieName, idx), "/", "", -1, true, http.SameSiteLaxMode))
+		}
+	}
+}
+
+func extraTokenChunkIndices(r *http.Request, base string) []int {
+	prefix := base + "."
+	seen := make(map[int]struct{})
+	var indices []int
+	for _, c := range r.Cookies() {
+		suffix, ok := strings.CutPrefix(c.Name, prefix)
+		if !ok {
+			continue
+		}
+		idx, err := strconv.Atoi(suffix)
+		if err != nil || idx < tokenCookieMaxChunks || strconv.Itoa(idx) != suffix {
+			continue
+		}
+		if _, dup := seen[idx]; dup {
+			continue
+		}
+		seen[idx] = struct{}{}
+		indices = append(indices, idx)
+	}
+	slices.Sort(indices)
+	return indices
 }
 
 func BuildRefreshCookieStringFor(maxAgeInSeconds int, value string, secure bool) string {
@@ -83,7 +116,9 @@ func GetTokenCookie(r *http.Request) (string, error) {
 func readTokenCookie(r *http.Request, base string) (string, error) {
 	byName := make(map[string]string, len(r.Cookies()))
 	for _, c := range r.Cookies() {
-		byName[c.Name] = c.Value
+		if _, exists := byName[c.Name]; !exists {
+			byName[c.Name] = c.Value
+		}
 	}
 	first, ok := byName[base]
 	if !ok {
