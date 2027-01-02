@@ -591,7 +591,7 @@ func (s *Service) RestoreAsNew(ctx context.Context, opts RestoreAsNewOptions) (s
 	if nameErr := s.checkComposeNameFree(ctx, request.Name); nameErr != nil {
 		return "", nameErr
 	}
-	newID := uuid.New().String()
+	newID := cmp.Or(request.ProjectID, uuid.New().String())
 	unlock, err := s.deps.LockProject(ctx, "restore project as new", newID)
 	if err != nil {
 		return "", err

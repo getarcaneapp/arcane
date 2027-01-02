@@ -215,6 +215,7 @@ type (
 
 	RestoreProjectBackupAsNewRequest struct {
 		Name                 string   `json:"name" required:"true" minLength:"1" doc:"Name of the project to create"`
+		ProjectID            string   `json:"projectId,omitempty" format:"uuid" doc:"ID for the new project, chosen by the caller so it can recognize the project after an interrupted restore"`
 		Volumes              []string `json:"volumes,omitzero" doc:"Compose keys of the volumes to restore into new volumes; omitted means every included volume except external ones"`
 		Start                bool     `json:"start,omitempty" doc:"Deploy the new project after the restore, which requires projects:deploy"`
 		ShareExternalVolumes bool     `json:"shareExternalVolumes,omitempty" doc:"Let the new project share unrestored external volumes and bind mounts into the original project's folder"`

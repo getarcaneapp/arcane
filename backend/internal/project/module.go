@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -208,6 +209,9 @@ func New(p ModuleParams) *Module {
 		Transport: p.Transfer.Transport,
 		Tunnels:   p.Transfer.Tunnels,
 	}
+	timeout := func() time.Duration {
+		return timeouts.GetDuration(p.Service.settingsService.GetSettingsConfig().ProjectTransferTimeout.AsInt(), timeouts.DefaultProjectTransfer)
+	}
 	return &Module{
 		service:  p.Service,
 		activity: p.Activity,
@@ -218,6 +222,7 @@ func New(p ModuleParams) *Module {
 			Events:       p.Service.eventService,
 			Tunnels:      p.Transfer.Tunnels,
 			Environment:  environments.Get,
+			Timeout:      timeout,
 		}),
 		transfer: transfer.NewService(transfer.Dependencies{
 			Environment:      environments.Get,
@@ -225,11 +230,9 @@ func New(p ModuleParams) *Module {
 			CountWebhooks:    p.Transfer.CountWebhooks,
 			VolumeSizes:      p.Transfer.VolumeSizes,
 			BackupStore:      p.Backups.Repository.StorageVolume,
-			Timeout: func() time.Duration {
-				return timeouts.GetDuration(p.Service.settingsService.GetSettingsConfig().ProjectTransferTimeout.AsInt(), timeouts.DefaultProjectTransfer)
-			},
-			Activities: p.Activity,
-			Backups:    p.Transfer.Backups,
+			Timeout:          timeout,
+			Activities:       p.Activity,
+			Backups:          p.Transfer.Backups,
 		}),
 		backups:              backups,
 		prepareVolumeRemoval: prepareVolumeRemoval,
@@ -244,10 +247,7 @@ func (m *Module) Service() *ProjectService {
 }
 
 func (m *Module) RegisterWorkflows(engine *flow.Engine) error {
-	if err := m.transfer.RegisterWorkflows(engine); err != nil {
-		return err
-	}
-	return m.backups.RegisterWorkflows(engine)
+	return errors.Join(m.transfer.RegisterWorkflows(engine), m.failover.RegisterWorkflows(engine), m.backups.RegisterWorkflows(engine))
 }
 
 func (m *Module) ReconcileInterruptedBackups(ctx context.Context, protectedIDs ...string) error {

@@ -10,6 +10,41 @@ import (
 	"time"
 )
 
+const claimFailoverWorkload = `-- name: ClaimFailoverWorkload :execrows
+UPDATE failover_workloads SET status = 'moving', detail = '', target_environment_id = $1
+WHERE environment_id = $2 AND resource_id = $3 AND status IN ('protected', 'failed')
+`
+
+type ClaimFailoverWorkloadParams struct {
+	TargetEnvironmentID string
+	EnvironmentID       string
+	ResourceID          string
+}
+
+func (q *Queries) ClaimFailoverWorkload(ctx context.Context, arg ClaimFailoverWorkloadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimFailoverWorkload, arg.TargetEnvironmentID, arg.EnvironmentID, arg.ResourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const completeFailoverWorkload = `-- name: CompleteFailoverWorkload :exec
+UPDATE failover_workloads SET status = 'moved', target_environment_id = $1
+WHERE resource_id = $2 AND (environment_id = $3 OR (status = 'moved' AND target_environment_id = $3))
+`
+
+type CompleteFailoverWorkloadParams struct {
+	TargetEnvironmentID string
+	ResourceID          string
+	EnvironmentID       string
+}
+
+func (q *Queries) CompleteFailoverWorkload(ctx context.Context, arg CompleteFailoverWorkloadParams) error {
+	_, err := q.db.ExecContext(ctx, completeFailoverWorkload, arg.TargetEnvironmentID, arg.ResourceID, arg.EnvironmentID)
+	return err
+}
+
 const createFailoverWorkload = `-- name: CreateFailoverWorkload :exec
 INSERT INTO failover_workloads (environment_id, resource_id, kind, name, status, reason, detail, definition, backup_at, target_environment_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -51,6 +86,36 @@ DELETE FROM failover_workloads WHERE environment_id = $1 AND status NOT IN ('mov
 
 func (q *Queries) DeleteFailoverWorkloads(ctx context.Context, environmentID string) error {
 	_, err := q.db.ExecContext(ctx, deleteFailoverWorkloads, environmentID)
+	return err
+}
+
+const deleteMovedFailoverWorkload = `-- name: DeleteMovedFailoverWorkload :exec
+DELETE FROM failover_workloads WHERE environment_id = $1 AND resource_id = $2 AND status = 'moved'
+`
+
+type DeleteMovedFailoverWorkloadParams struct {
+	EnvironmentID string
+	ResourceID    string
+}
+
+func (q *Queries) DeleteMovedFailoverWorkload(ctx context.Context, arg DeleteMovedFailoverWorkloadParams) error {
+	_, err := q.db.ExecContext(ctx, deleteMovedFailoverWorkload, arg.EnvironmentID, arg.ResourceID)
+	return err
+}
+
+const failFailoverWorkload = `-- name: FailFailoverWorkload :exec
+UPDATE failover_workloads SET status = 'failed', detail = $1
+WHERE environment_id = $2 AND resource_id = $3 AND status <> 'moved'
+`
+
+type FailFailoverWorkloadParams struct {
+	Detail        string
+	EnvironmentID string
+	ResourceID    string
+}
+
+func (q *Queries) FailFailoverWorkload(ctx context.Context, arg FailFailoverWorkloadParams) error {
+	_, err := q.db.ExecContext(ctx, failFailoverWorkload, arg.Detail, arg.EnvironmentID, arg.ResourceID)
 	return err
 }
 
