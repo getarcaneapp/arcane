@@ -3,6 +3,7 @@ package config
 import (
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 
 	kit "kit.getarcane.app"
 	"kit.getarcane.app/fs"
+	atomicfs "kit.getarcane.app/fs/atomic"
 
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -33,6 +35,13 @@ type (
 	Config struct {
 		BuildablesConfig
 		SignInProvider atomic.Pointer[string] `json:"-"`
+
+		// Token from another Manager. This Manager receives the database connection and the encryption key with it on its first start.
+		JoinToken string `env:"ARCANE_JOIN_TOKEN" default:"" options:"file"`
+		// SQLite database to copy to PostgreSQL on this start, saved in ManagerSetupPath.
+		DatabaseImportURL string `json:"-"`
+		// Address where agents and other managers reach this Manager, saved in ManagerSetupPath.
+		ManagerURL string `json:"-"`
 
 		AppUrl      string `env:"ARCANE_APP_URL" default:""`
 		DatabaseURL string `env:"ARCANE_DATABASE_URL" default:"file:data/arcane.db?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_txlock=immediate" options:"file"`
@@ -100,6 +109,8 @@ type (
 )
 
 const (
+	ManagerSetupPath = "data/manager.json"
+
 	AppEnvironmentProduction  AppEnvironment = "production"
 	AppEnvironmentDevelopment AppEnvironment = "development"
 	AppEnvironmentTest        AppEnvironment = "test"
@@ -118,6 +129,9 @@ func Load() (*Config, error) {
 	cfg.Listen = strings.TrimSpace(cfg.Listen)
 	cfg.AgentListen = strings.TrimSpace(cfg.AgentListen)
 	cfg.AgentURL = strings.TrimSpace(cfg.AgentURL)
+	if err := applyManagerSetup(cfg); err != nil {
+		return nil, err
+	}
 	if _, err := strconv.Atoi(cfg.Listen); err == nil {
 		return nil, fmt.Errorf("ARCANE_LISTEN=%q is a port, not an address: set ARCANE_PORT=%s or ARCANE_LISTEN=:%s", cfg.Listen, cfg.Listen, cfg.Listen)
 	}
@@ -185,6 +199,44 @@ func applyProxyDefaults(cfg *Config) {
 	slog.InfoContext(context.Background(), //nolint:forbidigo // Configuration loads before any request context exists.
 		"ARCANE_LISTEN bound to loopback; trusting loopback proxies for X-Forwarded headers",
 		"listen", cfg.Listen, "trustedProxies", cfg.TrustedProxies)
+}
+
+func SaveManagerSetup(setup types.ManagerSetup) error {
+	data, err := json.Marshal(setup)
+	if err != nil {
+		return fmt.Errorf("encode the database connection: %w", err)
+	}
+	if err = atomicfs.WriteFile(ManagerSetupPath, data, 0o600); err != nil {
+		return fmt.Errorf("save the database connection: %w", err)
+	}
+	return nil
+}
+
+func applyManagerSetup(cfg *Config) error {
+	if cfg.AgentEnabled {
+		return nil
+	}
+	data, err := os.ReadFile(ManagerSetupPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var setup types.ManagerSetup
+	if err == nil {
+		err = json.Unmarshal(data, &setup)
+	}
+	if err != nil {
+		return fmt.Errorf("read the database connection in %s: %w", ManagerSetupPath, err)
+	}
+	if !strings.HasPrefix(cfg.DatabaseURL, "postgres") {
+		cfg.DatabaseURL, cfg.DatabaseImportURL = setup.DatabaseURL, setup.ImportURL
+	}
+	if setup.Joined {
+		cfg.EncryptionKey = cmp.Or(setup.EncryptionKey, cfg.EncryptionKey)
+		cfg.LocalDockerEnabled = false
+	}
+	cfg.ManagerURL = setup.URL
+	cfg.AppUrl = cmp.Or(cfg.AppUrl, setup.AppURL)
+	return nil
 }
 
 // loadFromEnv uses reflection to load configuration from environment variables.

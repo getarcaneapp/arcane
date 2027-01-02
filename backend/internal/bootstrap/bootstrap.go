@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -138,8 +139,13 @@ func Bootstrap(ctx context.Context) (err error) {
 	appCtx, cancelApp := context.WithCancelCause(ctx)
 	appCtx = activity.WithAppLifecycleContext(appCtx)
 	defer func() {
-		if err != nil && errors.Is(context.Cause(appCtx), common.ErrRestartRequested) {
+		switch {
+		case err == nil || ctx.Err() != nil:
+		case errors.Is(context.Cause(appCtx), common.ErrRestartRequested):
 			err = common.ErrRestartRequested
+		case cfg.DatabaseImportURL != "":
+			slog.ErrorContext(ctx, "Could not move to PostgreSQL; this manager keeps using SQLite", "error", err)
+			err = cmp.Or(os.Remove(config.ManagerSetupPath), common.ErrRestartRequested)
 		}
 	}()
 
@@ -169,6 +175,10 @@ func Bootstrap(ctx context.Context) (err error) {
 		}
 	}()
 
+	if importErr := importDatabase(appCtx, cfg, db); importErr != nil {
+		return fmt.Errorf("copy the SQLite database to PostgreSQL: %w", importErr)
+	}
+
 	encryptionKey, err := settingsInternal.ResolveEncryptionKey(appCtx, db, cfg)
 	if err != nil {
 		return fmt.Errorf("resolve encryption key: %w", err)
@@ -179,12 +189,8 @@ func Bootstrap(ctx context.Context) (err error) {
 	})
 	kvService := kvInternal.NewKVService(db)
 	if sharesDatabase {
-		_, lockAware, markerErr := kvService.Get(appCtx, lockAwareKey)
-		if markerErr == nil && lockAware {
-			markerErr = francis.ClearHosts(appCtx, cfg.DatabaseURL)
-		}
-		if markerErr != nil {
-			slog.WarnContext(appCtx, "Failed to remove the previous manager's actor host registration", "error", markerErr)
+		if takeOverErr := clearPreviousActorHost(appCtx, cfg, kvService); takeOverErr != nil {
+			slog.WarnContext(appCtx, "Failed to remove the previous manager's actor host registration", "error", takeOverErr)
 		}
 	}
 
@@ -246,6 +252,46 @@ func Bootstrap(ctx context.Context) (err error) {
 
 	slog.InfoContext(context.WithoutCancel(appCtx), "Arcane shutdown complete")
 	return runErr
+}
+
+func clearPreviousActorHost(ctx context.Context, cfg *config.Config, store *kvInternal.KVService) error {
+	_, lockAware, err := store.Get(ctx, lockAwareKey)
+	if err != nil || !lockAware {
+		return err
+	}
+	return francis.ClearHosts(ctx, cfg.DatabaseURL)
+}
+
+func importDatabase(ctx context.Context, cfg *config.Config, target *database.DB) error {
+	if cfg.DatabaseImportURL == "" {
+		return nil
+	}
+	instanceID, err := target.GetSetting(ctx, "instanceId")
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("check whether the PostgreSQL database is unused: %w", err)
+	}
+	if instanceID == "" {
+		source, sourceErr := database.Initialize(ctx, cfg.DatabaseImportURL, database.MigrationOptions{})
+		if sourceErr != nil {
+			return sourceErr
+		}
+		defer func() { _ = source.Close() }()
+		slog.InfoContext(ctx, "Copying the SQLite database to PostgreSQL")
+		if err = francis.CopyStore(ctx, cfg.DatabaseImportURL, cfg.DatabaseURL); err != nil {
+			return fmt.Errorf("copy the job history: %w", err)
+		}
+		rows, importErr := database.ImportSQLite(ctx, source, cfg.DatabaseURL)
+		if importErr != nil {
+			return importErr
+		}
+		slog.InfoContext(ctx, "Copied the SQLite database to PostgreSQL", "rows", rows)
+	}
+	saved := types.ManagerSetup{
+		DatabaseURL: cfg.DatabaseURL,
+		URL:         cfg.ManagerURL,
+	}
+	cfg.DatabaseImportURL = ""
+	return config.SaveManagerSetup(saved)
 }
 
 func applicationOptions(
