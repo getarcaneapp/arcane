@@ -93,8 +93,8 @@ SELECT pg_advisory_xact_lock(hashtext('image_updates.skipped'));
 -- name: ShareImageUpdateSkips :exec
 SELECT pg_advisory_xact_lock_shared(hashtext('image_updates.skipped'));
 
--- name: ListSkippedImageRefs :many
-SELECT DISTINCT repository, tag FROM image_updates WHERE skipped = TRUE;
+-- name: ListPendingAndSkippedImages :many
+SELECT DISTINCT repository, tag, skipped FROM image_updates WHERE has_update = TRUE OR skipped = TRUE;
 
 -- name: IsImageUpdateSkipped :one
 SELECT EXISTS (SELECT 1 FROM skipped_image_updates WHERE image_ref = @image_ref AND target = @target);

@@ -121,6 +121,7 @@ type (
 	updateProgressKey              struct{}
 	approvedImagesKey              struct{}
 	patchTargetsKey                struct{}
+	selectedContainerKey           struct{}
 	scopedPendingKey               struct{}
 	ignoreSettingsExclusionsKey    struct{}
 	updateProgress                 struct {
@@ -517,6 +518,43 @@ func (s *UpdaterService) recordContainerIDs(ctx context.Context, records []updat
 	return kit.Unique(kit.TrimNonEmpty(slices.Concat(containerIDs, imageContainerIDs))), nil
 }
 
+func (s *UpdaterService) skippedImageRefs(ctx context.Context) (map[string]bool, error) {
+	records, err := s.deps.DB.ListPendingAndSkippedImages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("query skipped image updates: %w", err)
+	}
+	skipped := make(map[string]bool, len(records))
+	for _, record := range records {
+		ref := refs.NormalizeImageUpdateRef(record.Repository + ":" + record.Tag)
+		previous, seen := skipped[ref]
+		skipped[ref] = record.Skipped && (previous || !seen)
+	}
+	return skipped, nil
+}
+
+func (s *UpdaterService) keptImageRefs(ctx context.Context) (map[string]bool, error) {
+	kept, err := s.skippedImageRefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	selected, explicit := ctx.Value(selectedContainerKey{}).(string)
+	if !explicit {
+		return kept, nil
+	}
+	inspected, err := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (mobyClient.ContainerInspectResult, error) {
+		return compat.ContainerInspectWithCompatibility(ctx, dockerClient, selected, mobyClient.ContainerInspectOptions{})
+	})
+	if err != nil {
+		return nil, fmt.Errorf("inspect updated container: %w", err)
+	}
+	delete(kept, refs.NormalizeImageUpdateRef(kit.FromPtr(inspected.Container.Config).Image))
+	return kept, nil
+}
+
+func (s *UpdaterService) updateContainer(ctx context.Context, containerID string, options updater.Options) (*updater.Result, error) {
+	return s.engine.UpdateContainer(context.WithValue(ctx, selectedContainerKey{}, containerID), containerID, options)
+}
+
 func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.UpdaterOptions) ([]string, map[string]string, map[string]string, map[string]bool, error) {
 	requested := kit.TrimNonEmpty(options.ResourceIds)
 	scope := strings.ToLower(strings.TrimSpace(options.Type))
@@ -574,17 +612,9 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 	if listErr != nil {
 		return nil, nil, nil, nil, fmt.Errorf("list containers: %w", listErr)
 	}
-	updates, updatesErr := s.deps.ImagePuller.GetUpdateInfoByContainers(ctx, containers)
-	if updatesErr != nil {
-		return nil, nil, nil, nil, updatesErr
-	}
-	skippedRecords, skippedErr := s.deps.DB.ListSkippedImageRefs(ctx)
+	skippedRefs, skippedErr := s.skippedImageRefs(ctx)
 	if skippedErr != nil {
-		return nil, nil, nil, nil, fmt.Errorf("query skipped image updates: %w", skippedErr)
-	}
-	skippedRefs := make(map[string]bool, len(skippedRecords))
-	for _, record := range skippedRecords {
-		skippedRefs[refs.NormalizeImageUpdateRef(record.Repository+":"+record.Tag)] = true
+		return nil, nil, nil, nil, skippedErr
 	}
 	configuredRef := func(summary mobyContainer.Summary) string {
 		configured, _ := s.deps.Docker.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (string, error) {
@@ -615,7 +645,7 @@ func (s *UpdaterService) scopedContainerIDs(ctx context.Context, options types.U
 			localServices[projectKey+"/"+docker.ComposeServiceLabel(summary.Labels)],
 		)
 		running[summary.ID] = summary.State == mobyContainer.StateRunning
-		if !running[summary.ID] && !options.ForceUpdate && !kit.FromPtr(updates[summary.ID]).HasUpdate && skippedRefs[configuredRef(summary)] {
+		if !running[summary.ID] && !options.ForceUpdate && skippedRefs[configuredRef(summary)] {
 			skips[summary.ID] = cmp.Or(skips[summary.ID], skippedVersionReason)
 		}
 	}
@@ -826,7 +856,7 @@ func (s *UpdaterService) composeServiceKeys(ctx context.Context, containerIDs []
 }
 
 func (s *UpdaterService) updatePendingContainer(ctx context.Context, containerID, serviceKey string, options updater.Options) (*updater.Result, error) {
-	moduleResult, err := s.engine.UpdateContainer(ctx, containerID, options)
+	moduleResult, err := s.updateContainer(ctx, containerID, options)
 	if serviceKey == "" || !errors.Is(err, updater.ErrContainerNotFound) {
 		return moduleResult, err
 	}
@@ -840,7 +870,7 @@ func (s *UpdaterService) updatePendingContainer(ctx context.Context, containerID
 	if current < 0 {
 		return moduleResult, err
 	}
-	return s.engine.UpdateContainer(ctx, containers[current].ID, options)
+	return s.updateContainer(ctx, containers[current].ID, options)
 }
 
 func (s *UpdaterService) UpdateSingleContainer(ctx context.Context, containerID string) (out *types.UpdaterResult, err error) {
@@ -896,7 +926,7 @@ func (s *UpdaterService) runSingleContainerUpdate(ctx context.Context, container
 	previous := s.imagesBeforeUpdate(ctx)
 	// The caller picked this container, so the autoUpdateExcludedContainers setting and the
 	// updater opt-out label do not apply here; immutable references still do.
-	moduleResult, err := s.engine.UpdateContainer(ctx, containerID, updater.Options{IgnoreSettingsExclusions: true})
+	moduleResult, err := s.updateContainer(ctx, containerID, updater.Options{IgnoreSettingsExclusions: true})
 	if moduleResult != nil {
 		out = resultFromModule(moduleResult)
 		s.logResultItems(ctx, out)
@@ -1703,9 +1733,14 @@ func (s *UpdaterService) ProjectByComposeName(ctx context.Context, composeName s
 
 func (s *UpdaterService) UpdateServices(ctx context.Context, projectID string, services []string) error {
 	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
+	kept, err := s.keptImageRefs(ctx)
+	if err != nil {
+		return err
+	}
 	return s.deps.Projects.UpdateProjectServices(ctx, projectID, projectInternal.ServiceUpdateOptions{
 		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
+		KeptImages:   kept,
 		User:         s.deps.SystemUser,
 		DeferPrune:   true,
 		Services:     services,
@@ -2458,9 +2493,14 @@ func (s *UpdaterService) AcceptTag(ctx context.Context, candidate updater.TagCan
 func (s *UpdaterService) UpdateServiceImages(ctx context.Context, projectID string, changes map[string]updater.ServiceImageChange) error {
 	s.appendAutoUpdateActivityMessage(ctx, activityIDFromContext(ctx), "Updating Compose image references", "Persisting image updates", 50)
 	patchTargets, _ := ctx.Value(patchTargetsKey{}).(map[string]string)
+	kept, err := s.keptImageRefs(ctx)
+	if err != nil {
+		return err
+	}
 	return s.deps.Projects.UpdateProjectServiceImages(ctx, projectID, changes, projectInternal.ServiceUpdateOptions{
 		PatchTargets: patchTargets,
 		PinnedImages: approvedImageRefs(ctx),
+		KeptImages:   kept,
 		User:         s.deps.SystemUser,
 		DeferPrune:   true,
 	})

@@ -199,6 +199,7 @@ type (
 	ServiceUpdateOptions struct {
 		PatchTargets map[string]string // Approved container ID to project/service; nil for normal updates.
 		PinnedImages map[string]string
+		KeptImages   map[string]bool
 		User         types.Actor
 		Services     []string
 		DiscoverTags bool
@@ -1343,7 +1344,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		return tagsSaved, err
 	}
 	for name, svc := range compProj.Services {
-		if options.PatchTargets != nil && !slices.Contains(options.Services, name) {
+		if options.PatchTargets != nil && !slices.Contains(options.Services, name) || options.KeptImages[refs.NormalizeImageUpdateRef(svc.Image)] {
 			// Compose must not pull a different image when recreating a dependent.
 			svc.PullPolicy = composeTypes.PullPolicyNever
 			compProj.Services[name] = svc
@@ -1374,7 +1375,7 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 
 	progressWriter, _ := ctx.Value(docker.ProgressWriterKey{}).(io.Writer)
 	// Build and pull_policy never services are skipped by the image pull, so Git-built ones are rebuilt here.
-	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, progressWriter, &options.User); rebuildErr != nil {
+	if rebuildErr := s.deployment.RebuildSourceServices(ctx, compProj, options.Services, options.KeptImages, progressWriter, &options.User); rebuildErr != nil {
 		restoreStatus(context.WithoutCancel(ctx))
 		return tagsSaved, rebuildErr
 	}
@@ -4862,6 +4863,7 @@ func (s *ProjectService) UpdateProjectServiceImages(ctx context.Context, project
 	_, err = s.updateProjectServices(ctx, projectID, ServiceUpdateOptions{
 		PatchTargets: options.PatchTargets,
 		PinnedImages: options.PinnedImages,
+		KeptImages:   options.KeptImages,
 		DeferPrune:   options.DeferPrune,
 		User:         options.User,
 		Services:     services,

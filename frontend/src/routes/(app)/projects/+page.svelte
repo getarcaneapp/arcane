@@ -20,6 +20,7 @@
 	import { projectService } from '#lib/services/project-service.js';
 	import type { SearchPaginationSortRequest } from '#lib/types/ui/pagination.js';
 	import { activityToastOptions, extractActivityId } from '#lib/utils/activity-toast.js';
+	import { extractApiErrorMessage } from '#lib/utils/api.js';
 	import { pinViewAction } from '#lib/utils/dashboard-layout.js';
 	import {
 		acrossEnvironmentsNote,
@@ -122,7 +123,8 @@
 
 		const results = await Promise.allSettled(
 			projectsToUpdate.map(async (proj) => {
-				if (Object.values(proj.updateInfo?.updateInfoByRef ?? {}).some((info) => info.skipped)) {
+				const services = Object.values(proj.updateInfo?.serviceUpdates ?? {}).map((service) => service.updateInfo);
+				if ([...services, ...Object.values(proj.updateInfo?.updateInfoByRef ?? {})].some((info) => info?.skipped)) {
 					throwOnUpdateFailure(await applyScopedUpdate('project', proj.id, requestedEnvId));
 					return proj.name;
 				}
@@ -134,7 +136,9 @@
 		const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 		if (failed.length > 0) {
 			const succeeded = results.length - failed.length;
-			throw new Error(`${failed.length} project(s) failed to update (${succeeded} succeeded)`);
+			throw new Error(
+				`${failed.length} project(s) failed to update (${succeeded} succeeded): ${extractApiErrorMessage(failed[0]?.reason)}`
+			);
 		}
 
 		return { updated: results.length, activityId: extractActivityId(imageCheckResults) };

@@ -688,6 +688,39 @@ func (q *Queries) ListPatchedImageRefs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listPendingAndSkippedImages = `-- name: ListPendingAndSkippedImages :many
+SELECT DISTINCT repository, tag, skipped FROM image_updates WHERE has_update = TRUE OR skipped = TRUE
+`
+
+type ListPendingAndSkippedImagesRow struct {
+	Repository string
+	Tag        string
+	Skipped    bool
+}
+
+func (q *Queries) ListPendingAndSkippedImages(ctx context.Context) ([]ListPendingAndSkippedImagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAndSkippedImages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingAndSkippedImagesRow
+	for rows.Next() {
+		var i ListPendingAndSkippedImagesRow
+		if err := rows.Scan(&i.Repository, &i.Tag, &i.Skipped); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingImageRefs = `-- name: ListPendingImageRefs :many
 SELECT container_id, repository, tag FROM image_updates WHERE has_update = TRUE AND project_id = ''
 `
@@ -1080,38 +1113,6 @@ func (q *Queries) ListProjectImageUpdates(ctx context.Context, projectIds IDs) (
 			&i.BlockedPolicy,
 			&i.Skipped,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSkippedImageRefs = `-- name: ListSkippedImageRefs :many
-SELECT DISTINCT repository, tag FROM image_updates WHERE skipped = TRUE
-`
-
-type ListSkippedImageRefsRow struct {
-	Repository string
-	Tag        string
-}
-
-func (q *Queries) ListSkippedImageRefs(ctx context.Context) ([]ListSkippedImageRefsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSkippedImageRefs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSkippedImageRefsRow
-	for rows.Next() {
-		var i ListSkippedImageRefsRow
-		if err := rows.Scan(&i.Repository, &i.Tag); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
