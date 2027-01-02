@@ -30,6 +30,7 @@
 		AlertIcon,
 		ContainersIcon,
 		EditIcon,
+		InspectIcon,
 		PlayIcon,
 		RestartIcon,
 		StopIcon,
@@ -220,6 +221,7 @@
 	const hasConfigurationBlockedSelection = $derived.by(() =>
 		selectedProjects.some((project) => project.configurationError?.blocksOperations)
 	);
+	const hasDiscoveredSelection = $derived.by(() => selectedProjects.some((project) => project.isDiscovered));
 
 	const columns = $derived.by(
 		() =>
@@ -270,6 +272,7 @@
 	];
 
 	const selectionDisabledReason = $derived.by(() => {
+		if (hasDiscoveredSelection) return m.projects_external_limited_reason();
 		if (hasConfigurationBlockedSelection) return m.env_file_unreadable_title();
 		if (hasArchivedSelection) return m.projects_archived_badge();
 		return undefined;
@@ -280,6 +283,7 @@
 		return undefined;
 	});
 	const archiveDisabledReason = $derived.by(() => {
+		if (hasDiscoveredSelection) return m.projects_external_limited_reason();
 		if (hasRunningSelection) return m.projects_archive_requires_stopped();
 		if (hasArchivedSelection) return m.projects_archived_badge();
 		return undefined;
@@ -292,7 +296,12 @@
 			action: 'up',
 			onclick: handleBulkUp,
 			loading: isBulkLoading.up,
-			disabled: !canDeployProject || isAnyLoading || hasArchivedSelection || hasConfigurationBlockedSelection,
+			disabled:
+				!canDeployProject ||
+				isAnyLoading ||
+				hasDiscoveredSelection ||
+				hasArchivedSelection ||
+				hasConfigurationBlockedSelection,
 			disabledReason: selectionDisabledReason,
 			icon: PlayIcon
 		},
@@ -302,7 +311,12 @@
 			action: 'down',
 			onclick: handleBulkDown,
 			loading: isBulkLoading.down,
-			disabled: !canDownProject || isAnyLoading || hasArchivedSelection || hasConfigurationBlockedSelection,
+			disabled:
+				!canDownProject ||
+				isAnyLoading ||
+				hasDiscoveredSelection ||
+				hasArchivedSelection ||
+				hasConfigurationBlockedSelection,
 			disabledReason: selectionDisabledReason,
 			icon: StopIcon
 		},
@@ -315,6 +329,7 @@
 			disabled:
 				!canDeployProject ||
 				isAnyLoading ||
+				hasDiscoveredSelection ||
 				hasRedeployDisabledSelection ||
 				hasArchivedSelection ||
 				hasConfigurationBlockedSelection,
@@ -327,7 +342,8 @@
 			action: 'archive',
 			onclick: handleBulkArchive,
 			loading: isBulkLoading.archive,
-			disabled: !canArchiveProject || isAnyLoading || hasArchivedSelection || hasRunningSelection,
+			disabled:
+				!canArchiveProject || isAnyLoading || hasDiscoveredSelection || hasArchivedSelection || hasRunningSelection,
 			disabledReason: archiveDisabledReason
 		},
 		{
@@ -336,7 +352,8 @@
 			action: 'remove',
 			onclick: handleBulkDestroy,
 			loading: isBulkLoading.destroy,
-			disabled: !canDeleteProject || isAnyLoading,
+			disabled: !canDeleteProject || isAnyLoading || hasDiscoveredSelection,
+			disabledReason: hasDiscoveredSelection ? m.projects_external_limited_reason() : undefined,
 			icon: TrashIcon
 		}
 	]);
@@ -371,6 +388,11 @@
 		>
 			{item.name}
 		</a>
+		{#if item.isDiscovered}
+			<Badge variant="gray" title={m.projects_external_tooltip()}>
+				{m.projects_external_badge()}
+			</Badge>
+		{/if}
 		{#if item.isArchived}
 			<span class="rounded-xl bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
 				{m.projects_archived_badge()}
@@ -402,7 +424,12 @@
 
 {#snippet ProviderCell({ item }: { item: ProjectRow })}
 	<div class="flex items-center gap-2">
-		{#if item.gitOpsManagedBy}
+		{#if item.isDiscovered}
+			<ContainersIcon class="size-4 text-muted-foreground" />
+			<span class="text-muted-foreground" title={m.projects_external_tooltip()}>
+				{m.projects_external_badge()}
+			</span>
+		{:else if item.gitOpsManagedBy}
 			<GitBranchIcon class="size-4" />
 			<a
 				class="font-medium hover:underline"
@@ -454,7 +481,7 @@
 		environmentId={item.environmentId}
 		onCheck={() => handleCheckProjectUpdates(item)}
 		checking={!!checkingProjectIds[rowKey(item)]}
-		disabled={!!item.isArchived || !!item.configurationError?.blocksOperations}
+		disabled={!!item.isArchived || !!item.isDiscovered || !!item.configurationError?.blocksOperations}
 		class="mr-2"
 	/>
 {/snippet}
@@ -487,6 +514,14 @@
 							variant: getStatusVariant(item.status),
 							text: capitalizeFirstLetter(item.status),
 							tooltip: getStatusTooltip(item)
+						}
+					: null,
+			(item: ProjectRow) =>
+				item.isDiscovered
+					? {
+							variant: 'gray' as const,
+							text: m.projects_external_badge(),
+							tooltip: m.projects_external_tooltip()
 						}
 					: null,
 			(item: ProjectRow) =>
@@ -525,8 +560,8 @@
 				label: m.projects_col_provider(),
 				type: 'component',
 				getValue: (item: ProjectRow) => ({
-					icon: item.gitOpsManagedBy ? GitBranchIcon : ProjectsIcon,
-					text: item.gitOpsManagedBy ? m.git() : m.local()
+					icon: item.isDiscovered ? ContainersIcon : item.gitOpsManagedBy ? GitBranchIcon : ProjectsIcon,
+					text: item.isDiscovered ? m.projects_external_badge() : item.gitOpsManagedBy ? m.git() : m.local()
 				}),
 				component: ProviderField,
 				show: mobileFieldVisibility['provider'] ?? true
@@ -573,128 +608,173 @@
 	{const lifecycleDisabled = $derived(item.isArchived || isBulkActionRunning || !!status || configurationBlocked)}
 	{const archivedTitle = $derived(getRowArchivedTitle(item, configurationBlocked))}
 	<RowActionsMenu resource={{ type: 'project', id: item.id, envId: item.environmentId }} name={item.name}>
-		<DropdownMenu.Item
-			href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id })}
-			disabled={isBulkActionRunning || !!status}
-		>
-			<EditIcon class="size-4" />
-			{m.common_edit()}
-		</DropdownMenu.Item>
-
-		{#if
-			item.gitOpsManagedBy &&
-			hasPermission('gitops:sync', envId) &&
-			(item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))
-		}
-			<ActionMenuItem
-				onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
+		{#if item.isDiscovered}
+			<DropdownMenu.Item
+				href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id })}
 				disabled={isBulkActionRunning || !!status}
-				icon={RefreshIcon}
-				label={m.git_sync_from_git()}
-				loading={status === 'syncing'}
-			/>
-		{/if}
+			>
+				<InspectIcon class="size-4" />
+				{m.common_inspect()}
+			</DropdownMenu.Item>
 
-		<DropdownMenu.Separator />
+			<DropdownMenu.Separator />
 
-		{#if item.status !== 'running'}
-			<IfPermitted perm="projects:deploy" {envId}>
-				<ActionMenuItem
-					onclick={() => performProjectAction('start', item.id, envId)}
-					disabled={lifecycleDisabled}
-					title={archivedTitle}
-					icon={PlayIcon}
-					label={m.common_up()}
-					loading={status === 'starting'}
-				/>
-			</IfPermitted>
+			{#if item.status !== 'running'}
+				<IfPermitted perm="projects:deploy" {envId}>
+					<ActionMenuItem
+						onclick={() => performProjectAction('startExternal', item.id, envId)}
+						disabled={isBulkActionRunning || !!status}
+						icon={PlayIcon}
+						label={m.common_start()}
+						loading={status === 'starting'}
+					/>
+				</IfPermitted>
+			{/if}
+			{#if item.status === 'running' || item.status === 'partially running'}
+				<IfPermitted perm="projects:down" {envId}>
+					<ActionMenuItem
+						onclick={() => performProjectAction('stopExternal', item.id, envId)}
+						disabled={isBulkActionRunning || !!status}
+						icon={StopIcon}
+						label={m.common_stop()}
+						loading={status === 'stopping'}
+					/>
+				</IfPermitted>
+
+				<IfPermitted perm="projects:restart" {envId}>
+					<ActionMenuItem
+						onclick={() => performProjectAction('restart', item.id, envId)}
+						disabled={isBulkActionRunning || !!status}
+						icon={RestartIcon}
+						label={m.common_restart()}
+						loading={status === 'restarting'}
+					/>
+				</IfPermitted>
+			{/if}
 		{:else}
-			<IfPermitted perm="projects:down" {envId}>
-				<ActionMenuItem
-					onclick={() => performProjectAction('stop', item.id, envId)}
-					disabled={lifecycleDisabled}
-					title={archivedTitle}
-					icon={StopIcon}
-					label={m.common_down()}
-					loading={status === 'stopping'}
-				/>
-			</IfPermitted>
+			<DropdownMenu.Item
+				href={resolve(`/(app)/projects/[projectId]?env=${encodeURIComponent(envId)}`, { projectId: item.id })}
+				disabled={isBulkActionRunning || !!status}
+			>
+				<EditIcon class="size-4" />
+				{m.common_edit()}
+			</DropdownMenu.Item>
 
-			<IfPermitted perm="projects:restart" {envId}>
+			{#if
+				item.gitOpsManagedBy &&
+				hasPermission('gitops:sync', envId) &&
+				(item.gitOpsSyncMode !== 'bidirectional' || hasPermission('gitops:bidirectional', envId))
+			}
 				<ActionMenuItem
-					onclick={() => performProjectAction('restart', item.id, envId)}
-					disabled={lifecycleDisabled}
-					title={archivedTitle}
-					icon={RestartIcon}
-					label={m.common_restart()}
-					loading={status === 'restarting'}
-				/>
-			</IfPermitted>
-		{/if}
-
-		<IfPermitted perm="projects:deploy" {envId}>
-			{#if item.redeployDisabled}
-				<DropdownMenu.Item disabled title={m.common_redeploy_disabled_arcane_self()}>
-					<RedeployIcon class="size-4 opacity-50" />
-					{m.compose_pull_redeploy()}
-				</DropdownMenu.Item>
-			{:else}
-				<ActionMenuItem
-					onclick={() => performProjectAction('redeploy', item.id, envId)}
-					disabled={lifecycleDisabled}
-					title={archivedTitle}
-					icon={RedeployIcon}
-					label={m.compose_pull_redeploy()}
-					loading={status === 'redeploying'}
-				/>
-			{/if}
-		</IfPermitted>
-
-		<DropdownMenu.Separator />
-
-		<IfPermitted perm="projects:archive" {envId}>
-			{#if item.isArchived}
-				<ActionMenuItem
-					onclick={() => performProjectAction('unarchive', item.id, envId)}
+					onclick={() => handleSyncFromGit(item.id, item.gitOpsManagedBy!, envId)}
 					disabled={isBulkActionRunning || !!status}
-					icon={ContainersIcon}
-					label={m.projects_unarchive()}
-					loading={status === 'unarchiving'}
-				/>
-			{:else}
-				<ActionMenuItem
-					onclick={() => performProjectAction('archive', item.id, envId)}
-					disabled={isProjectArchiveBlocked(item) || isBulkActionRunning || !!status}
-					title={isProjectArchiveBlocked(item) ? m.projects_archive_requires_stopped() : undefined}
-					icon={ContainersIcon}
-					label={m.projects_archive()}
-					loading={status === 'archiving'}
+					icon={RefreshIcon}
+					label={m.git_sync_from_git()}
+					loading={status === 'syncing'}
 				/>
 			{/if}
-		</IfPermitted>
 
-		{#if !item.isDiscovered && projectTransferTargets(envId).length > 0}
-			<ActionMenuItem
-				onclick={() => {
-					transferProject = item;
-					transferOpen = true;
-				}}
-				disabled={isBulkActionRunning || !!status}
-				icon={FolderMoveIcon}
-				label={m.copy_or_move()}
-			/>
+			<DropdownMenu.Separator />
+
+			{#if item.status !== 'running'}
+				<IfPermitted perm="projects:deploy" {envId}>
+					<ActionMenuItem
+						onclick={() => performProjectAction('start', item.id, envId)}
+						disabled={lifecycleDisabled}
+						title={archivedTitle}
+						icon={PlayIcon}
+						label={m.common_up()}
+						loading={status === 'starting'}
+					/>
+				</IfPermitted>
+			{:else}
+				<IfPermitted perm="projects:down" {envId}>
+					<ActionMenuItem
+						onclick={() => performProjectAction('stop', item.id, envId)}
+						disabled={lifecycleDisabled}
+						title={archivedTitle}
+						icon={StopIcon}
+						label={m.common_down()}
+						loading={status === 'stopping'}
+					/>
+				</IfPermitted>
+
+				<IfPermitted perm="projects:restart" {envId}>
+					<ActionMenuItem
+						onclick={() => performProjectAction('restart', item.id, envId)}
+						disabled={lifecycleDisabled}
+						title={archivedTitle}
+						icon={RestartIcon}
+						label={m.common_restart()}
+						loading={status === 'restarting'}
+					/>
+				</IfPermitted>
+			{/if}
+
+			<IfPermitted perm="projects:deploy" {envId}>
+				{#if item.redeployDisabled}
+					<DropdownMenu.Item disabled title={m.common_redeploy_disabled_arcane_self()}>
+						<RedeployIcon class="size-4 opacity-50" />
+						{m.compose_pull_redeploy()}
+					</DropdownMenu.Item>
+				{:else}
+					<ActionMenuItem
+						onclick={() => performProjectAction('redeploy', item.id, envId)}
+						disabled={lifecycleDisabled}
+						title={archivedTitle}
+						icon={RedeployIcon}
+						label={m.compose_pull_redeploy()}
+						loading={status === 'redeploying'}
+					/>
+				{/if}
+			</IfPermitted>
+
+			<DropdownMenu.Separator />
+
+			<IfPermitted perm="projects:archive" {envId}>
+				{#if item.isArchived}
+					<ActionMenuItem
+						onclick={() => performProjectAction('unarchive', item.id, envId)}
+						disabled={isBulkActionRunning || !!status}
+						icon={ContainersIcon}
+						label={m.projects_unarchive()}
+						loading={status === 'unarchiving'}
+					/>
+				{:else}
+					<ActionMenuItem
+						onclick={() => performProjectAction('archive', item.id, envId)}
+						disabled={isProjectArchiveBlocked(item) || isBulkActionRunning || !!status}
+						title={isProjectArchiveBlocked(item) ? m.projects_archive_requires_stopped() : undefined}
+						icon={ContainersIcon}
+						label={m.projects_archive()}
+						loading={status === 'archiving'}
+					/>
+				{/if}
+			</IfPermitted>
+
+			{#if projectTransferTargets(envId).length > 0}
+				<ActionMenuItem
+					onclick={() => {
+						transferProject = item;
+						transferOpen = true;
+					}}
+					disabled={isBulkActionRunning || !!status}
+					icon={FolderMoveIcon}
+					label={m.copy_or_move()}
+				/>
+			{/if}
+
+			<IfPermitted perm="projects:delete" {envId}>
+				<ActionMenuItem
+					destructive
+					onclick={() => handleDestroyProject(item.id, item.name, envId)}
+					disabled={isBulkActionRunning || !!status}
+					icon={TrashIcon}
+					label={m.compose_destroy()}
+					loading={status === 'destroying'}
+				/>
+			</IfPermitted>
 		{/if}
-
-		<IfPermitted perm="projects:delete" {envId}>
-			<ActionMenuItem
-				destructive
-				onclick={() => handleDestroyProject(item.id, item.name, envId)}
-				disabled={isBulkActionRunning || !!status}
-				icon={TrashIcon}
-				label={m.compose_destroy()}
-				loading={status === 'destroying'}
-			/>
-		</IfPermitted>
 	</RowActionsMenu>
 {/snippet}
 

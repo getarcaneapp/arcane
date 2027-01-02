@@ -208,7 +208,7 @@
 		}
 		if (type === 'project') {
 			const res = await projectService.getProjectsForEnvironment(envId, request);
-			return res.data.map((p) => ({ value: p.id, label: p.name }));
+			return res.data.filter((p) => !p.isDiscovered).map((p) => ({ value: p.id, label: p.name }));
 		}
 		if (type === 'gitops') {
 			const res = await gitOpsSyncService.getSyncs(envId, request);

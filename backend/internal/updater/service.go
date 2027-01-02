@@ -2427,6 +2427,9 @@ func (s *UpdaterService) CheckProjectUpdates(ctx context.Context, projectID stri
 	if err != nil {
 		return nil, err
 	}
+	if details.IsDiscovered {
+		return nil, common.ErrProjectExternal
+	}
 	if len(details.Services) == 0 {
 		project, projectErr := s.deps.Projects.GetProjectFromDatabaseByID(ctx, projectID)
 		if projectErr != nil {

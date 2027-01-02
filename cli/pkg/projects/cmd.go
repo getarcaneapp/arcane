@@ -82,6 +82,9 @@ var ProjectRef = cmdutil.ResourceRef[types.Project, types.Project]{
 	GetPath:           clitypes.Project,
 	IdentifierOf:      func(data types.Project) string { return data.ID },
 	CanFetchDirectly: func(identifier string) bool {
+		if strings.HasPrefix(identifier, types.DiscoveredProjectIDPrefix) {
+			return true
+		}
 		_, err := uuid.Parse(identifier)
 		return err == nil
 	},
@@ -114,6 +117,8 @@ func Command() *cobra.Command {
 		newUpdatesCmd(),
 		newGetCmd(),
 		newUpCmd(),
+		newStartCmd(),
+		newStopCmd(),
 		newDownCmd(),
 		newRestartCmd(),
 		newRedeployCmd(),
@@ -407,6 +412,7 @@ func newGetCmd() *cobra.Command {
 				{name: "Compose File", value: resolved.ComposeFileName},
 				{name: "Git Repository", value: resolved.GitRepositoryURL},
 				{name: "Git Commit", value: kit.FromPtr(resolved.LastSyncCommit)},
+				{name: "Managed", value: kit.Ternary(resolved.IsDiscovered, "External (limited)", "")},
 				{name: "Archived", value: kit.Ternary(resolved.IsArchived, "Yes", "")},
 				{name: "Created", value: resolved.CreatedAt},
 				{name: "Updated", value: resolved.UpdatedAt},
@@ -462,6 +468,78 @@ func (opts *projectDeployFlags) confirm(cmd *cobra.Command, project string) (boo
 		Label: fmt.Sprintf("Deploy project %s and recreate volumes whose configuration changed? The data in those volumes is deleted.", project),
 		Force: opts.force,
 	})
+}
+
+func newStartCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "start <project-id|name> [services...]",
+		Short: "Start existing project containers (all services when none are given)",
+		Example: `  arcane-cli projects start demo
+  arcane-cli projects start demo web worker`,
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+
+			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			if err != nil {
+				return err
+			}
+
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
+				Method:         http.MethodPost,
+				Path:           clitypes.ProjectAction(c.EnvID(), resolved.ID, "start", args[1:]),
+				FailureMessage: "failed to start project",
+				Render: func(types.MessageResponse) error {
+					if len(args) > 1 {
+						output.Success("%s started in project %s", strings.Join(args[1:], ", "), resolved.Name)
+						return nil
+					}
+					output.Success("Project %s started", resolved.Name)
+					return nil
+				},
+			})
+		},
+	}
+}
+
+func newStopCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop <project-id|name> [services...]",
+		Short: "Stop running project containers without removing them (all services when none are given)",
+		Example: `  arcane-cli projects stop demo
+  arcane-cli projects stop demo web worker`,
+		Args:         cobra.MinimumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := cmdutil.ClientFromCommand(cmd)
+			if err != nil {
+				return err
+			}
+
+			resolved, _, err := ProjectRef.Resolve(cmd.Context(), c, args[0], false)
+			if err != nil {
+				return err
+			}
+
+			return cmdutil.Run(cmd, c, cmdutil.Spec[types.MessageResponse]{
+				Method:         http.MethodPost,
+				Path:           clitypes.ProjectAction(c.EnvID(), resolved.ID, "stop", args[1:]),
+				FailureMessage: "failed to stop project",
+				Render: func(types.MessageResponse) error {
+					if len(args) > 1 {
+						output.Success("%s stopped in project %s", strings.Join(args[1:], ", "), resolved.Name)
+						return nil
+					}
+					output.Success("Project %s stopped", resolved.Name)
+					return nil
+				},
+			})
+		},
+	}
 }
 
 func newDownCmd() *cobra.Command {
@@ -979,9 +1057,10 @@ func runProjectList(cmd *cobra.Command, opts projectListOptions) error {
 		Query:    query,
 		Headers:  kit.Ternary(updatesFilter != "", []string{"ID", "NAME", "STATUS", "UPDATES", "IMAGES", "OUTDATED"}, []string{"ID", "NAME", "STATUS", "SERVICES", "RUNNING", "CREATED"}),
 		Row: func(proj types.Project) []string {
+			displayID := kit.Ternary(proj.IsDiscovered, proj.ID, proj.ID[:min(len(proj.ID), 8)])
 			if updatesFilter == "" {
 				return []string{
-					proj.ID[:min(len(proj.ID), 8)],
+					displayID,
 					proj.Name,
 					proj.Status,
 					strconv.Itoa(proj.ServiceCount),
@@ -1000,7 +1079,7 @@ func runProjectList(cmd *cobra.Command, opts projectListOptions) error {
 				}
 			}
 			return []string{
-				proj.ID[:min(len(proj.ID), 8)],
+				displayID,
 				proj.Name,
 				proj.Status,
 				strings.ReplaceAll(status, "_", " "),

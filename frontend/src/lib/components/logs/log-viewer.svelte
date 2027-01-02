@@ -207,7 +207,7 @@
 		return containerId;
 	});
 	const logWsBasePath = $derived.by(() => {
-		if (type === 'project') return `/api/agents/${environmentId}/ws/projects/${projectId}/logs`;
+		if (type === 'project') return `/api/agents/${environmentId}/ws/projects/${encodeURIComponent(projectId)}/logs`;
 		if (type === 'service') return `/api/agents/${environmentId}/ws/swarm/services/${serviceId}/logs`;
 		return `/api/agents/${environmentId}/ws/containers/${containerId}/logs`;
 	});

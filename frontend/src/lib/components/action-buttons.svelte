@@ -57,6 +57,7 @@
 		hasBuildDirective = false,
 		disableRedeploy = false,
 		archived = false,
+		limited = false,
 		disabled = false,
 		disabledReason,
 		onRefresh,
@@ -79,6 +80,7 @@
 		hasBuildDirective?: boolean;
 		disableRedeploy?: boolean;
 		archived?: boolean;
+		limited?: boolean;
 		disabled?: boolean;
 		disabledReason?: string;
 		onRefresh?: () => void | Promise<void>;
@@ -139,6 +141,9 @@
 			if (type === 'container') {
 				return tryCatch<MessageResponse | Project>(containerService.startContainer(id, environmentId));
 			}
+			if (limited) {
+				return tryCatch<MessageResponse | Project>(projectService.startProject(id, environmentId));
+			}
 			return tryCatch<MessageResponse | Project>(
 				projectService.deployProject(id, 'up', deployOptionsStore.takeRequestOptions(), environmentId)
 			);
@@ -152,6 +157,9 @@
 		mutationFn: (target: ActionTarget = actionTarget()) => {
 			if (type === 'container') {
 				return tryCatch<MessageResponse | Project>(containerService.stopContainer(target.id, target.environmentId));
+			}
+			if (limited) {
+				return tryCatch<MessageResponse | Project>(projectService.stopProject(target.id, target.environmentId));
 			}
 			return tryCatch<MessageResponse | Project>(projectService.downProject(target.id, target.environmentId));
 		},
@@ -424,7 +432,10 @@
 		await handleApiResultWithCallbacks({
 			result,
 			message: m.common_action_failed_with_type({ action: m.common_start(), type }),
-			onSuccess: async () => {
+			onSuccess: async (data) => {
+				if (type === 'project' && limited) {
+					toast.success(m.compose_start_success(), activityToastOptions(extractActivityId(data)));
+				}
 				itemState = 'running';
 				onActionComplete('running');
 			}
@@ -488,7 +499,11 @@
 				const activityId = extractActivityId(data);
 				if (activityId) {
 					toast.success(
-						type === 'project' ? m.compose_down_success() : m.containers_stop_success(),
+						type === 'project'
+							? limited
+								? m.compose_stop_success()
+								: m.compose_down_success()
+							: m.containers_stop_success(),
 						activityToastOptions(activityId)
 					);
 				}
@@ -576,14 +591,15 @@
 	const redeployDisabledReason = $derived(disableRedeploy ? m.common_redeploy_disabled_arcane_self() : disabledReason);
 
 	const buttons = $derived.by((): ActionButton[] => {
+		const isLimitedProject = type === 'project' && limited;
 		// Page-provided actions pause while a lifecycle operation is in flight.
 		const list: ActionButton[] = extraActions.map((action) => ({
 			...action,
 			disabled: action.disabled || isLifecycleActionPending
 		}));
 
-		if (!archived && !isRunning && canStart) {
-			if (type === 'container') {
+		if (!archived && (isLimitedProject ? itemState !== 'running' : !isRunning) && canStart) {
+			if (type === 'container' || isLimitedProject) {
 				list.push({
 					id: 'start',
 					action: 'start',
@@ -615,7 +631,7 @@
 			list.push({
 				id: 'stop',
 				action: 'stop',
-				label: type === 'project' ? m.common_down() : m.common_stop(),
+				label: type === 'project' && !isLimitedProject ? m.common_down() : m.common_stop(),
 				placement: 'primary',
 				group: 'lifecycle',
 				destructive: true,
@@ -640,7 +656,7 @@
 			});
 		}
 
-		if (!archived && canRedeploy) {
+		if (!archived && !isLimitedProject && canRedeploy) {
 			list.push({
 				id: 'redeploy',
 				action: 'redeploy',
@@ -655,7 +671,7 @@
 			});
 		}
 
-		if (!archived && projectHasBuildDirective && canBuild) {
+		if (!archived && !isLimitedProject && projectHasBuildDirective && canBuild) {
 			list.push({
 				id: 'build',
 				action: 'build',
@@ -668,7 +684,7 @@
 			});
 		}
 
-		if (!archived && canPull) {
+		if (!archived && !isLimitedProject && canPull) {
 			list.push({
 				id: 'pull',
 				action: 'pull',
@@ -695,7 +711,7 @@
 			});
 		}
 
-		if (canRemove) {
+		if (!isLimitedProject && canRemove) {
 			list.push({
 				id: 'remove',
 				action: 'remove',

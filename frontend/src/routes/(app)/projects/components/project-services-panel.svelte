@@ -86,7 +86,7 @@
 		if (!projectId) {
 			return `env=${encodeURIComponent(environmentId)}`;
 		}
-		return `from=project&projectId=${projectId}&env=${encodeURIComponent(environmentId)}`;
+		return `from=project&projectId=${encodeURIComponent(projectId)}&env=${encodeURIComponent(environmentId)}`;
 	});
 
 	async function performContainerAction(action: 'start' | 'stop' | 'restart', id: string) {

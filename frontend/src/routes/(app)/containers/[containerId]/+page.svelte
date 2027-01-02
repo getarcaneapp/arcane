@@ -401,7 +401,7 @@
 		resolveServiceComposeSource(projectId, projectComposeContent, projectIncludeFiles, composeServiceName, composeInfo)
 	);
 
-	const showComposeTab = $derived(!!composeInfo && (!!project || !!projectError));
+	const showComposeTab = $derived(!!composeInfo && ((!!project && !project.isDiscovered) || !!projectError));
 
 	const hooks = usePluginHooks(() => currentEnvId);
 	const pluginTabs = $derived(hooks.at('container.tab'));

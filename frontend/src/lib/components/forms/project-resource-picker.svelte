@@ -25,7 +25,7 @@
 		staleTime: 30_000
 	}));
 
-	const projects = $derived(projectsQuery.data?.data ?? []);
+	const projects = $derived((projectsQuery.data?.data ?? []).filter((p) => !p.isDiscovered));
 	const selectedLabel = $derived.by(() => {
 		if (!value) return m.select_project();
 		return projects.find((p) => p.id === value)?.name ?? value;

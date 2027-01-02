@@ -5699,5 +5699,11 @@
   "manager_goes_last": "Manager, goes last",
   "layers_already_present_one": "1 layer already on this host",
   "layers_already_present": "{count} layers already on this host",
-  "show_all_agents": "Show all agents"
+  "show_all_agents": "Show all agents",
+  "compose_stop_success": "Project stopped successfully.",
+  "projects_external_badge": "External",
+  "projects_external_tooltip": "Created outside Arcane with limited control",
+  "projects_external_limited_reason": "External projects have limited control",
+  "projects_external_notice_title": "External project (limited control)",
+  "projects_external_notice_description": "This Compose project was created outside Arcane. You can inspect its services, view logs, and start, stop, or restart its containers, but editing and destroying are unavailable."
 }

@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/pagination"
 	"getarcane.dev/arcane/v3/pkg/paths"
 	"getarcane.dev/arcane/v3/pkg/projects"
+	"getarcane.dev/arcane/v3/pkg/selfcontainer"
 	"getarcane.dev/types/v3"
 )
 
@@ -393,6 +394,19 @@ func ApplyPresentation(ctx context.Context, projectsDir, catalog string, records
 	return out
 }
 
+func addKnownComposeName(known map[string]struct{}, name string) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return
+	}
+	known[trimmed] = struct{}{}
+	known[strings.ToLower(trimmed)] = struct{}{}
+	if normalized := projects.NormalizeProjectName(trimmed); normalized != "" {
+		known[normalized] = struct{}{}
+		known[strings.ToLower(normalized)] = struct{}{}
+	}
+}
+
 func KnownComposeProjectNames(records []types.ProjectRecord) map[string]struct{} {
 	known := make(map[string]struct{}, len(records)*2)
 	for _, p := range records {
@@ -404,6 +418,180 @@ func KnownComposeProjectNames(records []types.ProjectRecord) map[string]struct{}
 		}
 	}
 	return known
+}
+
+func KnownTrackedComposeProjects(records []types.ProjectRecord, index ContainerIndex) map[string]struct{} {
+	known := KnownComposeProjectNames(records)
+	for _, p := range records {
+		addKnownComposeName(known, p.Name)
+		addKnownComposeName(known, kit.FromPtr(p.ComposeProjectName))
+		addKnownComposeName(known, kit.FromPtr(p.DirName))
+		for _, c := range index.ProjectContainers(p) {
+			addKnownComposeName(known, docker.ComposeProjectLabel(c.Labels))
+		}
+	}
+	return known
+}
+
+func isKnownComposeProject(known map[string]struct{}, projectName string) bool {
+	if _, exists := known[projectName]; exists {
+		return true
+	}
+	if _, exists := known[strings.ToLower(projectName)]; exists {
+		return true
+	}
+	if normalized := projects.NormalizeProjectName(projectName); normalized != "" {
+		if _, exists := known[normalized]; exists {
+			return true
+		}
+		if _, exists := known[strings.ToLower(normalized)]; exists {
+			return true
+		}
+	}
+	return false
+}
+
+func DiscoveredRows(snapshot Snapshot, known map[string]struct{}, iconCatalog string) []types.Project {
+	containersByProject := make(map[string][]mobyContainer.Summary)
+	for _, c := range snapshot.Containers {
+		if c.Labels[api.HookLabel] != "" || c.Labels[projects.JobRunLabel] != "" || c.Labels[api.OneoffLabel] == "True" {
+			continue
+		}
+		if hidden, _ := kit.ParseBool(c.Labels[selfcontainer.HiddenResourceLabel]); hidden {
+			continue
+		}
+		projectName := docker.ComposeProjectLabel(c.Labels)
+		if projectName == "" || isKnownComposeProject(known, projectName) {
+			continue
+		}
+		containersByProject[projectName] = append(containersByProject[projectName], c)
+	}
+	if len(containersByProject) == 0 {
+		return nil
+	}
+
+	names := slices.Sorted(maps.Keys(containersByProject))
+	rows := make([]types.Project, 0, len(names))
+	for _, projectName := range names {
+		projectContainers := containersByProject[projectName]
+		runtimeServices := make([]types.ProjectRuntimeService, 0, len(projectContainers))
+		var (
+			projectPath string
+			earliest    int64
+			latest      int64
+			projectIcon projects.IconSet
+		)
+		for _, c := range projectContainers {
+			svc := RuntimeServiceFromContainer(iconCatalog, c, projects.ArcaneComposeMetadata{}, snapshot.currentContainerID, snapshot.currentContainerErr)
+			if svc.Name == "" {
+				svc.Name = cmp.Or(docker.ContainerNameFromNames(c.Names), c.ID)
+			}
+			runtimeServices = append(runtimeServices, svc)
+			if projectPath == "" {
+				if workingDir := strings.TrimSpace(c.Labels[api.WorkingDirLabel]); workingDir != "" {
+					projectPath = filepath.Clean(workingDir)
+				}
+			}
+			if c.Created > 0 {
+				if earliest == 0 || c.Created < earliest {
+					earliest = c.Created
+				}
+				if c.Created > latest {
+					latest = c.Created
+				}
+			}
+			if projectIcon.IsEmpty() {
+				projectIcon = projects.FindArcaneIconSet(c.Labels)
+			}
+		}
+		slices.SortFunc(runtimeServices, func(a, b types.ProjectRuntimeService) int {
+			return cmp.Or(
+				strings.Compare(a.Name, b.Name),
+				strings.Compare(a.ContainerName, b.ContainerName),
+				strings.Compare(a.ContainerID, b.ContainerID),
+			)
+		})
+		icon := iconcatalog.Resolve(iconCatalog, projectIcon)
+		serviceCount, runningCount := ServiceCounts(runtimeServices)
+		rows = append(rows, types.Project{
+			ID:               types.DiscoveredProjectIDPrefix + projectName,
+			Name:             projectName,
+			ComposeName:      projectName,
+			Path:             projectPath,
+			Status:           ProjectStatus(runtimeServices),
+			ServiceCount:     serviceCount,
+			RunningCount:     runningCount,
+			RuntimeServices:  runtimeServices,
+			IconLightURL:     icon.IconLightURL,
+			IconDarkURL:      icon.IconDarkURL,
+			CreatedAt:        kit.Ternary(earliest > 0, time.Unix(earliest, 0).UTC().Format(time.RFC3339), ""),
+			UpdatedAt:        kit.Ternary(latest > 0, time.Unix(latest, 0).UTC().Format(time.RFC3339), ""),
+			Tags:             []types.ProjectTag{},
+			IsDiscovered:     true,
+			RedeployDisabled: slices.ContainsFunc(runtimeServices, func(s types.ProjectRuntimeService) bool { return s.RedeployDisabled }),
+		})
+	}
+	return rows
+}
+
+func (s *Service) EnrichDiscoveredRows(ctx context.Context, rows []types.Project) []types.Project {
+	if len(rows) == 0 {
+		return rows
+	}
+	var containers []mobyContainer.Summary
+	for _, r := range rows {
+		for _, svc := range r.RuntimeServices {
+			if svc.ContainerID == "" {
+				continue
+			}
+			containers = append(containers, mobyContainer.Summary{
+				ID:      svc.ContainerID,
+				Image:   svc.Image,
+				ImageID: svc.ImageID,
+				Labels:  svc.ContainerLabels,
+			})
+		}
+	}
+	scoped := func() map[string]*types.ImageUpdateInfo {
+		if len(containers) == 0 || s.imageService == nil {
+			return nil
+		}
+		info, err := s.imageService.GetUpdateInfoByContainers(ctx, containers)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to fetch discovered project tag updates", "error", err)
+			return nil
+		}
+		return info
+	}()
+	out := slices.Clone(rows)
+	for i := range out {
+		imageRefs := projects.ImageRefsFrom(out[i].RuntimeServices, func(svc types.ProjectRuntimeService) string { return svc.Image })
+		updateInfo := s.summarizeRuns(imageRefs, out[i].RuntimeServices, scoped)
+		out[i].UpdateInfo = updateInfo
+		if updateInfo != nil && updateInfo.LastCheckedAt != nil {
+			checked := updateInfo.LastCheckedAt.Format(time.RFC3339)
+			if out[i].CreatedAt == "" {
+				out[i].CreatedAt = checked
+			}
+			if out[i].UpdatedAt == "" {
+				out[i].UpdatedAt = checked
+			}
+		}
+	}
+	return out
+}
+
+func AddDiscoveredStatusCounts(counts types.ProjectStatusCounts, discovered []types.Project) types.ProjectStatusCounts {
+	counts.TotalProjects += len(discovered)
+	for _, p := range discovered {
+		switch p.Status {
+		case types.ProjectStatusRunning, types.ProjectStatusPartiallyRunning, types.ProjectStatusDeploying, types.ProjectStatusRestarting:
+			counts.RunningProjects++
+		case types.ProjectStatusStopped, types.ProjectStatusStopping:
+			counts.StoppedProjects++
+		}
+	}
+	return counts
 }
 
 func (s *Service) CountDiscoveredUpdates(ctx context.Context, allContainers []mobyContainer.Summary, known map[string]struct{}, catalog string) int {
@@ -503,7 +691,7 @@ func (s *Service) DiscoveredUpdateRows(
 
 		serviceCount, runningCount := ServiceCounts(runtimeServices)
 		rows = append(rows, types.Project{
-			ID:   "compose:" + projectName,
+			ID:   types.DiscoveredProjectIDPrefix + projectName,
 			Name: projectName,
 			// Unlike tracked rows, a discovered project without services is unknown.
 			Status:          ProjectStatus(runtimeServices),
@@ -580,7 +768,9 @@ func PaginationConfig() pagination.Config[types.Project] {
 			{Key: "status", Fn: func(a, b types.Project) int { return strings.Compare(a.Status, b.Status) }},
 			{Key: "serviceCount", Fn: func(a, b types.Project) int { return cmp.Compare(a.ServiceCount, b.ServiceCount) }},
 			{Key: "runningCount", Fn: func(a, b types.Project) int { return cmp.Compare(a.RunningCount, b.RunningCount) }},
-			{Key: "path", Fn: func(a, b types.Project) int { return strings.Compare(a.RelativePath, b.RelativePath) }},
+			{Key: "path", Fn: func(a, b types.Project) int {
+				return strings.Compare(cmp.Or(a.RelativePath, a.Path), cmp.Or(b.RelativePath, b.Path))
+			}},
 			{
 				Key: "createdAt",
 				Fn: func(a, b types.Project) int {

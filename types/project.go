@@ -815,6 +815,7 @@ const (
 	ProjectManifestKindExport    = "export"
 	ProjectManifestKindBackup    = "backup"
 	ProjectBundleExtension       = ".arcane.tar.gz"
+	DiscoveredProjectIDPrefix    = "compose:"
 )
 
 var composeUnmarshalers = json.JoinUnmarshalers(
