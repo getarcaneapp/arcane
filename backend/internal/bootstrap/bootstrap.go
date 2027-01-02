@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -163,6 +164,12 @@ func Bootstrap(ctx context.Context) error {
 		}
 	}()
 
+	if cfg.DatabaseImportURL != "" {
+		if importErr := importDatabase(appCtx, cfg, db); importErr != nil {
+			return fmt.Errorf("copy the SQLite database to PostgreSQL: %w", importErr)
+		}
+	}
+
 	encryptionKey, err := settingsInternal.ResolveEncryptionKey(appCtx, db, cfg)
 	if err != nil {
 		return fmt.Errorf("resolve encryption key: %w", err)
@@ -240,6 +247,29 @@ func Bootstrap(ctx context.Context) error {
 
 	slog.InfoContext(context.WithoutCancel(appCtx), "Arcane shutdown complete")
 	return runErr
+}
+
+func importDatabase(ctx context.Context, cfg *config.Config, target *database.DB) error {
+	if instanceID, err := target.GetSetting(ctx, "instanceId"); err == nil && instanceID != "" {
+		return nil
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("check whether the PostgreSQL database is unused: %w", err)
+	}
+	source, err := database.Initialize(ctx, cfg.DatabaseImportURL, database.MigrationOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
+	slog.InfoContext(ctx, "Copying the SQLite database to PostgreSQL")
+	if err = francis.CopyStore(ctx, cfg.DatabaseImportURL, cfg.DatabaseURL); err != nil {
+		return fmt.Errorf("copy the job history: %w", err)
+	}
+	rows, err := database.ImportSQLite(ctx, source, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "Copied the SQLite database to PostgreSQL", "rows", rows)
+	return nil
 }
 
 func applicationOptions(
