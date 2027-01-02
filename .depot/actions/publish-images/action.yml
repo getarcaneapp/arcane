@@ -60,4 +60,4 @@ runs:
         AGENT_DIGEST: ${{ inputs.agent-digest }}
         IMAGE_VERSION: ${{ inputs.version }}
         IMAGE_CHANNEL: ${{ inputs.channel }}
-      run: bash "${{ github.workspace }}/scripts/ci/publish-images.sh"
+      run: bash "${{ github.workspace }}/scripts/ci/publish-images.sh" copy

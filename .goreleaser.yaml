@@ -72,6 +72,7 @@ builds:
     goos:
       - linux
       - darwin
+      - windows
     goarch:
       - amd64
       - arm64
@@ -89,6 +90,10 @@ builds:
     ignore:
       - goos: darwin
         goarch: riscv64
+      - goos: windows
+        goarch: arm64
+      - goos: windows
+        goarch: '386'
     ldflags:
       - -w -s
       - -buildid={{ .Version }}
@@ -274,12 +279,8 @@ dockers_v2:
       - ghcr.io/getarcaneapp/manager
       - '{{ if index .Env "BUILD_BETA" }}getarcaneapp/manager{{ end }}'
     tags:
-      - '{{ if index .Env "BUILD_NEXT" }}next{{ end }}'
       - '{{ if index .Env "BUILD_BETA" }}v{{ index (split .Version ".") 0 }}-beta{{ end }}'
       - 'v{{ .Version }}'
-      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}v{{ .Major }}.{{ .Minor }}{{ end }}'
-      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}v{{ .Major }}{{ end }}'
-      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}latest{{ end }}'
     platforms:
       - linux/amd64
       - linux/arm64
@@ -306,17 +307,14 @@ dockers_v2:
       - ghcr.io/getarcaneapp/agent
       - '{{ if index .Env "BUILD_BETA" }}getarcaneapp/agent{{ end }}'
     tags:
-      - '{{ if index .Env "BUILD_NEXT" }}next{{ end }}'
       - '{{ if index .Env "BUILD_BETA" }}v{{ index (split .Version ".") 0 }}-beta{{ end }}'
       - 'v{{ .Version }}'
-      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}v{{ .Major }}.{{ .Minor }}{{ end }}'
-      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}v{{ .Major }}{{ end }}'
-      - '{{ if not (or (index .Env "BUILD_NEXT") (index .Env "BUILD_BETA")) }}latest{{ end }}'
     platforms:
       - linux/amd64
       - linux/arm64
       - linux/arm/v7
       - linux/riscv64
+      - windows/amd64
     labels:
       'org.opencontainers.image.authors': 'Arcane Organization'
       'org.opencontainers.image.url': 'https://github.com/getarcaneapp/arcane'

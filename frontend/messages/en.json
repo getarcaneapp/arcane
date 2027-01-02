@@ -1499,7 +1499,6 @@
   "environments_update_all_title": "Update all agents",
   "environments_update_all_manager_restarting": "Manager is restarting, reconnecting…",
   "environments_update_all_in_progress": "Updating agents…",
-  "environments_update_all_progress": "{done} of {total}",
   "environments_update_all_stage_checking": "Checking version",
   "environments_update_all_stage_starting": "Starting update",
   "environments_update_all_stage_reconnecting": "Waiting for reconnection",
@@ -5692,5 +5691,13 @@
   "vuln_weakness_memory_safety": "Memory safety error",
   "vuln_weakness_privilege_escalation": "Privilege escalation",
   "vuln_weakness_sql_injection": "SQL injection",
-  "vuln_references": "References"
+  "vuln_references": "References",
+  "update_all_layout_list": "Progress in list",
+  "update_all_layout_log": "Shared log",
+  "updating_agents_to_version_one": "Updating 1 agent to {version}",
+  "updating_agents_to_version": "Updating {count} agents to {version}",
+  "manager_goes_last": "Manager, goes last",
+  "layers_already_present_one": "1 layer already on this host",
+  "layers_already_present": "{count} layers already on this host",
+  "show_all_agents": "Show all agents"
 }
