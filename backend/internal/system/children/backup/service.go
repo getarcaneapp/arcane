@@ -1296,6 +1296,7 @@ func (s *Service) RestoreBackup(ctx context.Context, id, recoveryKey string) (op
 		ProjectScanMaxDepthSetting: s.settingsService.GetStringSetting(ctx, "projectScanMaxDepth"),
 		ProjectScanSkipDirsSetting: s.settingsService.GetStringSetting(ctx, "projectScanSkipDirs"),
 		ProjectsIncluded:           plan.ProjectsIncluded,
+		DatabaseURLs:               slices.Compact([]string{source.DatabaseURL, plan.DatabaseURL}),
 		Stages:                     plan.Stages,
 		RollbackStages:             rollbackStages,
 	})

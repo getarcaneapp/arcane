@@ -64,6 +64,7 @@ type (
 		ProjectScanSkipDirsSetting string                 `json:"projectScanSkipDirsSetting,omitempty"`
 		NetworkMode                string                 `json:"networkMode,omitempty"`
 		DataDirectory              string                 `json:"dataDirectory,omitempty"`
+		DatabaseURLs               []string               `json:"databaseUrls,omitempty"`
 		Stages                     []RecoveryRestoreStage `json:"stages"`
 		RollbackStages             []RecoveryRestoreStage `json:"rollbackStages,omitempty"`
 		Size                       int64                  `json:"size,omitempty"`

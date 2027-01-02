@@ -54,6 +54,7 @@ import (
 	"getarcane.dev/arcane/v3/pkg/logging"
 	"getarcane.dev/arcane/v3/pkg/projects"
 	"getarcane.dev/arcane/v3/pkg/selfcontainer"
+	"getarcane.dev/arcane/v3/pkg/standby"
 	"getarcane.dev/arcane/v3/pkg/startup"
 	"getarcane.dev/arcane/v3/pkg/timeouts"
 	"getarcane.dev/arcane/v3/pkg/volumes"
@@ -85,6 +86,7 @@ type (
 
 const (
 	startupTaskTimeout = 30 * time.Second
+	lockAwareKey       = "managers/lock"
 )
 
 func Bootstrap(ctx context.Context) error {
@@ -135,6 +137,19 @@ func Bootstrap(ctx context.Context) error {
 	appCtx, cancelApp := context.WithCancelCause(ctx)
 	appCtx = activity.WithAppLifecycleContext(appCtx)
 
+	sharesDatabase := !cfg.AgentEnabled && strings.HasPrefix(cfg.DatabaseURL, "postgres")
+	if sharesDatabase {
+		lock, lockErr := standby.Wait(appCtx, cfg)
+		if lockErr != nil {
+			cancelApp(nil)
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("wait for the manager lock: %w", lockErr)
+		}
+		defer lock.Hold(ctx, cancelApp)()
+	}
+
 	db, err := database.Initialize(appCtx, cfg.DatabaseURL, database.MigrationOptions{AllowDowngrade: cfg.AllowDowngrade, AgentMode: cfg.AgentEnabled})
 	if err != nil {
 		cancelApp(nil)
@@ -156,6 +171,16 @@ func Bootstrap(ctx context.Context) error {
 		EncryptionKey: encryptionKey,
 		Environment:   string(cfg.Environment),
 	})
+	kvService := kvInternal.NewKVService(db)
+	if sharesDatabase {
+		_, lockAware, markerErr := kvService.Get(appCtx, lockAwareKey)
+		if markerErr == nil && lockAware {
+			markerErr = francis.ClearHosts(appCtx, cfg.DatabaseURL)
+		}
+		if markerErr != nil {
+			slog.WarnContext(appCtx, "Failed to remove the previous manager's actor host registration", "error", markerErr)
+		}
+	}
 
 	instanceID, err := settingsInternal.EnsureInstanceID(appCtx, db)
 	if err != nil {
@@ -182,10 +207,15 @@ func Bootstrap(ctx context.Context) error {
 
 	app := fx.New(applicationOptions(appCtx, cfg, settingsEnv, db, encryptionKey, cancelApp, providers))
 
-	startCtx, cancelStart := context.WithTimeout(ctx, app.StartTimeout())
+	startCtx, cancelStart := context.WithTimeout(appCtx, app.StartTimeout())
 	defer cancelStart()
 	if startErr := app.Start(startCtx); startErr != nil {
-		return fmt.Errorf("start application: %w", startErr)
+		return fmt.Errorf("start application: %w", errors.Join(startErr, context.Cause(appCtx)))
+	}
+	if sharesDatabase {
+		if _, markerErr := kvService.CreateIfAbsent(appCtx, lockAwareKey, "true"); markerErr != nil {
+			slog.WarnContext(appCtx, "Failed to record that this manager uses the manager lock", "error", markerErr)
+		}
 	}
 
 	// appCtx also ends when a component stops the app itself; its cause is then the run error.
