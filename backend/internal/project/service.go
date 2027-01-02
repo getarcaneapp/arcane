@@ -1344,7 +1344,11 @@ func (s *ProjectService) updateProjectServices(ctx context.Context, projectID st
 		return tagsSaved, err
 	}
 	for name, svc := range compProj.Services {
-		if options.PatchTargets != nil && !slices.Contains(options.Services, name) || options.KeptImages[refs.NormalizeImageUpdateRef(svc.Image)] {
+		if options.KeptImages[refs.NormalizeImageUpdateRef(svc.Image)] {
+			svc.PullPolicy = composeTypes.PullPolicyMissing
+			compProj.Services[name] = svc
+		}
+		if options.PatchTargets != nil && !slices.Contains(options.Services, name) {
 			// Compose must not pull a different image when recreating a dependent.
 			svc.PullPolicy = composeTypes.PullPolicyNever
 			compProj.Services[name] = svc
@@ -1506,10 +1510,13 @@ func keepLocalImages(operations types.ComposeImageOperations, kept map[string]bo
 	return types.ComposeImageOperations{
 		Inspect: operations.Inspect,
 		Pull: func(ctx context.Context, ref string, progress io.Writer) error {
-			if kept[refs.NormalizeImageUpdateRef(ref)] {
-				return nil
+			if !kept[refs.NormalizeImageUpdateRef(ref)] {
+				return operations.Pull(ctx, ref, progress)
 			}
-			return operations.Pull(ctx, ref, progress)
+			if exists, _, err := operations.Inspect(ctx, ref); err != nil || !exists {
+				return common.Classify(common.ErrConflict, fmt.Errorf("the new version of %s is skipped and it has no local image", ref))
+			}
+			return nil
 		},
 		Build:         operations.Build,
 		BuildProvider: operations.BuildProvider,
@@ -1526,7 +1533,7 @@ func (s *ProjectService) keepSkippedImages(ctx context.Context, model *composeTy
 	}
 	for name, svc := range model.Services {
 		if skipped[refs.NormalizeImageUpdateRef(svc.Image)] {
-			svc.PullPolicy = composeTypes.PullPolicyNever
+			svc.PullPolicy = composeTypes.PullPolicyMissing
 			model.Services[name] = svc
 		}
 	}
