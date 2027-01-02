@@ -15,6 +15,8 @@ import (
 	"github.com/go-openapi/testify/v2/require"
 	"github.com/labstack/echo/v5"
 
+	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
 	"getarcane.dev/arcane/v3/pkg/httpx"
@@ -208,6 +210,7 @@ func TestEnvironmentMiddleware_ForwardsResolvedHeadersOnly(t *testing.T) {
 					forwardedPermissions = r.Header.Get(HeaderForwardedPermissions)
 					w.WriteHeader(http.StatusOK)
 				}),
+				Store: kvInternal.NewKVService(databaseTesting.New(t)),
 			}).Start(agentCtx)
 			require.NoError(t, startErr)
 			require.True(t, registry.WaitForActive(t.Context(), "env-remote", agent.WaitForActiveOptions{Timeout: time.Hour}).IsPresent())

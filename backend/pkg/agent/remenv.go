@@ -14,6 +14,7 @@ const (
 	HeaderCookie           = "Cookie"
 	HeaderAgentToken       = "X-Arcane-Agent-Token" // #nosec G101: header name, not a credential
 	HeaderEnrollmentToken  = "X-Arcane-Enrollment-Token"
+	HeaderManagerURLs      = "X-Arcane-Manager-Urls"
 	HeaderUpgrade          = "Upgrade"
 	HeaderConnection       = "Connection"
 	ConnectionUpgradeToken = "upgrade"

@@ -60,7 +60,16 @@ func EnrollAgent(ctx context.Context, opts EnrollAgentOptions) (string, error) {
 	storedWorker, _, _ := opts.Store.Get(ctx, enrolledSwarmWorkerKey) // A read failure leaves the state unknown, which waits like a worker.
 	worker := storedWorker
 
+	learned, loadErr := agent.LoadLearnedManagers(ctx, opts.Store, opts.Config.MTLS.ManagerURL)
+	if loadErr != nil {
+		slog.WarnContext(ctx, "Failed to load the known manager addresses", "error", loadErr)
+	}
+	managers := agent.ManagerURLs(opts.Config.MTLS.ManagerURL, learned)
+	attempt := 0
+
 	token, err := backoff.Retry(ctx, func() (string, error) {
+		opts.Config.MTLS.ManagerURL = managers[attempt%len(managers)]
+		attempt++
 		host, describeErr := opts.DescribeHost(ctx)
 		if describeErr != nil {
 			describeErr = fmt.Errorf("failed to describe the agent host: %w", describeErr)

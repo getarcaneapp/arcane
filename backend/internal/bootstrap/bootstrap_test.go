@@ -16,6 +16,7 @@ import (
 	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
+	"getarcane.dev/arcane/v3/pkg/standby"
 )
 
 func newTestSettingsModule(t *testing.T, cfg *config.Config) *settingsInternal.Module {
@@ -55,6 +56,7 @@ func TestApplicationOptionsValidate(t *testing.T) {
 		"test-encryption-key",
 		cancelApp,
 		&telemetryProviders{},
+		&standby.Managers{},
 	))
 	require.NoError(t, err)
 }

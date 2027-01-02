@@ -68,6 +68,7 @@ func NewTunnelServer(opts TunnelServerOptions) *TunnelServer {
 		statusCallback:  opts.StatusCallback,
 		eventCallback:   opts.EventCallback,
 		streamWindowMiB: opts.StreamWindowMiB,
+		managerURLs:     opts.ManagerURLs,
 	}
 }
 
