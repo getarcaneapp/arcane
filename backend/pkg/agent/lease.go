@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	kit "kit.getarcane.app"
@@ -114,6 +115,9 @@ func (s *TunnelServer) muxLeaseHandler(ctx context.Context, tunnel *AgentTunnel)
 			slog.InfoContext(ctx, "Agent resumed renewing its readiness lease", "environmentId", tunnel.EnvironmentID)
 			s.updateConnectionStatus(ctx, tunnel, ConnectionStateOnline)
 		}
+		if managers := s.managerURLs(); len(managers) > 0 {
+			w.Header().Set(HeaderManagerURLs, strings.Join(managers, " "))
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -164,5 +168,6 @@ func (c *TunnelClient) renewLease(ctx context.Context, events *http.Client) erro
 	if resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("manager rejected lease renewal with status %d", resp.StatusCode)
 	}
+	c.learnManagers(ctx, resp.Header.Get(HeaderManagerURLs))
 	return nil
 }

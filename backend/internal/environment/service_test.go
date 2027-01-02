@@ -26,6 +26,7 @@ import (
 	"getarcane.dev/arcane/v3/internal/database"
 	databaseTesting "getarcane.dev/arcane/v3/internal/database/testing"
 	eventInternal "getarcane.dev/arcane/v3/internal/event"
+	kvInternal "getarcane.dev/arcane/v3/internal/kv"
 	registryInternal "getarcane.dev/arcane/v3/internal/registry"
 	roleInternal "getarcane.dev/arcane/v3/internal/role"
 	sessionInternal "getarcane.dev/arcane/v3/internal/session"
@@ -139,6 +140,7 @@ func startTestAgent(t *testing.T, tunnels *agent.TunnelRegistry, envID string, h
 			AgentToken:     "agent-" + envID,
 		},
 		Handler: handler,
+		Store:   kvInternal.NewKVService(databaseTesting.New(t)),
 	}).Start(agentCtx)
 	require.NoError(t, startErr)
 	require.True(t, tunnels.WaitForActive(t.Context(), envID, agent.WaitForActiveOptions{Timeout: time.Hour}).IsPresent())

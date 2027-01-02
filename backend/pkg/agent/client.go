@@ -29,6 +29,9 @@ import (
 const (
 	maxReconnectInterval         = 10 * time.Second
 	healthyTunnelSessionDuration = 60 * time.Second
+	failoverDialTimeout          = 5 * time.Second
+	failoverRounds               = 10
+	learnedManagersKey           = "agent/manager-urls"
 
 	DefaultHeartbeatInterval = 10 * time.Second
 	DefaultWriteTimeout      = 10 * time.Second
@@ -59,6 +62,7 @@ func NewTunnelClient(cfg TunnelClientConfig) *TunnelClient {
 		handler:                cfg.Handler,
 		streamWindowMiB:        cfg.StreamWindowMiB,
 		readinessProbe:         cfg.ReadinessProbe,
+		store:                  cfg.Store,
 		reconnectInterval:      reconnectInterval,
 		registrationTimeout:    DefaultGRPCRegistrationTimeout,
 		websocketPreferenceTTL: DefaultWebSocketPreferenceTTL,
@@ -97,10 +101,15 @@ func (c *TunnelClient) Start(ctx context.Context) (func(context.Context) error, 
 }
 
 func (c *TunnelClient) run(ctx context.Context) {
-	if parsed, err := url.Parse(httpx.ManagerBaseURL(c.cfg.MTLS.ManagerURL)); err == nil && strings.Trim(parsed.Path, "/") != "" && c.managerGRPCAddr != "" {
-		slog.WarnContext(ctx, "ARCANE_MANAGER_API_URL has a path prefix that gRPC cannot route; gRPC agent tunnel transport is unavailable", "pathPrefix", parsed.Path)
-		c.managerGRPCAddr = ""
+	configured := c.cfg.MTLS.ManagerURL
+	c.configuredManager = configured
+	learned, loadErr := LoadLearnedManagers(ctx, c.store, configured)
+	if loadErr != nil {
+		slog.WarnContext(ctx, "Failed to load the known manager addresses", "error", loadErr)
 	}
+	c.learnedManagers.Store(&learned)
+	managers := ManagerURLs(configured, learned)
+	c.useManager(ctx, managers[0])
 	attrs := []any{"securityMode", c.cfg.MTLS.Mode}
 	transports := c.managedTunnelTransports()
 	if transports.grpc {
@@ -126,31 +135,92 @@ func (c *TunnelClient) run(ctx context.Context) {
 		return c.connectAndServeManagedTunnel(ctx, httpClient)
 	}
 
+	failures := 0
 	for {
 		if ctx.Err() != nil {
 			slog.InfoContext(ctx, "Agent tunnel client shutting down")
 			return
 		}
 		sessionStart := time.Now()
+		c.failover = len(managers) > 1
 		if err := serve(ctx); err != nil {
 			slog.WarnContext(ctx, "Agent tunnel disconnected", "error", err)
 		}
-		var delay time.Duration
+		managers = ManagerURLs(configured, *c.learnedManagers.Load())
+		// Redial a dropped healthy session almost immediately, jittered to avoid a stampede.
+		delay := 100*time.Millisecond + rand.N(150*time.Millisecond)
 		if time.Since(sessionStart) >= c.healthySessionDuration {
-			// Redial a dropped healthy session almost immediately, jittered to avoid a stampede.
 			reconnectBackoff.Reset()
-			delay = 100*time.Millisecond + rand.N(150*time.Millisecond)
+			failures = 0
 		} else {
-			delay = reconnectBackoff.NextBackOff()
+			failures++
+			if next := managers[(slices.Index(managers, c.cfg.MTLS.ManagerURL)+1)%len(managers)]; next != c.cfg.MTLS.ManagerURL {
+				c.useManager(ctx, next)
+			}
+			switch {
+			case failures%len(managers) != 0:
+			case len(managers) > 1 && failures <= failoverRounds*len(managers):
+				delay += time.Second
+			default:
+				delay = reconnectBackoff.NextBackOff()
+			}
 		}
 
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
-			slog.InfoContext(ctx, "Attempting to reconnect agent tunnel", "delay", delay)
+			slog.InfoContext(ctx, "Attempting to reconnect agent tunnel", "delay", delay, "managerUrl", c.cfg.MTLS.ManagerURL)
 		}
 	}
+}
+
+func (c *TunnelClient) useManager(ctx context.Context, managerURL string) {
+	c.cfg.MTLS.ManagerURL = managerURL
+	c.managerGRPCAddr = httpx.ManagerGRPCAddr(managerURL)
+	c.preference.Store(nil)
+	if parsed, err := url.Parse(httpx.ManagerBaseURL(managerURL)); err == nil && strings.Trim(parsed.Path, "/") != "" && c.managerGRPCAddr != "" {
+		slog.WarnContext(ctx, "ARCANE_MANAGER_API_URL has a path prefix that gRPC cannot route; gRPC agent tunnel transport is unavailable", "pathPrefix", parsed.Path)
+		c.managerGRPCAddr = ""
+	}
+}
+
+func LoadLearnedManagers(ctx context.Context, store Store, configured string) (string, error) {
+	stored, _, err := store.Get(ctx, learnedManagersKey)
+	learned, _ := strings.CutPrefix(stored, configured+" ")
+	return kit.Ternary(strings.HasPrefix(stored, configured+" "), learned, ""), err
+}
+
+func ManagerURLs(configured, learned string) []string {
+	managers := []string{httpx.ManagerBaseURL(configured)}
+	for _, candidate := range strings.Fields(learned) {
+		candidate = httpx.ManagerBaseURL(candidate)
+		downgrade := strings.HasPrefix(strings.ToLower(configured), "https://") && !strings.HasPrefix(candidate, "https://")
+		if !downgrade && !slices.Contains(managers, candidate) {
+			managers = append(managers, candidate)
+		}
+	}
+	return managers
+}
+
+func (c *TunnelClient) learnManagers(ctx context.Context, managers string) {
+	if managers == "" || (managers == kit.FromPtr(c.learnedManagers.Load()) && !c.learnedUnsaved) {
+		return
+	}
+	for _, managerURL := range strings.Fields(managers) {
+		if _, err := httpx.ValidateOutboundHTTPURL(managerURL); err != nil {
+			slog.WarnContext(ctx, "Ignoring the manager addresses because one is invalid", "managerUrl", managerURL, "error", err)
+			return
+		}
+	}
+	c.learnedManagers.Store(&managers)
+	if err := c.store.Set(ctx, learnedManagersKey, c.configuredManager+" "+managers); err != nil {
+		c.learnedUnsaved = true
+		slog.WarnContext(ctx, "Failed to save the manager addresses", "error", err)
+		return
+	}
+	c.learnedUnsaved = false
+	slog.InfoContext(ctx, "Learned the manager addresses", "managers", managers)
 }
 
 func (c *TunnelClient) connectAndServeManagedTunnel(ctx context.Context, httpClient *http.Client) error {
@@ -368,7 +438,7 @@ func (c *TunnelClient) connectAndServeWebSocket(ctx context.Context, httpClient 
 	slog.DebugContext(ctx, "Dialing manager for websocket agent tunnel", "url", managerWSURL)
 
 	// The dial context bounds only the handshake; the connection outlives it.
-	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	dialCtx, dialCancel := context.WithTimeout(ctx, kit.Ternary(c.failover, failoverDialTimeout, 30*time.Second))
 	defer dialCancel()
 	conn, resp, err := websocket.Dial(dialCtx, managerWSURL, &websocket.DialOptions{
 		HTTPClient: httpClient,

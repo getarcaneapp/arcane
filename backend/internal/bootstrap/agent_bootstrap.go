@@ -23,6 +23,7 @@ import (
 	settingsInternal "getarcane.dev/arcane/v3/internal/settings"
 	"getarcane.dev/arcane/v3/pkg/agent"
 	"getarcane.dev/arcane/v3/pkg/authz"
+	"getarcane.dev/arcane/v3/pkg/standby"
 	"getarcane.dev/types/v3"
 )
 
@@ -47,6 +48,7 @@ type (
 		EventService        *eventInternal.EventService
 		NotificationService *notificationInternal.NotificationService
 		SettingsService     *settingsInternal.SettingsService
+		Managers            *standby.Managers
 	}
 )
 
@@ -93,6 +95,14 @@ func newTunnelServer(p TunnelServerParams) *agent.TunnelServer {
 		},
 		StreamWindowMiB: func() int {
 			return p.SettingsService.GetSettingsConfig().AgentTunnelStreamWindowMb.AsInt()
+		},
+		ManagerURLs: func() []string {
+			known := kit.FromPtr(p.Managers.Known.Load())
+			urls := make([]string, 0, len(known))
+			for _, manager := range known {
+				urls = append(urls, manager.URL)
+			}
+			return urls
 		},
 	})
 

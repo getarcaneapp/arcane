@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 
+	kit "kit.getarcane.app"
+
 	"getarcane.dev/arcane/v3/pkg/httpx"
 	tunnelpb "getarcane.dev/arcane/v3/proto/tunnel/v1"
 )
@@ -74,16 +76,20 @@ func (c *TunnelClient) connectAndServeGRPC(ctx context.Context) error {
 	}
 	defer func() { _ = conn.Close() }()
 
-	readyCtx, cancelReady := context.WithTimeout(ctx, c.registrationTimeout)
+	readyTimeout := kit.Ternary(c.failover, failoverDialTimeout, c.registrationTimeout)
+	readyCtx, cancelReady := context.WithTimeout(ctx, readyTimeout)
 	defer cancelReady()
 	conn.Connect()
 	for state := conn.GetState(); state != connectivity.Ready; state = conn.GetState() {
 		if state == connectivity.Idle {
 			conn.Connect()
 		}
+		if c.failover && state == connectivity.TransientFailure {
+			return errors.New("manager gRPC endpoint is not reachable")
+		}
 		if !conn.WaitForStateChange(readyCtx, state) {
 			if errors.Is(readyCtx.Err(), context.DeadlineExceeded) {
-				return fmt.Errorf("manager gRPC endpoint is not ready: timed out waiting for manager gRPC endpoint after %s", c.registrationTimeout)
+				return fmt.Errorf("manager gRPC endpoint is not ready: timed out waiting for manager gRPC endpoint after %s", readyTimeout)
 			}
 			return fmt.Errorf("manager gRPC endpoint is not ready: %w", readyCtx.Err())
 		}

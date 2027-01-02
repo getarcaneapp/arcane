@@ -26,12 +26,17 @@ type (
 		streamWindowMiB        func() int
 		conn                   atomic.Pointer[connBox]
 		preference             atomic.Pointer[transportPreference]
+		learnedManagers        atomic.Pointer[string]
+		store                  Store
+		configuredManager      string
 		managerGRPCAddr        string
 		agentInstanceID        string
 		reconnectInterval      time.Duration
 		registrationTimeout    time.Duration
 		websocketPreferenceTTL time.Duration
 		healthySessionDuration time.Duration
+		learnedUnsaved         bool
+		failover               bool
 	}
 
 	transportPreference struct {
@@ -119,6 +124,7 @@ type (
 		statusCallback  StatusUpdateCallback
 		eventCallback   EventCallback
 		streamWindowMiB func() int
+		managerURLs     func() []string
 		statusMu        sync.Mutex
 	}
 
@@ -129,6 +135,7 @@ type (
 		MTLS            *MTLS
 		EventCallback   EventCallback
 		StreamWindowMiB func() int
+		ManagerURLs     func() []string
 	}
 
 	streamIdentityKey struct{}
@@ -201,6 +208,7 @@ type (
 	TunnelClientConfig struct {
 		Config          *Config
 		Handler         http.Handler
+		Store           Store
 		StreamWindowMiB func() int
 		ReadinessProbe  func(context.Context) error
 	}

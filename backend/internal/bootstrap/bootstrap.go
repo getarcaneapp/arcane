@@ -150,8 +150,9 @@ func Bootstrap(ctx context.Context) (err error) {
 	}()
 
 	sharesDatabase := !cfg.AgentEnabled && strings.HasPrefix(cfg.DatabaseURL, "postgres")
+	managers := &standby.Managers{}
 	if sharesDatabase {
-		lock, lockErr := standby.Wait(appCtx, cfg)
+		lock, lockErr := standby.Wait(appCtx, cfg, managers)
 		if lockErr != nil {
 			cancelApp(nil)
 			if ctx.Err() != nil {
@@ -217,7 +218,7 @@ func Bootstrap(ctx context.Context) (err error) {
 		slog.InfoContext(ctx, "OpenTelemetry export enabled", "traces", providers.tracerProvider != nil, "metrics", providers.meterProvider != nil, "logs", providers.loggerProvider != nil)
 	}
 
-	app := fx.New(applicationOptions(appCtx, cfg, settingsEnv, db, encryptionKey, cancelApp, providers))
+	app := fx.New(applicationOptions(appCtx, cfg, settingsEnv, db, encryptionKey, cancelApp, providers, managers))
 
 	startCtx, cancelStart := context.WithTimeout(appCtx, app.StartTimeout())
 	defer cancelStart()
@@ -302,9 +303,11 @@ func applicationOptions(
 	encryptionKey string,
 	cancelApp context.CancelCauseFunc,
 	providers *telemetryProviders,
+	managers *standby.Managers,
 ) fx.Option {
 	return fx.Options(
 		fx.Supply(
+			managers,
 			cfg,
 			settingsEnv,
 			db,
@@ -345,6 +348,7 @@ func applicationOptions(
 				dockerService *dockerInternal.DockerClientService,
 				settingsService *settingsInternal.SettingsService,
 				systemService *systemInternal.SystemService,
+				kvService *kvInternal.KVService,
 				_ *http.Server,
 			) {
 				if !cfg.AgentEnabled {
@@ -356,6 +360,7 @@ func applicationOptions(
 						tunnelStop, err := agent.NewTunnelClient(agent.TunnelClientConfig{
 							Config:  buildAgentRuntimeConfig(cfg, cfg.AgentToken, agentHostInfo(appCtx, dockerService)),
 							Handler: router,
+							Store:   kvService,
 							StreamWindowMiB: func() int {
 								return settingsService.GetSettingsConfig().AgentTunnelStreamWindowMb.AsInt()
 							},

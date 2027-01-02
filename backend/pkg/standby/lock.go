@@ -2,32 +2,62 @@ package standby
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"getarcane.dev/arcane/v3/internal/common"
+	"getarcane.dev/arcane/v3/internal/config"
 )
 
 type (
 	Lock struct {
-		config *pgx.ConnConfig
-		conn   *pgx.Conn
+		config       *pgx.ConnConfig
+		conn         *pgx.Conn
+		manager      *config.Config
+		managers     *Managers
+		announced    time.Time
+		candidate    Manager
+		handBackSign int
+	}
+
+	Manager struct {
+		LastSeen    time.Time
+		URL         string
+		Version     string
+		LocalDocker bool
+		Online      bool
+		Active      bool
+	}
+
+	Managers struct {
+		Known atomic.Pointer[[]Manager]
 	}
 )
 
 const (
-	lockQuery      = "SELECT pg_try_advisory_lock(hashtext('arcane-manager'), hashtext(current_schema()))"
-	checkInterval  = time.Second
-	lockAttempts   = 5
-	callTimeout    = 10 * time.Second
-	startupTimeout = time.Minute
+	announceQuery = "INSERT INTO kv (key, value, created_at, updated_at) VALUES ($1, $2, now(), now()) " +
+		"ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+	managersQuery = "SELECT updated_at, substr(key, length($1) + 1), value::jsonb->>'version', (value::jsonb->>'localDocker')::boolean, " +
+		"updated_at > now() - interval '25 seconds', key = $1 || COALESCE((SELECT value FROM kv WHERE key = $2), '') " +
+		"FROM kv WHERE starts_with(key, $1) AND updated_at > now() - interval '1 hour' ORDER BY key"
+	managerKeyPrefix = "managers/url/"
+	activeManagerKey = "managers/active"
+	announceInterval = 10 * time.Second
+	handBackSigns    = 3
+	lockQuery        = "SELECT pg_try_advisory_lock(hashtext('arcane-manager'), hashtext(current_schema()))"
+	checkInterval    = time.Second
+	lockAttempts     = 5
+	callTimeout      = 10 * time.Second
+	startupTimeout   = time.Minute
 )
 
 var ErrHeld = errors.New("another Arcane manager is using this database")
@@ -99,6 +129,62 @@ func (l *Lock) Try(ctx context.Context) (held bool, err error) {
 	return held, nil
 }
 
+func (l *Lock) announce(ctx context.Context, active bool) error {
+	if time.Since(l.announced) < announceInterval {
+		return nil
+	}
+	state, err := json.Marshal(map[string]any{"version": config.Version, "localDocker": l.manager.LocalDockerEnabled})
+	if err == nil {
+		_, err = l.conn.Exec(ctx, announceQuery, managerKeyPrefix+l.manager.ManagerURL, string(state))
+	}
+	if err == nil && active {
+		_, err = l.conn.Exec(ctx, announceQuery, activeManagerKey, l.manager.ManagerURL)
+	}
+	if err == nil {
+		l.announced = time.Now()
+	}
+	return err
+}
+
+func (l *Lock) refresh(ctx context.Context, active bool) []Manager {
+	if l.manager.ManagerURL == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	err := l.announce(ctx, active)
+	var known []Manager
+	if err == nil {
+		rows, _ := l.conn.Query(ctx, managersQuery, managerKeyPrefix, activeManagerKey)
+		known, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Manager])
+	}
+	if err != nil {
+		slog.DebugContext(ctx, "Failed to exchange manager addresses", "error", err)
+		if !active {
+			l.managers.Known.Store(nil)
+		}
+		return nil
+	}
+	l.managers.Known.Store(&known)
+	return known
+}
+
+func (l *Lock) handBack(known []Manager) bool {
+	index := slices.IndexFunc(known, func(other Manager) bool { return other.LocalDocker && other.Online })
+	if l.manager.LocalDockerEnabled || index < 0 {
+		l.handBackSign = 0
+		return false
+	}
+	if known[index].URL != l.candidate.URL {
+		l.candidate, l.handBackSign = known[index], 0
+	}
+	if known[index].LastSeen.After(l.candidate.LastSeen) {
+		l.candidate = known[index]
+		l.handBackSign++
+	}
+	return l.handBackSign >= handBackSigns
+}
+
 func (l *Lock) Close(ctx context.Context) error {
 	if l.conn == nil {
 		return nil
@@ -140,6 +226,10 @@ func (l *Lock) watch(ctx context.Context) error {
 		}
 		if _, err := l.Try(ctx); err != nil && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "Lost the manager lock; restarting to request it again", "error", err)
+			return common.ErrRestartRequested
+		}
+		if l.handBack(l.refresh(ctx, true)) {
+			slog.InfoContext(ctx, "The manager with the local Docker is back; handing over to it")
 			return common.ErrRestartRequested
 		}
 	}
