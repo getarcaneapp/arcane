@@ -70,18 +70,19 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 	hasStack := func(dir string) bool {
 		return slices.ContainsFunc(stacks, func(stack discoveredStack) bool { return path.Dir(stack.composePath) == dir })
 	}
+	deletedFromSource := func(child database.GitOpsSync) bool {
+		return child.LastSyncCommit != nil && child.RepositoryID == parent.RepositoryID && child.Branch == parent.Branch && child.TargetType == parent.TargetType &&
+			!s.repoService.FileExists(ctx, repoPath, child.ComposePath)
+	}
 	for _, stack := range stacks {
-		dir := path.Dir(stack.composePath)
-		if _, exists := children[dir]; exists {
-			continue
-		}
 		var moved []string
 		for from, child := range children {
-			if child.ProjectName == stack.projectName && child.TargetType == parent.TargetType && !hasStack(from) {
+			if child.ProjectName == stack.projectName && !hasStack(from) && deletedFromSource(child) {
 				moved = append(moved, from)
 			}
 		}
-		if len(moved) == 1 {
+		dir := path.Dir(stack.composePath)
+		if _, exists := children[dir]; !exists && len(moved) == 1 {
 			children[dir] = children[moved[0]]
 			delete(children, moved[0])
 		}
@@ -104,9 +105,7 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 			return "", stopErr
 		}
 		// Changed settings also drop stacks, but only a compose file deleted from the stack's own source is pruned.
-		prune := parent.DiscoverPrune && child.RepositoryID == parent.RepositoryID && child.Branch == parent.Branch && child.TargetType == parent.TargetType &&
-			!s.repoService.FileExists(ctx, repoPath, child.ComposePath)
-		if removeErr := s.removeDiscoveredSync(ctx, child, actor, prune); removeErr != nil {
+		if removeErr := s.removeDiscoveredSync(ctx, child, actor, parent.DiscoverPrune && deletedFromSource(child)); removeErr != nil {
 			failures = append(failures, fmt.Sprintf("remove %s: %v", child.Name, removeErr))
 			continue
 		}
@@ -117,6 +116,10 @@ func (s *GitOpsSyncService) discover(ctx context.Context, parent *projectInterna
 			return "", stopErr
 		}
 		child, exists := children[path.Dir(stack.composePath)]
+		if replay && exists && path.Dir(repositoryPath(child.ComposePath)) != path.Dir(stack.composePath) {
+			failures = append(failures, fmt.Sprintf("move %s: left for the next run", child.Name))
+			continue
+		}
 		if saveErr := s.saveDiscoveredSync(ctx, parent, &child, stack); saveErr != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", stack.syncName, saveErr))
 			continue

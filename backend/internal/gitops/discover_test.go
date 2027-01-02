@@ -386,6 +386,11 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 		Actor:     types.SystemUser,
 	})
 	require.NoError(t, err)
+	replayed, err := env.service.GetSyncByID(ctx, "0", parent.ID)
+	require.NoError(t, err)
+	_, err = env.service.discover(ctx, replayed, types.SystemUser, repoDir, true)
+	require.ErrorContains(t, err, "move homelab/app-a: left for the next run")
+	assert.Equal(t, "app-a/docker-compose.yml", env.reload(t, children[0].ID).ComposePath)
 	res, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
 	require.NoError(t, err)
 	assert.Contains(t, res.Message, "0 created, 1 synced, 0 unchanged, 0 removed")
@@ -395,6 +400,21 @@ func TestGitOpsDiscover_ReconcileLifecycle(t *testing.T) {
 	appAProject, err := env.db.GetProject(ctx, kit.FromPtr(children[0].ProjectID))
 	require.NoError(t, err)
 	assert.Equal(t, children[0].ID, kit.FromPtr(appAProject.GitOpsManagedBy))
+
+	commitDiscoverRepoFiles(t, repoDir, repo, map[string]string{
+		"staging/app-a/docker-compose.yml": "services:\n  web:\n    image: redis:7-alpine\n",
+	}, nil, "add a staging app-a")
+	_, err = env.service.UpdateSync(ctx, "0", parent.ID, SyncUpdate{
+		Request:   types.GitOpsSync{DiscoverPath: "staging"},
+		Submitted: map[string]bool{"discoverPath": true},
+		Actor:     types.SystemUser,
+	})
+	require.NoError(t, err)
+	_, err = env.service.PerformSync(ctx, SyncRequest{EnvironmentID: "0", SyncID: parent.ID, Actor: types.SystemUser})
+	require.ErrorContains(t, err, `cannot create project "app-a"`)
+	appACompose, err := os.ReadFile(filepath.Join(appAProject.Path, "docker-compose.yml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(appACompose), "nginx:1.27-alpine")
 }
 
 func TestGitOpsDiscover_KeepsProjectsItDoesNotOwn(t *testing.T) {
