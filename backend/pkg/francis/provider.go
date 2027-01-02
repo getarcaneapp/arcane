@@ -177,7 +177,7 @@ func startedInstances(ctx context.Context, provider components.ActorProvider, ac
 	}
 }
 
-func ClearRestoredHosts(ctx context.Context, databaseURL string) (err error) {
+func ClearHosts(ctx context.Context, databaseURL string) (err error) {
 	storeURL, err := StoreURL(databaseURL)
 	if err != nil {
 		return err
