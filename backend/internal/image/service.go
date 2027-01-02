@@ -134,7 +134,8 @@ type (
 )
 
 const (
-	projectIDCacheTTL = 5 * time.Second
+	projectIDCacheTTL      = 5 * time.Second
+	configuredImageTimeout = 5 * time.Second
 )
 
 var errImageUploadTooLarge = errors.New("image upload exceeds the size limit")
@@ -1183,10 +1184,28 @@ func (s *ImageService) GetUpdateInfoByContainers(ctx context.Context, containers
 	tagContainerIDs := make([]string, 0, len(containers))
 	policies := make(map[string]string, len(containers))
 	ctx = buildInternal.WithSourceBuildCache(ctx)
+	listedByID := slices.DeleteFunc(slices.Clone(containers), func(cnt mobyContainer.Summary) bool {
+		return !refs.IsImageIDLikeReference(cnt.Image) || imageref.IsUpdateCheckDisabled(cnt.Labels)
+	})
+	configured := make(map[string]string, len(listedByID))
+	if len(listedByID) > 0 {
+		_, err := s.dockerService.Call(ctx, dockerInternal.TimeoutDockerAPI, func(ctx context.Context, dockerClient *mobyClient.Client) (struct{}, error) {
+			ctx, cancel := context.WithTimeout(ctx, configuredImageTimeout)
+			defer cancel()
+			for _, cnt := range listedByID {
+				configured[cnt.ID] = imageref.ConfiguredImage(ctx, dockerClient, cnt)
+			}
+			return struct{}{}, ctx.Err()
+		})
+		if err != nil {
+			slog.WarnContext(ctx, "failed to resolve the configured image of containers listed by image ID", "error", err)
+		}
+	}
 	for _, cnt := range containers {
 		if cnt.ID == "" || imageref.IsUpdateCheckDisabled(cnt.Labels) {
 			continue
 		}
+		cnt.Image = cmp.Or(configured[cnt.ID], cnt.Image)
 		policy, policyErr := tagpolicy.Resolve(cnt.Image, s.buildService.TagPolicy(ctx, cnt.Image, cnt.Labels))
 		if policyErr == nil && policy.Strategy == "digest" {
 			if imageID := strings.TrimSpace(cnt.ImageID); imageID != "" {
